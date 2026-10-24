@@ -7,17 +7,15 @@ export default function Layout() {
   const [open, setOpen] = useState(true);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
+    <div className="app-shell flex h-screen overflow-hidden bg-slate-50 text-slate-900">
       <Sidebar open={open} setOpen={setOpen} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Header stays visible while main content scrolls */}
+      <div className="app-workspace flex min-w-0 flex-1 flex-col">
         <div className="shrink-0">
           <Header />
         </div>
 
-        {/* Main content area — this is the only scrollable region */}
-        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+        <main className="app-main min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
           <div className="mx-auto w-full max-w-[1600px]">
             <Outlet />
           </div>
@@ -26,3 +24,4 @@ export default function Layout() {
     </div>
   );
 }
+

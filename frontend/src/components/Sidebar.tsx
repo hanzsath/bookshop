@@ -1,4 +1,3 @@
-
 import { NavLink } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Logo from './Logo';
@@ -125,22 +124,24 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
 
   return (
     <aside
-      className={`relative z-40 flex h-screen shrink-0 flex-col
-        overflow-visible border-r border-slate-200/80 bg-white
-        transition-[width] duration-200 ease-in-out
+      className={`app-sidebar relative z-40 flex h-screen shrink-0 flex-col
+        overflow-visible border-r transition-[width,background-color,border-color]
+        duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]
         ${open ? 'w-60' : 'w-[72px]'}`}
     >
       {/* Brand */}
       <div
         className={`relative flex h-16 shrink-0 items-center
-          border-b border-slate-100/90
+          border-b border-slate-300/50
           ${open ? 'gap-3 px-4' : 'justify-center px-2'}`}
       >
         <div
           className="grid h-10 w-10 shrink-0 place-items-center
-            rounded-xl border border-brand-100/80
-            bg-gradient-to-br from-brand-50 to-white
-            shadow-sm shadow-brand-900/[0.03]"
+            rounded-xl border border-white/80
+            bg-gradient-to-br from-white via-white/90 to-blue-100/80
+            shadow-sm shadow-slate-900/[0.06]
+            transition-transform duration-300
+            hover:scale-[1.03]"
         >
           <Logo size={28} />
         </div>
@@ -150,8 +151,10 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
             <p className="truncate text-sm font-bold tracking-tight text-slate-900">
               Bookshop
             </p>
-            <p className="mt-0.5 truncate text-[10px] font-semibold
-              uppercase tracking-[0.16em] text-slate-400">
+            <p
+              className="mt-0.5 truncate text-[10px] font-semibold
+                uppercase tracking-[0.16em] text-slate-500"
+            >
               Management
             </p>
           </div>
@@ -164,13 +167,15 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
           aria-expanded={open}
           title={open ? 'Collapse sidebar' : 'Expand sidebar'}
           className={`grid h-8 w-8 shrink-0 place-items-center
-            rounded-lg text-slate-400 outline-none
-            transition-all duration-200
-            hover:bg-slate-100 hover:text-slate-700
-            focus-visible:ring-2 focus-visible:ring-brand-500/40
-            ${open
-              ? 'ml-auto'
-              : 'absolute -right-3 top-[4.5rem] z-50 border border-slate-200 bg-white shadow-sm'
+            rounded-lg text-slate-500 outline-none
+            transition-[background-color,color,box-shadow,transform]
+            duration-200 hover:bg-white/80 hover:text-slate-800
+            focus-visible:ring-2 focus-visible:ring-brand-500/50
+            active:scale-95
+            ${
+              open
+                ? 'ml-auto'
+                : 'absolute -right-3 top-[4.5rem] z-50 border border-slate-300/70 bg-white shadow-md shadow-slate-900/[0.06]'
             }`}
         >
           <svg
@@ -200,7 +205,6 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
           overflow-y-auto px-3 py-5"
       >
         <NavSection title="Workspace" open={open} items={PRIMARY} />
-
         <NavSection title="Management" open={open} items={secondary} />
       </nav>
 
@@ -219,15 +223,15 @@ function NavSection({
 }) {
   return (
     <div className="space-y-1">
-      {open && (
-        <h2 className="mb-2 px-3 pb-1 text-[10px] font-bold
-          uppercase tracking-[0.16em] text-slate-400">
+      {open ? (
+        <h2
+          className="mb-2 px-3 pb-1 pt-1 text-[10px] font-bold
+            uppercase tracking-[0.17em] text-slate-500"
+        >
           {title}
         </h2>
-      )}
-
-      {!open && (
-        <div className="mx-auto mb-2 h-px w-8 bg-slate-200/80" />
+      ) : (
+        <div className="mx-auto mb-2 h-px w-8 bg-slate-400/40" />
       )}
 
       {items.map((item) => (
@@ -253,25 +257,27 @@ function NavItem({
       className={({ isActive }) => {
         const base = `group relative flex min-h-10 items-center
           rounded-xl text-[13px] outline-none
-          transition-all duration-150
-          focus-visible:ring-2 focus-visible:ring-brand-500/40
+          transition-[background-color,color,box-shadow,transform]
+          duration-200 ease-out
+          focus-visible:ring-2 focus-visible:ring-brand-500/50
+          active:scale-[0.985]
           ${open ? 'gap-2.5 px-2.5' : 'justify-center px-0'}`;
 
         if (item.featured) {
           return [
             base,
-            open ? 'my-1' : 'my-1',
+            'my-1',
             isActive
-              ? 'bg-emerald-100/80 font-semibold text-emerald-800'
-              : 'bg-emerald-50/70 font-medium text-emerald-800 hover:bg-emerald-100',
+              ? 'bg-emerald-100 font-semibold text-emerald-900 shadow-sm shadow-emerald-950/[0.04]'
+              : 'font-medium text-emerald-900 hover:bg-emerald-100/80',
           ].join(' ');
         }
 
         return [
           base,
           isActive
-            ? 'bg-brand-50 font-semibold text-brand-700'
-            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+            ? 'bg-white/90 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04] ring-1 ring-slate-300/50'
+            : 'text-slate-700 hover:bg-white/65 hover:text-slate-950',
         ].join(' ');
       }}
     >
@@ -281,8 +287,8 @@ function NavItem({
           {isActive && !item.featured && (
             <span
               aria-hidden="true"
-              className="absolute bottom-2 left-0 top-2
-                w-[3px] rounded-r-full bg-brand-600"
+              className="absolute bottom-2 left-0 top-2 w-[3px]
+                rounded-r-full bg-brand-600"
             />
           )}
 
@@ -291,7 +297,7 @@ function NavItem({
               aria-hidden="true"
               className={`absolute bottom-2 left-0 top-2 w-[3px]
                 rounded-r-full ${
-                  isActive ? 'bg-emerald-600' : 'bg-emerald-300'
+                  isActive ? 'bg-emerald-600' : 'bg-emerald-400'
                 }`}
             />
           )}
@@ -299,14 +305,16 @@ function NavItem({
           {/* Icon tile */}
           <span
             className={`grid h-9 w-9 shrink-0 place-items-center
-              rounded-lg transition-all duration-150 ${
+              rounded-lg transition-[background-color,color,box-shadow,transform]
+              duration-200 group-hover:scale-[1.03]
+              ${
                 item.featured
                   ? isActive
-                    ? 'bg-emerald-200/70 text-emerald-800'
-                    : 'bg-emerald-100/70 text-emerald-700 group-hover:bg-emerald-200/70'
+                    ? 'bg-emerald-200/80 text-emerald-900'
+                    : 'bg-emerald-100/80 text-emerald-800 group-hover:bg-emerald-200/70'
                   : isActive
-                    ? 'bg-white/80 text-brand-600 shadow-sm shadow-brand-900/[0.04]'
-                    : 'text-slate-400 group-hover:bg-white group-hover:text-slate-700'
+                    ? 'bg-brand-50 text-brand-700'
+                    : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800'
               }`}
           >
             {item.icon}
@@ -322,7 +330,7 @@ function NavItem({
                 <span
                   aria-hidden="true"
                   className={`mr-1 h-1.5 w-1.5 shrink-0 rounded-full ${
-                    item.featured ? 'bg-emerald-600' : 'bg-brand-500'
+                    item.featured ? 'bg-emerald-600' : 'bg-brand-600'
                   }`}
                 />
               )}

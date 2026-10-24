@@ -198,6 +198,127 @@
   }
 }
 
+
+/* ---------- Soft light dashboard ---------- */
+
+@layer components {
+  .app-shell {
+    background: #f6f8fc;
+  }
+
+  .app-workspace {
+    min-width: 0;
+    background:
+      radial-gradient(
+        ellipse at top right,
+        rgb(226 232 255 / 24%),
+        transparent 45%
+      ),
+      #f6f8fc;
+  }
+
+  .app-sidebar {
+    background: rgb(255 255 255 / 96%);
+    border-right-color: #e9edf5;
+    box-shadow: 4px 0 24px rgb(30 41 59 / 2%);
+  }
+
+  .app-header {
+    background: rgb(255 255 255 / 92%);
+    border-bottom-color: #e9edf5;
+    box-shadow: 0 2px 12px rgb(30 41 59 / 2%);
+  }
+
+  .app-main {
+    scrollbar-color: #d5dbea transparent;
+    scrollbar-width: thin;
+  }
+
+  .app-main::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .app-main::-webkit-scrollbar-thumb {
+    background: #d5dbea;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  .app-main::-webkit-scrollbar-thumb:hover {
+    background: #b8c4dc;
+    background-clip: padding-box;
+  }
+
+  /* Smooth, restrained navigation interactions */
+  .app-sidebar nav a {
+    transition:
+      background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .app-sidebar nav a:focus-visible {
+    outline-offset: 2px;
+  }
+
+  /* Respect reduced-motion preferences */
+  @media (prefers-reduced-motion: reduce) {
+    .app-sidebar nav a {
+      transition: none;
+    }
+  }
+}
+
+/* Soft desktop sidebar theme */
+@layer components {
+  .app-sidebar {
+    background: linear-gradient(
+      180deg,
+      #e9eef7 0%,
+      #e5ebf5 48%,
+      #e9eef7 100%
+    );
+    border-right-color: #d6deeb;
+    box-shadow: 5px 0 24px rgb(30 41 59 / 4%);
+  }
+
+  .app-sidebar nav {
+    scrollbar-width: thin;
+    scrollbar-color: #c3cede transparent;
+  }
+
+  .app-sidebar nav::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .app-sidebar nav::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: #c3cede;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .app-sidebar nav::-webkit-scrollbar-thumb:hover {
+    background: #aab8ce;
+    background-clip: padding-box;
+  }
+
+  .app-sidebar button:focus-visible,
+  .app-sidebar a:focus-visible {
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-sidebar,
+    .app-sidebar a,
+    .app-sidebar button,
+    .app-sidebar a span {
+      transition: none !important;
+    }
+  }
+}
+
 /* ---------- Print: A4 bills ---------- */
 
 @media print {

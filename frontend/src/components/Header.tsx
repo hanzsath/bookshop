@@ -106,7 +106,7 @@ export default function Header() {
 
   return (
     <header
-      className="no-print relative z-30 flex h-16 shrink-0 items-center
+      className="app-header no-print relative z-30 flex h-16 shrink-0 items-center
         justify-between gap-3 border-b border-slate-200/80
         bg-white/95 px-3 backdrop-blur-xl
         sm:gap-4 sm:px-6 lg:px-8"
