@@ -14,14 +14,12 @@ export default function Header() {
   const navigate = useNavigate();
   const { count: alertCount } = useAlertsCount();
 
-  // Account menu
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const logoutButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Company dropdown
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
   const companyMenuRef = useRef<HTMLDivElement>(null);
   const companyButtonRef = useRef<HTMLButtonElement>(null);
@@ -30,7 +28,6 @@ export default function Header() {
   const displayName = user?.displayName || 'User';
   const role = user?.role || 'Staff';
 
-  // ---- Account menu: close on outside click / Escape ----
   useEffect(() => {
     if (!menuOpen) return;
 
@@ -63,7 +60,6 @@ export default function Header() {
     if (menuOpen) logoutButtonRef.current?.focus();
   }, [menuOpen]);
 
-  // ---- Company dropdown: close on outside click / Escape ----
   useEffect(() => {
     if (!companyMenuOpen) return;
 
@@ -94,7 +90,9 @@ export default function Header() {
 
   async function handleLogout() {
     if (loggingOut) return;
+
     setLoggingOut(true);
+
     try {
       await logout();
       navigate('/login', { replace: true });
@@ -106,14 +104,12 @@ export default function Header() {
 
   return (
     <header
-      className="app-header no-print relative z-30 flex h-16 shrink-0 items-center
-        justify-between gap-3 border-b border-slate-200/80
-        bg-white/95 px-3 backdrop-blur-xl
+      className="app-header no-print relative z-30 flex h-16 shrink-0
+        items-center justify-between gap-3 border-b px-4
+        backdrop-blur-xl transition-colors duration-200
         sm:gap-4 sm:px-6 lg:px-8"
     >
-      {/* ============================================================ */}
-      {/* LEFT: Custom company switcher                                 */}
-      {/* ============================================================ */}
+      {/* Company switcher */}
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-none">
         <div className="hidden shrink-0 flex-col gap-0.5 lg:flex">
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
@@ -124,29 +120,44 @@ export default function Header() {
           </span>
         </div>
 
-        <div ref={companyMenuRef} className="relative min-w-0 max-w-[260px]">
+        <div
+          ref={companyMenuRef}
+          className="relative min-w-0 max-w-[280px]"
+        >
           <button
             ref={companyButtonRef}
             type="button"
             aria-label="Choose active company"
             aria-haspopup="listbox"
             aria-expanded={companyMenuOpen}
-            onClick={() => setCompanyMenuOpen((open) => !open)}
-            className="group flex h-10 w-full min-w-0 items-center gap-2.5
-              rounded-xl border border-slate-200/80 bg-white px-2.5
-              text-left shadow-sm shadow-slate-900/[0.02]
-              transition-all duration-200
-              hover:border-slate-300 hover:bg-slate-50/70
-              focus-visible:outline-none focus-visible:ring-4
-              focus-visible:ring-brand-500/10 sm:px-3"
+            onClick={() => {
+              setCompanyMenuOpen((open) => !open);
+              setMenuOpen(false);
+            }}
+            className={`group flex h-10 w-full min-w-0 items-center gap-2.5
+              rounded-xl border px-2.5 text-left
+              transition-[background-color,border-color,box-shadow]
+              duration-200 focus-visible:outline-none
+              focus-visible:ring-4 focus-visible:ring-brand-500/10
+              sm:px-3 ${
+                companyMenuOpen
+                  ? 'border-brand-200 bg-white shadow-sm ring-4 ring-brand-500/[0.06]'
+                  : 'border-slate-200/80 bg-white/80 shadow-sm shadow-slate-900/[0.02] hover:border-slate-300 hover:bg-white'
+              }`}
           >
-            {/* Initials tile with color dot */}
-            <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
+            <span
+              className="relative grid h-8 w-8 shrink-0 place-items-center
+                rounded-lg border border-slate-200/70 bg-gradient-to-br
+                from-white to-slate-100 text-[10px] font-bold text-slate-700"
+            >
               {active ? initials(active.code) : '—'}
+
               {active && (
                 <span
                   aria-hidden="true"
-                  className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${activeColor?.dot ?? 'bg-slate-300'}`}
+                  className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5
+                    rounded-full ring-2 ring-white
+                    ${activeColor?.dot ?? 'bg-slate-300'}`}
                 />
               )}
             </span>
@@ -155,7 +166,7 @@ export default function Header() {
               <span className="truncate text-xs font-semibold text-slate-800 sm:text-sm">
                 {active?.name ?? 'Select company'}
               </span>
-              <span className="truncate text-[10px] font-medium text-slate-400">
+              <span className="truncate text-[10px] font-medium text-slate-500">
                 {active?.code ?? 'Choose a workspace'}
               </span>
             </span>
@@ -163,7 +174,9 @@ export default function Header() {
             <IconChevronDown
               size={15}
               aria-hidden="true"
-              className={`shrink-0 text-slate-400 transition-transform duration-200 ${companyMenuOpen ? 'rotate-180' : ''}`}
+              className={`shrink-0 text-slate-400 transition-transform duration-200 ${
+                companyMenuOpen ? 'rotate-180' : ''
+              }`}
             />
           </button>
 
@@ -174,17 +187,17 @@ export default function Header() {
               aria-activedescendant={
                 active ? `company-option-${active.id}` : undefined
               }
-              className="absolute left-0 top-full z-50 mt-2
+              className="header-dropdown absolute left-0 top-full z-50 mt-2
                 w-[min(320px,calc(100vw-24px))] overflow-hidden
-                rounded-2xl border border-slate-200/80 bg-white p-2
-                shadow-[0_18px_50px_-18px_rgba(15,23,42,0.25)]
-                ring-1 ring-slate-900/[0.03]"
+                rounded-2xl border border-slate-200/80 bg-white/95 p-2
+                shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
+                backdrop-blur-xl"
             >
               <div className="px-2 pb-2 pt-1">
                 <p className="text-xs font-semibold text-slate-800">
                   Switch company
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-slate-500">
                   Choose a workspace to continue
                 </p>
               </div>
@@ -206,21 +219,26 @@ export default function Header() {
                         setCompanyMenuOpen(false);
                         companyButtonRef.current?.focus();
                       }}
-                      className={`flex w-full items-center gap-3
-                        rounded-xl border p-2.5 text-left
-                        transition-colors duration-150
-                        focus-visible:outline-none focus-visible:ring-2
-                        focus-visible:ring-brand-500/30 ${
+                      className={`flex w-full items-center gap-3 rounded-xl
+                        border p-2.5 text-left transition-[background-color,border-color]
+                        duration-150 focus-visible:outline-none
+                        focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
                           selected
-                            ? 'border-emerald-200 bg-emerald-50/80'
+                            ? 'border-brand-100 bg-brand-50/80'
                             : 'border-transparent hover:border-slate-100 hover:bg-slate-50'
                         }`}
                     >
-                      <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-xs font-bold text-slate-600">
+                      <span
+                        className="relative grid h-10 w-10 shrink-0
+                          place-items-center rounded-xl border border-slate-200/70
+                          bg-gradient-to-br from-white to-slate-100
+                          text-xs font-bold text-slate-700"
+                      >
                         {initials(company.code)}
                         <span
                           aria-hidden="true"
-                          className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white ${color.dot}`}
+                          className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5
+                            rounded-full ring-2 ring-white ${color.dot}`}
                         />
                       </span>
 
@@ -228,14 +246,14 @@ export default function Header() {
                         <span className="truncate text-sm font-semibold text-slate-800">
                           {company.name}
                         </span>
-                        <span className="truncate text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                        <span className="truncate text-[10px] font-medium uppercase tracking-wider text-slate-500">
                           {company.code}
                         </span>
                       </span>
 
                       {selected && (
-                        <span className="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-emerald-700">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span className="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold text-brand-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
                           Active
                         </span>
                       )}
@@ -251,7 +269,7 @@ export default function Header() {
               </div>
 
               <div className="mt-2 border-t border-slate-100 px-2 pt-2">
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[10px] text-slate-500">
                   {companies.length}{' '}
                   {companies.length === 1 ? 'company' : 'companies'} available
                 </p>
@@ -261,10 +279,8 @@ export default function Header() {
         </div>
       </div>
 
-      {/* ============================================================ */}
-      {/* RIGHT: Search, calculator, alerts, account                    */}
-      {/* ============================================================ */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+      {/* Search, calculator, alerts and account */}
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         <div className="hidden min-w-0 sm:block sm:w-48 lg:w-64 xl:w-72">
           <GlobalSearch />
         </div>
@@ -273,7 +289,7 @@ export default function Header() {
           <Calculator />
         </div>
 
-        {/* Alerts bell */}
+        {/* Alerts */}
         <Link
           to="/alerts"
           aria-label={
@@ -286,47 +302,43 @@ export default function Header() {
               ? `${alertCount} low-stock item${alertCount === 1 ? '' : 's'}`
               : 'No low-stock alerts'
           }
-          className={`group relative grid h-10 w-10 shrink-0
-            place-items-center rounded-xl border transition-all duration-200
+          className={`group relative grid h-10 w-10 shrink-0 place-items-center
+            rounded-xl border transition-[background-color,border-color,color,transform]
+            duration-200 hover:-translate-y-px active:translate-y-0
             focus-visible:outline-none focus-visible:ring-4
-            focus-visible:ring-amber-500/20 ${
+            focus-visible:ring-amber-500/15 ${
               alertCount > 0
-                ? 'border-amber-200 bg-amber-50 text-amber-600 hover:border-amber-300 hover:bg-amber-100'
-                : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700'
+                ? 'border-amber-200/90 bg-amber-50 text-amber-700 hover:border-amber-300 hover:bg-amber-100'
+                : 'border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300 hover:bg-white hover:text-slate-700'
             }`}
         >
           <IconBell
             size={19}
             aria-hidden="true"
             className={`transition-transform duration-200 ${
-              alertCount > 0 ? 'group-hover:-rotate-12' : 'group-hover:scale-105'
+              alertCount > 0
+                ? 'group-hover:-rotate-12'
+                : 'group-hover:scale-105'
             }`}
           />
 
           {alertCount > 0 && (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-amber-50"
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-1.5 -top-1.5
-                  grid h-[18px] min-w-[18px] place-items-center
-                  rounded-full border-2 border-white bg-rose-500
-                  px-1 text-[9px] font-extrabold leading-none text-white
-                  shadow-sm"
-              >
-                {alertCount > 99 ? '99+' : alertCount}
-              </span>
-            </>
+            <span
+              aria-hidden="true"
+              className="absolute -right-1.5 -top-1.5 grid h-[18px]
+                min-w-[18px] place-items-center rounded-full
+                border-2 border-white bg-rose-500 px-1
+                text-[9px] font-extrabold leading-none text-white shadow-sm"
+            >
+              {alertCount > 99 ? '99+' : alertCount}
+            </span>
           )}
         </Link>
 
         {/* Account menu */}
         <div
           ref={menuRef}
-          className="relative ml-1 border-l border-slate-200 pl-2 sm:pl-3"
+          className="relative ml-1 border-l border-slate-200/80 pl-2 sm:pl-3"
         >
           <button
             ref={menuButtonRef}
@@ -334,19 +346,22 @@ export default function Header() {
             aria-label={`Account menu for ${displayName}`}
             aria-expanded={menuOpen}
             aria-haspopup="menu"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="group flex max-w-[190px] items-center gap-2
+            onClick={() => {
+              setMenuOpen((open) => !open);
+              setCompanyMenuOpen(false);
+            }}
+            className={`group flex max-w-[190px] items-center gap-2
               rounded-xl p-1.5 text-left outline-none
-              transition-colors duration-200 hover:bg-slate-50
-              focus-visible:ring-2 focus-visible:ring-brand-500/40
-              sm:gap-2.5 sm:px-2"
+              transition-colors duration-200 sm:gap-2.5 sm:px-2 ${
+                menuOpen ? 'bg-slate-100/80' : 'hover:bg-slate-50'
+              } focus-visible:ring-2 focus-visible:ring-brand-500/40`}
           >
             <span
               aria-hidden="true"
               className="grid h-9 w-9 shrink-0 place-items-center
-                rounded-xl border border-brand-100 bg-brand-50
-                text-xs font-bold text-brand-700
-                transition-colors group-hover:bg-brand-100"
+                rounded-xl border border-brand-100 bg-gradient-to-br
+                from-brand-50 to-blue-100/70 text-xs font-bold
+                text-brand-700 transition-colors group-hover:border-brand-200"
             >
               {initials(displayName)}
             </span>
@@ -355,7 +370,7 @@ export default function Header() {
               <span className="max-w-[125px] truncate text-sm font-semibold leading-5 text-slate-800">
                 {displayName}
               </span>
-              <span className="mt-0.5 max-w-[125px] truncate text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400">
+              <span className="mt-0.5 max-w-[125px] truncate text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
                 {role}
               </span>
             </span>
@@ -363,7 +378,9 @@ export default function Header() {
             <IconChevronDown
               size={15}
               aria-hidden="true"
-              className={`hidden shrink-0 text-slate-400 transition-transform duration-200 sm:block ${menuOpen ? 'rotate-180' : ''}`}
+              className={`hidden shrink-0 text-slate-400 transition-transform duration-200 sm:block ${
+                menuOpen ? 'rotate-180' : ''
+              }`}
             />
           </button>
 
@@ -371,13 +388,12 @@ export default function Header() {
             <div
               role="menu"
               aria-label="Account options"
-              className="absolute right-0 top-full z-50 mt-2
-                w-64 origin-top-right rounded-2xl
-                border border-slate-200/90 bg-white p-1.5
-                shadow-[0_16px_48px_-16px_rgba(15,23,42,0.22)]
-                ring-1 ring-slate-900/[0.03]"
+              className="header-dropdown absolute right-0 top-full z-50 mt-2
+                w-64 origin-top-right rounded-2xl border border-slate-200/80
+                bg-white/95 p-1.5 shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
+                backdrop-blur-xl"
             >
-              <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50/90 p-3">
                 <span
                   aria-hidden="true"
                   className="grid h-11 w-11 shrink-0 place-items-center
@@ -394,7 +410,7 @@ export default function Header() {
                   <p className="mt-0.5 truncate text-xs text-slate-500">
                     {user?.username ? `@${user.username}` : role}
                   </p>
-                  <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="mt-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     {role}
                   </p>
                 </div>
@@ -408,16 +424,22 @@ export default function Header() {
                 role="menuitem"
                 disabled={loggingOut}
                 onClick={handleLogout}
-                className="group flex w-full items-center gap-3
-                  rounded-xl px-3 py-2.5 text-left text-sm
-                  font-medium text-slate-600 outline-none
-                  transition-colors hover:bg-rose-50 hover:text-rose-700
+                className="group flex w-full items-center gap-3 rounded-xl
+                  px-3 py-2.5 text-left text-sm font-medium text-slate-600
+                  outline-none transition-colors duration-150
+                  hover:bg-rose-50 hover:text-rose-700
                   focus-visible:bg-rose-50 focus-visible:text-rose-700
                   disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 transition-colors group-hover:bg-rose-100 group-hover:text-rose-600">
+                <span
+                  className="grid h-8 w-8 shrink-0 place-items-center
+                    rounded-lg bg-slate-100 text-slate-500
+                    transition-colors group-hover:bg-rose-100
+                    group-hover:text-rose-600"
+                >
                   <IconLogout size={16} />
                 </span>
+
                 <span className="flex-1">
                   {loggingOut ? 'Signing out…' : 'Sign out'}
                 </span>
@@ -429,3 +451,4 @@ export default function Header() {
     </header>
   );
 }
+

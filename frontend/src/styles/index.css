@@ -319,6 +319,37 @@
   }
 }
 
+/* Header dropdown polish */
+@layer components {
+  .app-header {
+    background: rgb(255 255 255 / 94%);
+    border-bottom-color: #e4eaf3;
+    box-shadow: 0 2px 14px rgb(30 41 59 / 3%);
+  }
+
+  .header-dropdown {
+    animation: header-dropdown-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: top;
+  }
+
+  @keyframes header-dropdown-in {
+    from {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.99);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .header-dropdown {
+      animation: none;
+    }
+  }
+}
 /* ---------- Print: A4 bills ---------- */
 
 @media print {
