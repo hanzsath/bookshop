@@ -1,0 +1,133 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../config/database.js';
+import { authenticate } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
+import { validate } from '../../middleware/validate.js';
+
+const router = Router();
+router.use(authenticate);
+
+// ----------------------------------------------------------------
+// GET /api/alerts/low-stock
+// Live list of items currently at/below their low-stock threshold.
+// Enriched with the most recent unresolved alert timestamp (if any).
+// ----------------------------------------------------------------
+router.get('/low-stock', authorize('students:view'), async (_req, res) => {
+  const items = await prisma.item.findMany({
+    where: { isActive: true },
+    include: { inventory: true },
+    orderBy: [{ nameSi: 'asc' }],
+  });
+
+  const lowItems = items
+    .map((it) => {
+      const quantity = it.inventory?.quantity ?? 0;
+      const threshold = it.inventory?.lowStockThreshold ?? 10;
+      return {
+        itemId: it.id,
+        sku: it.sku,
+        nameEn: it.nameEn,
+        nameSi: it.nameSi,
+        costPrice: Number(it.costPrice),
+        sellingPrice: Number(it.sellingPrice),
+        quantity,
+        threshold,
+        restoreQty: Math.max(0, threshold - quantity),
+        isLow: quantity <= threshold,
+        isOut: quantity === 0,
+      };
+    })
+    .filter((it) => it.isLow)
+    .sort((a, b) => {
+      // Out-of-stock first, then by shortfall (largest gap first)
+      if (a.isOut !== b.isOut) return a.isOut ? -1 : 1;
+      return b.restoreQty - a.restoreQty;
+    });
+
+  // Fetch any unresolved alert rows to get "alerted at" timestamps
+  const openAlerts = await prisma.stockAlert.findMany({
+    where: { resolvedAt: null },
+    orderBy: { createdAt: 'desc' },
+  });
+  const alertByItem = new Map<string, { id: string; createdAt: Date }>();
+  for (const a of openAlerts) {
+    if (!alertByItem.has(a.itemId)) {
+      alertByItem.set(a.itemId, { id: a.id, createdAt: a.createdAt });
+    }
+  }
+
+  res.json({
+    items: lowItems.map((it) => {
+      const alert = alertByItem.get(it.itemId);
+      return {
+        ...it,
+        alertId: alert?.id ?? null,
+        alertedAt: alert ? alert.createdAt.toISOString() : null,
+      };
+    }),
+    count: lowItems.length,
+  });
+});
+
+// ----------------------------------------------------------------
+// GET /api/alerts/history — resolved alerts (paginated)
+// ----------------------------------------------------------------
+const HistorySchema = z.object({
+  limit: z.coerce.number().min(1).max(200).default(50),
+  offset: z.coerce.number().min(0).default(0),
+});
+
+router.get(
+  '/history',
+  authorize('students:view'),
+  validate(HistorySchema, 'query'),
+  async (req, res) => {
+    const { limit, offset } = req.query as any;
+
+    const where = { resolvedAt: { not: null } };
+
+    const [items, total] = await Promise.all([
+      prisma.stockAlert.findMany({
+        where,
+        include: {
+          item: { select: { id: true, sku: true, nameEn: true, nameSi: true } },
+        },
+        orderBy: { resolvedAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.stockAlert.count({ where }),
+    ]);
+
+    res.json({ items, total, limit, offset });
+  }
+);
+
+// ----------------------------------------------------------------
+// POST /api/alerts/:id/read — mark one alert as read (badge dot)
+// ----------------------------------------------------------------
+router.post('/:id/read', authorize('stock:adjust'), async (req, res) => {
+  const { id } = req.params;
+  const alert = await prisma.stockAlert.findUnique({ where: { id } });
+  if (!alert) return res.status(404).json({ error: 'Alert not found' });
+
+  const updated = await prisma.stockAlert.update({
+    where: { id },
+    data: { isRead: true },
+  });
+  res.json(updated);
+});
+
+// ----------------------------------------------------------------
+// POST /api/alerts/read-all — mark all unresolved alerts as read
+// ----------------------------------------------------------------
+router.post('/read-all', authorize('stock:adjust'), async (_req, res) => {
+  const result = await prisma.stockAlert.updateMany({
+    where: { resolvedAt: null, isRead: false },
+    data: { isRead: true },
+  });
+  res.json({ updated: result.count });
+});
+
+export default router;

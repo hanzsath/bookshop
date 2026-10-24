@@ -1,0 +1,152 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import argon2 from 'argon2';
+import { z } from 'zod';
+import { prisma } from '../../config/database.js';
+import { env } from '../../config/env.js';
+import { validate } from '../../middleware/validate.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+
+const router = Router();
+const SESSION_DAYS = 7;
+
+const LoginSchema = z.object({
+  username: z.string().min(1),
+  password: z.string().min(1),
+});
+
+// ----------------------------------------------------------------
+// POST /login
+// ----------------------------------------------------------------
+router.post('/login', validate(LoginSchema), async (req, res) => {
+  const { username, password } = req.body;
+  const ip = req.ip ?? null;
+  const userAgent = req.headers['user-agent'] ?? null;
+
+  const user = await prisma.user.findUnique({
+    where: { username },
+    include: { role: true },
+  });
+
+  // ---- Failure: unknown user or inactive ----
+  if (!user || !user.isActive) {
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: null,
+          action: 'auth.login_failed',
+          entityType: 'auth',
+          details: {
+            username,
+            reason: user ? 'inactive' : 'unknown_user',
+            ip,
+            userAgent,
+          },
+        },
+      })
+      .catch(() => {
+        // Never let audit failures block the login response
+      });
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  // ---- Failure: wrong password ----
+  const ok = await argon2.verify(user.passwordHash, password);
+  if (!ok) {
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: user.id,
+          action: 'auth.login_failed',
+          entityType: 'auth',
+          details: {
+            username,
+            reason: 'bad_password',
+            ip,
+            userAgent,
+          },
+        },
+      })
+      .catch(() => {});
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  // ---- Success ----
+  const token = crypto.randomBytes(48).toString('hex');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
+
+  await prisma.$transaction([
+    prisma.session.create({ data: { userId: user.id, tokenHash, expiresAt } }),
+    prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+    prisma.auditLog.create({
+      data: {
+        userId: user.id,
+        action: 'auth.login_success',
+        entityType: 'auth',
+        details: {
+          username: user.username,
+          ip,
+          userAgent,
+        },
+      },
+    }),
+  ]);
+
+  res.cookie('session_token', token, {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    expires: expiresAt,
+    path: '/',
+  });
+
+  res.json({
+    user: {
+      id: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      role: user.role.name,
+    },
+  });
+});
+
+// ----------------------------------------------------------------
+// POST /logout
+// ----------------------------------------------------------------
+router.post('/logout', authenticate, async (req: AuthRequest, res) => {
+  const token = req.cookies?.session_token;
+  if (token) {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await prisma.session.deleteMany({ where: { tokenHash } });
+  }
+
+  if (req.user) {
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: req.user.id,
+          action: 'auth.logout',
+          entityType: 'auth',
+          details: {
+            username: req.user.username,
+            ip: req.ip ?? null,
+            userAgent: req.headers['user-agent'] ?? null,
+          },
+        },
+      })
+      .catch(() => {});
+  }
+
+  res.clearCookie('session_token', { path: '/' });
+  res.json({ ok: true });
+});
+
+// ----------------------------------------------------------------
+// GET /me
+// ----------------------------------------------------------------
+router.get('/me', authenticate, (req: AuthRequest, res) => {
+  res.json({ user: req.user });
+});
+
+export default router;

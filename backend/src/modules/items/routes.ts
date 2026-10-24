@@ -1,0 +1,244 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../config/database.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
+import { validate } from '../../middleware/validate.js';
+
+const router = Router();
+router.use(authenticate);
+
+// ----------------------------------------------------------------
+// Schemas
+// ----------------------------------------------------------------
+const CreateSchema = z.object({
+  sku: z.string().min(1).max(60),
+  nameEn: z.string().min(1).max(200),
+  nameSi: z.string().min(1).max(200),
+  description: z.string().optional().nullable(),
+  costPrice: z.coerce.number().min(0),
+  sellingPrice: z.coerce.number().min(0),
+  openingStock: z.coerce.number().int().min(0).default(0),
+  lowStockThreshold: z.coerce.number().int().min(0).default(10),
+});
+
+const UpdateSchema = z.object({
+  nameEn: z.string().min(1).max(200).optional(),
+  nameSi: z.string().min(1).max(200).optional(),
+  description: z.string().optional().nullable(),
+  costPrice: z.coerce.number().min(0).optional(),
+  sellingPrice: z.coerce.number().min(0).optional(),
+  lowStockThreshold: z.coerce.number().int().min(0).optional(),
+  isActive: z.boolean().optional(),
+  // NOTE: SKU is not editable — sale_items references may depend on it.
+  // NOTE: opening stock / quantity is not editable here — use the Stock page.
+});
+
+// ----------------------------------------------------------------
+// GET / — list items
+// ----------------------------------------------------------------
+router.get('/', authorize('students:view'), async (req, res) => {
+  const q = (req.query.q as string) || '';
+  const includeInactive = req.query.includeInactive === 'true';
+
+  const items = await prisma.item.findMany({
+    where: {
+      ...(includeInactive ? {} : { isActive: true }),
+      ...(q
+        ? {
+            OR: [
+              { sku: { contains: q, mode: 'insensitive' } },
+              { nameEn: { contains: q, mode: 'insensitive' } },
+              { nameSi: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    },
+    include: { inventory: true },
+    orderBy: { nameSi: 'asc' },
+    take: 500,
+  });
+
+  res.json(items);
+});
+
+// ----------------------------------------------------------------
+// POST / — create item
+// ----------------------------------------------------------------
+router.post(
+  '/',
+  authorize('items:edit'),
+  validate(CreateSchema),
+  async (req: AuthRequest, res) => {
+    const { openingStock, lowStockThreshold, ...data } = req.body;
+
+    try {
+      const item = await prisma.$transaction(async (tx) => {
+        const created = await tx.item.create({
+          data: {
+            ...data,
+            sku: data.sku.trim(),
+            nameEn: data.nameEn.trim(),
+            nameSi: data.nameSi.trim(),
+          },
+        });
+
+        await tx.inventory.create({
+          data: {
+            itemId: created.id,
+            quantity: openingStock,
+            lowStockThreshold,
+          },
+        });
+
+        if (openingStock > 0) {
+          await tx.stockMovement.create({
+            data: {
+              itemId: created.id,
+              quantityDelta: openingStock,
+              reason: 'opening_stock',
+              createdBy: req.user!.id,
+            },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: 'item.created',
+            entityType: 'item',
+            entityId: created.id,
+            details: {
+              sku: created.sku,
+              nameEn: created.nameEn,
+              costPrice: Number(created.costPrice),
+              sellingPrice: Number(created.sellingPrice),
+              openingStock,
+            },
+          },
+        });
+
+        return created;
+      });
+
+      res.status(201).json(item);
+    } catch (e: any) {
+      if (e.code === 'P2002') {
+        return res.status(409).json({ error: 'SKU already exists' });
+      }
+      throw e;
+    }
+  }
+);
+
+// ----------------------------------------------------------------
+// PATCH /:id — edit item
+// ----------------------------------------------------------------
+router.patch(
+  '/:id',
+  authorize('items:edit'),
+  validate(UpdateSchema),
+  async (req: AuthRequest, res) => {
+    const { id } = req.params;
+
+    const existing = await prisma.item.findUnique({ where: { id } });
+    if (!existing) return res.status(404).json({ error: 'Item not found' });
+
+    try {
+      const item = await prisma.item.update({
+        where: { id },
+        data: {
+          nameEn: req.body.nameEn?.trim(),
+          nameSi: req.body.nameSi?.trim(),
+          description: req.body.description,
+          costPrice: req.body.costPrice,
+          sellingPrice: req.body.sellingPrice,
+          isActive: req.body.isActive,
+        },
+      });
+
+      // Update inventory threshold separately (different table)
+      if (req.body.lowStockThreshold !== undefined) {
+        await prisma.inventory.update({
+          where: { itemId: id },
+          data: { lowStockThreshold: req.body.lowStockThreshold },
+        });
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: req.body.isActive === false
+            ? 'item.deactivated'
+            : req.body.isActive === true
+              ? 'item.reactivated'
+              : 'item.updated',
+          entityType: 'item',
+          entityId: id,
+          details: req.body,
+        },
+      });
+
+      res.json(item);
+    } catch (e: any) {
+      if (e.code === 'P2025') return res.status(404).json({ error: 'Item not found' });
+      throw e;
+    }
+  }
+);
+
+// ----------------------------------------------------------------
+// DELETE /:id — soft delete (deactivate)
+// Refuses hard delete; requires no active stock if deactivating?
+// We allow deactivation even with stock — user can adjust stock first.
+// ----------------------------------------------------------------
+router.delete(
+  '/:id',
+  authorize('items:edit'),
+  async (req: AuthRequest, res) => {
+    const { id } = req.params;
+
+    const existing = await prisma.item.findUnique({
+      where: { id },
+      include: { inventory: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Item not found' });
+
+    if (!existing.isActive) {
+      return res.json({ ok: true, alreadyInactive: true });
+    }
+
+    // Warn if there's still stock — but do not block, because a user may
+    // want to retire an item regardless of remaining stock. The stock stays
+    // in the inventory table for reporting purposes.
+    const updated = await prisma.item.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'item.deleted',
+        entityType: 'item',
+        entityId: id,
+        details: {
+          sku: updated.sku,
+          nameEn: updated.nameEn,
+          remainingStock: existing.inventory?.quantity ?? 0,
+        },
+      },
+    });
+
+    res.json({
+      ok: true,
+      item: updated,
+      warning:
+        (existing.inventory?.quantity ?? 0) > 0
+          ? `Item had ${existing.inventory?.quantity} units in stock. It's now hidden from the catalogue but the stock remains in the system.`
+          : null,
+    });
+  }
+);
+
+export default router;

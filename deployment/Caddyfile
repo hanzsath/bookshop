@@ -1,0 +1,13 @@
+{
+    email admin@example.com
+}
+
+# Replace with your real domain when deploying
+:80 {
+    handle /api/* {
+        reverse_proxy api:4000
+    }
+    handle {
+        reverse_proxy web:80
+    }
+}

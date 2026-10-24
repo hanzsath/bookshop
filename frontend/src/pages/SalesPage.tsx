@@ -1,0 +1,623 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { api } from '../lib/api';
+import { useCompany } from '../lib/company';
+import { useAuth } from '../lib/auth';
+import { initials } from '../lib/companyColor';
+import PageHeader from '../components/ui/PageHeader';
+import EmptyState from '../components/ui/EmptyState';
+import Modal from '../components/ui/Modal';
+import { useToast } from '../components/ui/Toast';
+import {
+  IconReceipt,
+  IconPlus,
+  IconWarning,
+  IconPrint,
+  IconTrash,
+  IconCheck,
+} from '../components/icons';
+
+interface SaleListItem {
+  id: string;
+  saleNumber: string;
+  grandTotal: string;
+  subtotal: string;
+  packingCharge: string;
+  status: 'draft' | 'completed' | 'void';
+  createdAt: string;
+  completedAt: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  student: {
+    fullName: string;
+    studentNumber: string;
+    company: { name: string; code: string };
+  };
+  items: {
+    id: string;
+    quantity: number;
+    unitPrice: string;
+    lineTotal: string;
+    item: { nameEn: string; sku: string };
+  }[];
+}
+
+type Filter = 'all' | 'completed' | 'void';
+
+export default function SalesPage() {
+  const { active, loading } = useCompany();
+  const { user } = useAuth();
+  const toast = useToast();
+
+  const [sales, setSales] = useState<SaleListItem[]>([]);
+  const [fetching, setFetching] = useState(true);
+  const [filter, setFilter] = useState<Filter>('all');
+
+  const [voidTarget, setVoidTarget] = useState<SaleListItem | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voiding, setVoiding] = useState(false);
+
+  const canVoid = user?.role === 'superadmin' || user?.role === 'admin';
+
+  async function load() {
+    if (!active) {
+      setSales([]);
+      setFetching(false);
+      return;
+    }
+
+    setFetching(true);
+
+    try {
+      const rows = await api.get<SaleListItem[]>(
+        `/sales?companyId=${active.id}`
+      );
+      setSales(rows);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to load sales');
+    } finally {
+      setFetching(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id]);
+
+  function openVoid(sale: SaleListItem) {
+    setVoidTarget(sale);
+    setVoidReason('');
+  }
+
+  async function submitVoid() {
+    if (!voidTarget || voiding) return;
+
+    const reason = voidReason.trim();
+
+    if (!reason) {
+      toast.error('Void reason is required');
+      return;
+    }
+
+    setVoiding(true);
+
+    try {
+      await api.post(`/sales/${voidTarget.id}/void`, { reason });
+
+      toast.success(`Sale ${voidTarget.saleNumber} voided`);
+      setVoidTarget(null);
+      setVoidReason('');
+
+      await load();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to void sale');
+    } finally {
+      setVoiding(false);
+    }
+  }
+
+  const filtered = useMemo(() => {
+    if (filter === 'all') return sales;
+    return sales.filter((sale) => sale.status === filter);
+  }, [sales, filter]);
+
+  const counts = useMemo(
+    () => ({
+      all: sales.length,
+      completed: sales.filter((sale) => sale.status === 'completed').length,
+      void: sales.filter((sale) => sale.status === 'void').length,
+    }),
+    [sales]
+  );
+
+  const completedValue = useMemo(
+    () =>
+      sales
+        .filter((sale) => sale.status === 'completed')
+        .reduce((total, sale) => total + Number(sale.grandTotal || 0), 0),
+    [sales]
+  );
+
+  if (loading) {
+    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  }
+
+  if (!active) return <Navigate to="/" replace />;
+
+  const filterOptions: {
+    key: Filter;
+    label: string;
+    count: number;
+  }[] = [
+    { key: 'all', label: 'All bills', count: counts.all },
+    { key: 'completed', label: 'Completed', count: counts.completed },
+    { key: 'void', label: 'Voided', count: counts.void },
+  ];
+
+  const actionButtonClass =
+    'inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1';
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title={`Sales — ${active.name}`}
+        subtitle="Bills and sales history for this company."
+        actions={
+          <Link
+            to="/sales/new"
+            className="btn-primary inline-flex items-center gap-2"
+          >
+            <IconPlus size={16} />
+            New sale
+          </Link>
+        }
+      />
+
+      {/* Overview */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-slate-500">
+              Total bills
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+              <IconReceipt size={18} />
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+            {counts.all}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            All recorded sales
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-slate-500">
+              Completed bills
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+              <IconCheck size={18} />
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-emerald-700">
+            {counts.completed}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Successfully completed
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-medium text-slate-500">
+              Completed sales value
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+              <span className="text-sm font-bold">Rs</span>
+            </span>
+          </div>
+          <div className="mt-2 break-words text-2xl font-semibold tracking-tight text-slate-900">
+            {completedValue.toLocaleString('en-LK', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Excludes voided sales
+          </p>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-2">
+        {filterOptions.map((option) => {
+          const selected = filter === option.key;
+
+          const colorClass =
+            option.key === 'completed'
+              ? selected
+                ? 'border-emerald-600 bg-emerald-600 text-white'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-200'
+              : option.key === 'void'
+                ? selected
+                  ? 'border-red-600 bg-red-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-red-200'
+                : selected
+                  ? 'border-slate-800 bg-slate-800 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300';
+
+          return (
+            <button
+              key={option.key}
+              type="button"
+              onClick={() => setFilter(option.key)}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${colorClass}`}
+            >
+              {option.label}
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
+                  selected
+                    ? 'bg-white/20'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {option.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Sales table */}
+      <div className="card overflow-hidden">
+        <div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Sales history
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {filtered.length} {filtered.length === 1 ? 'bill' : 'bills'}
+              {filter !== 'all' ? ` · ${filter === 'void' ? 'voided' : filter}` : ''}
+            </p>
+          </div>
+
+          <Link
+            to="/sales/new"
+            className="btn-secondary btn-sm inline-flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            <IconPlus size={14} />
+            Create sale
+          </Link>
+        </div>
+
+        {fetching ? (
+          <div className="space-y-4 p-5" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="flex animate-pulse items-center gap-4"
+              >
+                <div className="h-9 w-9 rounded-full bg-slate-100" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-32 rounded bg-slate-100" />
+                  <div className="h-3 w-24 rounded bg-slate-100" />
+                </div>
+                <div className="h-4 w-20 rounded bg-slate-100" />
+                <div className="h-7 w-24 rounded bg-slate-100" />
+              </div>
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<IconReceipt size={30} />}
+            title={
+              filter === 'void'
+                ? 'No voided bills'
+                : filter === 'completed'
+                  ? 'No completed bills'
+                  : 'No sales yet'
+            }
+            description={
+              filter === 'all'
+                ? 'New bills will appear here after you create a sale.'
+                : `There are no ${filter === 'void' ? 'voided' : 'completed'} bills for this company.`
+            }
+            action={
+              filter === 'all' ? (
+                <Link to="/sales/new" className="btn-secondary btn-sm">
+                  <IconPlus size={14} />
+                  Create sale
+                </Link>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>Bill</th>
+                  <th>Student</th>
+                  <th className="table-num">Total</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                  <th className="min-w-[190px] text-right">Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filtered.map((sale) => {
+                  const isVoid = sale.status === 'void';
+                  const isCompleted = sale.status === 'completed';
+
+                  return (
+                    <tr
+                      key={sale.id}
+                      className={isVoid ? 'bg-red-50/30' : ''}
+                    >
+                      <td>
+                        <Link
+                          to={`/sales/${sale.id}`}
+                          className={`font-mono text-sm font-semibold transition-colors hover:underline ${
+                            isVoid
+                              ? 'text-red-700'
+                              : 'text-slate-800 hover:text-brand-700'
+                          }`}
+                        >
+                          {sale.saleNumber}
+                        </Link>
+                        <div className="mt-1 text-xs text-slate-400">
+                          {sale.items.length}{' '}
+                          {sale.items.length === 1 ? 'item' : 'items'}
+                        </div>
+                      </td>
+
+                      <td>
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                              isVoid
+                                ? 'bg-red-100 text-red-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {initials(sale.student.fullName)}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="max-w-[220px] truncate text-sm font-medium text-slate-900">
+                              {sale.student.fullName}
+                            </div>
+                            <div className="mt-0.5 font-mono text-xs text-slate-500">
+                              {sale.student.studentNumber}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="table-num">
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            isVoid
+                              ? 'text-slate-400 line-through'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          Rs{' '}
+                          {Number(sale.grandTotal).toLocaleString('en-LK', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </td>
+
+                      <td>
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+                            isVoid
+                              ? 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/10'
+                              : isCompleted
+                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/10'
+                                : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/10'
+                          }`}
+                        >
+                          {isVoid ? (
+                            <IconWarning size={12} />
+                          ) : (
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                isCompleted ? 'bg-emerald-500' : 'bg-amber-500'
+                              }`}
+                            />
+                          )}
+                          {isVoid
+                            ? 'Voided'
+                            : isCompleted
+                              ? 'Completed'
+                              : 'Draft'}
+                        </span>
+                      </td>
+
+                      <td className="whitespace-nowrap text-xs text-slate-500">
+                        {new Date(sale.createdAt).toLocaleDateString('en-LK', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </td>
+
+                      <td>
+                        <div className="flex justify-end gap-1.5">
+                          <Link
+                            to={`/sales/${sale.id}`}
+                            className={`${actionButtonClass} border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300`}
+                            title="View bill"
+                          >
+                            View
+                          </Link>
+
+                          <Link
+                            to={`/sales/${sale.id}`}
+                            className={`${actionButtonClass} border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100 focus:ring-indigo-400`}
+                            title="Open bill for printing"
+                            aria-label={`Print bill ${sale.saleNumber}`}
+                          >
+                            <IconPrint size={14} />
+                            Print
+                          </Link>
+
+                          {canVoid && !isVoid && (
+                            <button
+                              type="button"
+                              className={`${actionButtonClass} border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus:ring-red-400`}
+                              onClick={() => openVoid(sale)}
+                              title="Void sale"
+                              aria-label={`Void sale ${sale.saleNumber}`}
+                            >
+                              <IconTrash size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Void sale modal */}
+      <Modal
+        open={!!voidTarget}
+        onClose={() => !voiding && setVoidTarget(null)}
+        title={voidTarget ? `Void ${voidTarget.saleNumber}` : 'Void sale'}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setVoidTarget(null)}
+              disabled={voiding}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className="btn-danger"
+              onClick={() => void submitVoid()}
+              disabled={voiding || !voidReason.trim()}
+            >
+              {voiding ? 'Voiding...' : 'Confirm void'}
+            </button>
+          </>
+        }
+      >
+        {voidTarget && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3">
+              <IconWarning
+                size={18}
+                className="mt-0.5 shrink-0 text-red-600"
+              />
+              <div className="text-sm text-red-800">
+                <p className="font-semibold">Void this bill?</p>
+                <p className="mt-1 text-xs leading-relaxed text-red-700">
+                  This action cannot be undone. The sale will be marked void
+                  and its items will be returned to stock according to the
+                  system's void process.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-sm font-semibold text-slate-900">
+                    {voidTarget.saleNumber}
+                  </div>
+                  <div className="mt-1 text-sm text-slate-700">
+                    {voidTarget.student.fullName}
+                  </div>
+                  <div className="mt-0.5 font-mono text-xs text-slate-500">
+                    {voidTarget.student.studentNumber}
+                  </div>
+                </div>
+
+                <div className="shrink-0 text-right">
+                  <div className="text-xs text-slate-500">Bill total</div>
+                  <div className="mt-1 text-sm font-semibold tabular-nums text-slate-900">
+                    Rs{' '}
+                    {Number(voidTarget.grandTotal).toLocaleString('en-LK', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <div className="mb-2 text-xs font-medium text-slate-500">
+                  Items affected
+                </div>
+
+                <ul className="max-h-36 space-y-2 overflow-y-auto">
+                  {voidTarget.items.map((line) => (
+                    <li
+                      key={line.id}
+                      className="flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-slate-800">
+                          {line.item.nameEn}
+                        </div>
+                        <div className="mt-0.5 font-mono text-slate-400">
+                          {line.item.sku}
+                        </div>
+                      </div>
+
+                      <span className="shrink-0 rounded-md bg-emerald-50 px-2 py-1 font-semibold tabular-nums text-emerald-700">
+                        +{line.quantity} units
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div>
+              <label className="form-label">
+                Reason for voiding <span className="text-red-500">*</span>
+              </label>
+
+              <textarea
+                className="form-input"
+                rows={3}
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder="Enter the reason..."
+                maxLength={500}
+                autoFocus
+              />
+
+              <div className="mt-1 flex justify-between gap-3">
+                <p className="text-xs text-slate-500">
+                  Saved for audit purposes.
+                </p>
+                <span className="text-xs tabular-nums text-slate-400">
+                  {voidReason.length}/500
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+

@@ -1,0 +1,238 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../../config/database.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
+import { validate } from '../../middleware/validate.js';
+
+const router = Router();
+router.use(authenticate);
+
+// ----------------------------------------------------------------
+// Schemas
+// ----------------------------------------------------------------
+
+const CreateSchema = z.object({
+  companyId: z.string().uuid(),
+  studentNumber: z.string().min(1).max(50),
+  fullName: z.string().min(1).max(200),
+  phone: z.string().max(30).optional().nullable(),
+  email: z
+    .string()
+    .email()
+    .max(254)
+    .optional()
+    .nullable()
+    .or(z.literal('')),
+  address: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
+
+const UpdateSchema = z.object({
+  studentNumber: z.string().min(1).max(50).optional(),
+  fullName: z.string().min(1).max(200).optional(),
+  phone: z.string().max(30).optional().nullable(),
+  email: z
+    .string()
+    .email()
+    .max(254)
+    .optional()
+    .nullable()
+    .or(z.literal('')),
+  address: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  isActive: z.boolean().optional(),
+  // NOTE: companyId is intentionally NOT included — moving a student
+  // between companies would break historical sales references.
+});
+
+const SearchSchema = z.object({
+  q: z.string().optional(),
+  companyId: z.string().uuid().optional(),
+  includeInactive: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .optional()
+    .transform((v) => v === true || v === 'true'),
+  limit: z.coerce.number().min(1).max(100).default(20),
+  offset: z.coerce.number().min(0).default(0),
+});
+
+// ----------------------------------------------------------------
+// GET / — list / search students
+// ----------------------------------------------------------------
+
+router.get(
+  '/',
+  authorize('students:view'),
+  validate(SearchSchema, 'query'),
+  async (req, res) => {
+    const { q, companyId, includeInactive, limit, offset } = req.query as any;
+
+    const where: any = {};
+    if (!includeInactive) where.isActive = true;
+    if (companyId) where.companyId = companyId;
+    if (q) {
+      where.OR = [
+        { studentNumber: { contains: q, mode: 'insensitive' } },
+        { fullName: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.student.findMany({
+        where,
+        include: { company: true },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.student.count({ where }),
+    ]);
+
+    res.json({ items, total, limit, offset });
+  }
+);
+
+// ----------------------------------------------------------------
+// POST / — create student
+// ----------------------------------------------------------------
+
+router.post(
+  '/',
+  authorize('students:edit'),
+  validate(CreateSchema),
+  async (req: AuthRequest, res) => {
+    const { companyId, studentNumber, fullName, phone, email, address, notes } = req.body;
+
+    // Guard: company must exist and be active
+    const company = await prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) {
+      return res.status(400).json({ error: 'Company not found' });
+    }
+    if (!company.isActive) {
+      return res.status(400).json({
+        error: `Cannot add students to an inactive company (${company.name}). Activate it first.`,
+      });
+    }
+
+    try {
+      const student = await prisma.student.create({
+        data: {
+          companyId,
+          studentNumber: studentNumber.trim(),
+          fullName: fullName.trim(),
+          phone: phone || null,
+          email: email === '' ? null : email || null,
+          address: address || null,
+          notes: notes || null,
+        },
+        include: { company: true },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'student.created',
+          entityType: 'student',
+          entityId: student.id,
+          details: {
+            companyId,
+            companyCode: company.code,
+            studentNumber: student.studentNumber,
+          },
+        },
+      });
+
+      res.status(201).json(student);
+    } catch (e: any) {
+      if (e.code === 'P2002') {
+        return res.status(409).json({
+          error: `Student number "${studentNumber}" already exists in ${company.name}`,
+        });
+      }
+      throw e;
+    }
+  }
+);
+
+// ----------------------------------------------------------------
+// GET /:id — single student
+// ----------------------------------------------------------------
+
+router.get('/:id', authorize('students:view'), async (req, res) => {
+  const student = await prisma.student.findUnique({
+    where: { id: req.params.id },
+    include: { company: true },
+  });
+  if (!student) return res.status(404).json({ error: 'Not found' });
+  res.json(student);
+});
+
+// ----------------------------------------------------------------
+// PATCH /:id — update student (no company change)
+// ----------------------------------------------------------------
+
+router.patch(
+  '/:id',
+  authorize('students:edit'),
+  validate(UpdateSchema),
+  async (req: AuthRequest, res) => {
+    const { id } = req.params;
+
+    const existing = await prisma.student.findUnique({
+      where: { id },
+      include: { company: true },
+    });
+    if (!existing) return res.status(404).json({ error: 'Not found' });
+
+    // If changing studentNumber, verify uniqueness within the same company
+    if (req.body.studentNumber && req.body.studentNumber.trim() !== existing.studentNumber) {
+      const duplicate = await prisma.student.findFirst({
+        where: {
+          companyId: existing.companyId,
+          studentNumber: req.body.studentNumber.trim(),
+          NOT: { id },
+        },
+      });
+      if (duplicate) {
+        return res.status(409).json({
+          error: `Student number "${req.body.studentNumber}" already exists in ${existing.company.name}`,
+        });
+      }
+    }
+
+    try {
+      const student = await prisma.student.update({
+        where: { id },
+        data: {
+          studentNumber: req.body.studentNumber?.trim(),
+          fullName: req.body.fullName?.trim(),
+          phone: req.body.phone === '' ? null : req.body.phone,
+          email: req.body.email === '' ? null : req.body.email,
+          address: req.body.address,
+          notes: req.body.notes,
+          isActive: req.body.isActive,
+        },
+        include: { company: true },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'student.updated',
+          entityType: 'student',
+          entityId: id,
+          details: req.body,
+        },
+      });
+
+      res.json(student);
+    } catch (e: any) {
+      if (e.code === 'P2025') return res.status(404).json({ error: 'Not found' });
+      throw e;
+    }
+  }
+);
+
+export default router;

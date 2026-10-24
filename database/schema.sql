@@ -1,0 +1,276 @@
+-- ============================================================================
+-- Bookshop Management System — PostgreSQL Schema
+-- PostgreSQL 15+
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ============================================================================
+-- CORE: COMPANIES, STUDENTS, ITEMS, INVENTORY
+-- ============================================================================
+
+CREATE TABLE companies (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(30) NOT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    notes TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE students (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id UUID NOT NULL REFERENCES companies(id),
+    student_number VARCHAR(50) NOT NULL,
+    full_name VARCHAR(200) NOT NULL,
+    phone VARCHAR(30),
+    email VARCHAR(254),
+    address TEXT,
+    notes TEXT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_student_number_per_company UNIQUE (company_id, student_number),
+    CONSTRAINT uq_student_company_pair UNIQUE (company_id, id)
+);
+
+CREATE INDEX idx_students_name ON students (full_name);
+CREATE INDEX idx_students_company ON students (company_id);
+
+CREATE TABLE items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sku VARCHAR(60) NOT NULL UNIQUE,
+    name_en VARCHAR(200) NOT NULL,
+    name_si VARCHAR(200) NOT NULL,
+    description TEXT,
+    cost_price NUMERIC(12,2) NOT NULL CHECK (cost_price >= 0),
+    selling_price NUMERIC(12,2) NOT NULL CHECK (selling_price >= 0),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE inventory (
+    item_id UUID PRIMARY KEY REFERENCES items(id),
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    low_stock_threshold INTEGER NOT NULL DEFAULT 10 CHECK (low_stock_threshold >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE stock_movements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    item_id UUID NOT NULL REFERENCES items(id),
+    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    reason VARCHAR(30) NOT NULL CHECK (
+        reason IN ('opening_stock', 'purchase', 'sale', 'void_reversal', 'adjustment')
+    ),
+    reference_id UUID,
+    note TEXT,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_stock_movements_item_date ON stock_movements (item_id, created_at DESC);
+
+-- ============================================================================
+-- USERS, ROLES, SESSIONS
+-- ============================================================================
+
+CREATE TABLE roles (
+    id SMALLINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name VARCHAR(30) NOT NULL UNIQUE CHECK (
+        name IN ('superadmin', 'admin', 'user', 'viewer')
+    )
+);
+
+CREATE TABLE users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    role_id SMALLINT NOT NULL REFERENCES roles(id),
+    username VARCHAR(80) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    display_name VARCHAR(150) NOT NULL,
+    email VARCHAR(254),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_sessions_expiry ON sessions (expires_at);
+
+-- ============================================================================
+-- SALES, SALE ITEMS, PAYMENTS
+-- ============================================================================
+
+CREATE TABLE sales (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sale_number VARCHAR(40) NOT NULL UNIQUE,
+    company_id UUID NOT NULL,
+    student_id UUID NOT NULL,
+    created_by UUID NOT NULL REFERENCES users(id),
+
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'completed', 'void')),
+
+    subtotal NUMERIC(12,2) NOT NULL CHECK (subtotal >= 0),
+    packing_charge NUMERIC(12,2) NOT NULL CHECK (packing_charge >= 0),
+    grand_total NUMERIC(12,2) NOT NULL CHECK (grand_total >= 0),
+
+    notes TEXT,
+    completed_at TIMESTAMPTZ,
+    voided_at TIMESTAMPTZ,
+    voided_by UUID REFERENCES users(id),
+    void_reason TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT fk_sale_student_company
+        FOREIGN KEY (company_id, student_id) REFERENCES students (company_id, id)
+);
+
+CREATE INDEX idx_sales_company_date ON sales (company_id, created_at DESC);
+CREATE INDEX idx_sales_student_date ON sales (student_id, created_at DESC);
+CREATE INDEX idx_sales_status ON sales (status);
+
+CREATE TABLE sale_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sale_id UUID NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL REFERENCES items(id),
+
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_cost NUMERIC(12,2) NOT NULL CHECK (unit_cost >= 0),
+    unit_price NUMERIC(12,2) NOT NULL CHECK (unit_price >= 0),
+    line_total NUMERIC(12,2) NOT NULL CHECK (line_total >= 0),
+
+    CONSTRAINT uq_item_per_sale UNIQUE (sale_id, item_id)
+);
+
+-- Payments table kept in schema but unused in v1 UI
+CREATE TABLE payments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sale_id UUID NOT NULL REFERENCES sales(id),
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    method VARCHAR(30) NOT NULL CHECK (method IN ('cash', 'bank_transfer', 'card', 'other')),
+    reference_number VARCHAR(100),
+    received_by UUID NOT NULL REFERENCES users(id),
+    paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- STOCK ALERTS (persistent, read/unread)
+-- ============================================================================
+
+CREATE TABLE stock_alerts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    item_id UUID NOT NULL REFERENCES items(id),
+    quantity_at_alert INTEGER NOT NULL,
+    threshold_at_alert INTEGER NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    resolved_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_unresolved_alert_per_item
+        UNIQUE (item_id) DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE INDEX idx_stock_alerts_unread ON stock_alerts (is_read) WHERE resolved_at IS NULL;
+
+-- ============================================================================
+-- EMPLOYEES, SALARIES, EXPENSES
+-- ============================================================================
+
+CREATE TABLE employees (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_number VARCHAR(40) NOT NULL UNIQUE,
+    full_name VARCHAR(200) NOT NULL,
+    phone VARCHAR(30),
+    email VARCHAR(254),
+    address TEXT,
+    job_title VARCHAR(100),
+    date_joined DATE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Salary: days_worked × daily_rate → amount (auto-computed)
+CREATE TABLE salary_entries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id UUID NOT NULL REFERENCES employees(id),
+    salary_period DATE NOT NULL,
+    days_worked SMALLINT NOT NULL CHECK (days_worked BETWEEN 0 AND 31),
+    daily_rate NUMERIC(12,2) NOT NULL CHECK (daily_rate >= 0),
+    amount NUMERIC(12,2) GENERATED ALWAYS AS (days_worked * daily_rate) STORED,
+    status VARCHAR(20) NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'paid', 'cancelled')),
+    paid_at TIMESTAMPTZ,
+    entered_by UUID NOT NULL REFERENCES users(id),
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_employee_salary_period UNIQUE (employee_id, salary_period),
+    CONSTRAINT chk_salary_period_start CHECK (EXTRACT(DAY FROM salary_period) = 1),
+    CONSTRAINT chk_salary_paid_date CHECK (
+        (status = 'paid' AND paid_at IS NOT NULL)
+        OR (status <> 'paid' AND paid_at IS NULL)
+    )
+);
+
+CREATE TABLE expenses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    category VARCHAR(100) NOT NULL,
+    description TEXT,
+    amount NUMERIC(12,2) NOT NULL CHECK (amount >= 0),
+    expense_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'recorded' CHECK (status IN ('recorded', 'cancelled')),
+    entered_by UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- SETTINGS & AUDIT
+-- ============================================================================
+
+CREATE TABLE app_settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value JSONB NOT NULL,
+    updated_by UUID REFERENCES users(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id),
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(80) NOT NULL,
+    entity_id UUID,
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_audit_logs_date ON audit_logs (created_at DESC);
+
+-- Late FK for stock_movements → users
+ALTER TABLE stock_movements
+    ADD CONSTRAINT fk_stock_movement_user
+    FOREIGN KEY (created_by) REFERENCES users(id);
+
+-- ============================================================================
+-- SEED: ROLES & SETTINGS
+-- ============================================================================
+
+INSERT INTO roles (name)
+VALUES ('superadmin'), ('admin'), ('user'), ('viewer')
+ON CONFLICT (name) DO NOTHING;
+
+INSERT INTO app_settings (key, value)
+VALUES
+    ('default_packing_charge', '50.00'::jsonb),
+    ('currency', '"LKR"'::jsonb),
+    ('low_stock_notifications_enabled', 'true'::jsonb)
+ON CONFLICT (key) DO NOTHING;
