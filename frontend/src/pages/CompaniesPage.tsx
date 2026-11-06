@@ -1,6 +1,5 @@
 
 import {
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -191,9 +190,11 @@ export default function CompaniesPage() {
 
     if (!canCreate) return;
 
-    const packingAmount = parsePackingAmount(packingCharge);
+    const packingAmount = packingChargeEnabled
+      ? parsePackingAmount(packingCharge)
+      : null;
 
-    if (packingAmount === null) {
+    if (packingChargeEnabled && packingAmount === null) {
       toast.error(
         'Packing amount must be between 0 and 100,000 with maximum 2 decimal places'
       );
@@ -207,7 +208,7 @@ export default function CompaniesPage() {
         code: code.trim().toUpperCase(),
         name: name.trim(),
         packingChargeEnabled,
-        packingCharge: packingAmount,
+        ...(packingChargeEnabled ? { packingCharge: packingAmount } : {}),
       });
 
       setCode('');
@@ -261,9 +262,11 @@ export default function CompaniesPage() {
       return;
     }
 
-    const packingAmount = parsePackingAmount(editing.packingCharge);
+    const packingAmount = editing.packingChargeEnabled
+      ? parsePackingAmount(editing.packingCharge)
+      : null;
 
-    if (packingAmount === null) {
+    if (editing.packingChargeEnabled && packingAmount === null) {
       toast.error(
         'Packing amount must be between 0 and 100,000 with maximum 2 decimal places'
       );
@@ -277,7 +280,9 @@ export default function CompaniesPage() {
         code: trimmedCode,
         name: trimmedName,
         packingChargeEnabled: editing.packingChargeEnabled,
-        packingCharge: packingAmount,
+        ...(editing.packingChargeEnabled
+          ? { packingCharge: packingAmount }
+          : {}),
       });
 
       setEditing(null);
@@ -390,7 +395,7 @@ export default function CompaniesPage() {
   }, [editing, savingEdit]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="Companies"
         subtitle="Manage student registration organizations."
@@ -425,9 +430,9 @@ export default function CompaniesPage() {
       </div>
 
       {/* Add company */}
-      <div className="card overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
-          <span className="rounded-lg bg-brand-50 p-2 text-brand-700">
+      <div className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+        <div className="flex items-center gap-3 border-b border-slate-100 bg-white/80 px-5 py-4">
+          <span className="rounded-xl bg-brand-50 p-2.5 text-brand-700 ring-1 ring-brand-100/80">
             <IconPlus size={17} />
           </span>
 
@@ -444,7 +449,7 @@ export default function CompaniesPage() {
 
         <form
           onSubmit={submitCreate}
-          className="grid grid-cols-1 items-end gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5"
+          className="grid grid-cols-1 items-end gap-4 bg-white/70 p-5 sm:grid-cols-2 lg:grid-cols-5"
         >
           <div>
             <label className="form-label" htmlFor="company-code">
@@ -527,8 +532,8 @@ export default function CompaniesPage() {
       </div>
 
       {/* Company list */}
-      <div className="card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               Company directory
@@ -632,7 +637,7 @@ export default function CompaniesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base">
+            <table className="table-base min-w-[760px]">
               <thead>
                 <tr>
                   <th>Company</th>
@@ -647,148 +652,16 @@ export default function CompaniesPage() {
               <tbody>
                 {filtered.map((company) => {
                   const color = companyColor(company.code);
-                  const isEditing = editing?.id === company.id;
-
-                  if (isEditing && editing) {
-                    return (
-                      <Fragment key={company.id}>
-                        <tr className="bg-brand-50/30">
-                          <td>
-                            <input
-                              aria-label="Company name"
-                              className="form-input min-w-36"
-                              value={editing.name}
-                              onChange={(event) =>
-                                patchEditing({ name: event.target.value })
-                              }
-                              autoFocus
-                              maxLength={120}
-                            />
-                          </td>
-
-                          <td>
-                            <input
-                              aria-label="Company code"
-                              className="form-input min-w-24 font-mono uppercase"
-                              value={editing.code}
-                              onChange={(event) =>
-                                patchEditing({
-                                  code: event.target.value.toUpperCase(),
-                                })
-                              }
-                              maxLength={30}
-                            />
-                          </td>
-
-                          <td className="table-num">
-                            {company._count?.students ?? 0}
-                          </td>
-
-                          <td className="table-num text-xs text-slate-500">
-                            Editing…
-                          </td>
-
-                          <td>
-                            <span className="text-xs text-slate-500">
-                              Editing
-                            </span>
-                          </td>
-
-                          <td>
-                            <div className="flex justify-end gap-1">
-                              <button
-                                type="button"
-                                className="btn-primary btn-sm"
-                                onClick={() => void saveEdit()}
-                                disabled={savingEdit}
-                                title="Save changes"
-                              >
-                                <IconCheck size={14} />
-                                {savingEdit ? 'Saving…' : 'Save'}
-                              </button>
-
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                onClick={cancelEdit}
-                                disabled={savingEdit}
-                                title="Cancel editing"
-                              >
-                                <IconX size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-
-                        {/* Packing configuration */}
-                        <tr className="bg-brand-50/30">
-                          <td colSpan={6} className="pt-0">
-                            <div className="rounded-xl border border-slate-200 bg-white p-3">
-                              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                                Packing configuration
-                              </p>
-
-                              <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[auto_1fr]">
-                                <label className="flex items-center gap-2 text-sm text-slate-700">
-                                  <input
-                                    type="checkbox"
-                                    checked={editing.packingChargeEnabled}
-                                    onChange={(event) =>
-                                      patchEditing({
-                                        packingChargeEnabled: event.target.checked,
-                                      })
-                                    }
-                                    className="rounded border-slate-300"
-                                  />
-
-                                  Enable packing charge for new sales
-                                </label>
-
-                                <div className="sm:w-64">
-                                  <label
-                                    className="form-label"
-                                    htmlFor={`packing-amount-${company.id}`}
-                                  >
-                                    Default packing amount (LKR)
-                                  </label>
-
-                                  <input
-                                    id={`packing-amount-${company.id}`}
-                                    type="number"
-                                    min="0"
-                                    max="100000"
-                                    step="0.01"
-                                    className="form-input"
-                                    value={editing.packingCharge}
-                                    onChange={(event) =>
-                                      patchEditing({
-                                        packingCharge: event.target.value,
-                                      })
-                                    }
-                                    disabled={!editing.packingChargeEnabled}
-                                    placeholder="0.00"
-                                  />
-
-                                  <p className="mt-1 text-xs text-slate-500">
-                                    Cashiers can change this amount when
-                                    creating a sale. Enter 0.00 if no
-                                    default charge is required.
-                                  </p>
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      </Fragment>
-                    );
-                  }
 
                   const packingLabel = company.packingChargeEnabled
                     ? `Rs ${Number(company.packingCharge).toFixed(2)}`
                     : 'Off';
 
                   return (
-                    <tr key={company.id}>
+                    <tr
+                      key={company.id}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
                       <td>
                         <div className="flex items-center gap-2.5">
                           <div
@@ -885,6 +758,153 @@ export default function CompaniesPage() {
           </div>
         )}
       </div>
+
+      {/* Edit company */}
+      <Modal
+        open={!!editing}
+        onClose={cancelEdit}
+        title={
+          <div>
+            <p className="text-base font-semibold text-slate-900">Edit company</p>
+            {editing && (
+              <p className="mt-0.5 font-mono text-xs font-normal text-slate-500">
+                {editing.code}
+              </p>
+            )}
+          </div>
+        }
+        size="lg"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={cancelEdit}
+              disabled={savingEdit}
+            >
+              <IconX size={15} />
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="company-edit-form"
+              className="btn-primary"
+              disabled={savingEdit}
+            >
+              <IconCheck size={15} />
+              {savingEdit ? 'Saving…' : 'Save changes'}
+            </button>
+          </>
+        }
+      >
+        {editing && (
+          <form
+            id="company-edit-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveEdit();
+            }}
+            className="space-y-5"
+          >
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 font-mono text-sm font-bold text-brand-700 ring-1 ring-brand-100">
+                {editing.code.slice(0, 2) || 'CO'}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">
+                  {editing.name || 'Company name'}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Changes apply to this organization.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="form-label" htmlFor="edit-company-code">
+                  Company code
+                </label>
+                <input
+                  id="edit-company-code"
+                  className="form-input font-mono uppercase"
+                  value={editing.code}
+                  onChange={(event) =>
+                    patchEditing({ code: event.target.value.toUpperCase() })
+                  }
+                  autoFocus
+                  maxLength={30}
+                  required
+                />
+                <p className="form-hint">Letters, numbers, underscores, and hyphens.</p>
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="edit-company-name">
+                  Company name
+                </label>
+                <input
+                  id="edit-company-name"
+                  className="form-input"
+                  value={editing.name}
+                  onChange={(event) =>
+                    patchEditing({ name: event.target.value })
+                  }
+                  maxLength={120}
+                  required
+                />
+              </div>
+            </div>
+
+            <section className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
+              <div className="mb-4">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Packing charge
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  Set the default charge for new sales. Cashiers can adjust it on each bill.
+                </p>
+              </div>
+
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-white bg-white/80 px-3 text-sm font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={editing.packingChargeEnabled}
+                  onChange={(event) =>
+                    patchEditing({ packingChargeEnabled: event.target.checked })
+                  }
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                Enable packing charge for this company
+              </label>
+
+              <div className="mt-4 max-w-xs">
+                <label
+                  className="form-label"
+                  htmlFor="edit-company-packing-charge"
+                >
+                  Default amount (LKR)
+                </label>
+                <input
+                  id="edit-company-packing-charge"
+                  type="number"
+                  min="0"
+                  max="100000"
+                  step="0.01"
+                  className="form-input bg-white tabular-nums"
+                  value={editing.packingCharge}
+                  onChange={(event) =>
+                    patchEditing({ packingCharge: event.target.value })
+                  }
+                  disabled={!editing.packingChargeEnabled}
+                  placeholder="0.00"
+                  required={editing.packingChargeEnabled}
+                />
+              </div>
+            </section>
+          </form>
+        )}
+      </Modal>
 
       {/* Delete confirmation */}
       <Modal
@@ -1086,7 +1106,9 @@ function SummaryCard({
   const style = styles[accent];
 
   return (
-    <div className={`card card-pad border-l-[3px] ${style.border}`}>
+    <div
+      className={`card card-pad border-l-[3px] ${style.border} transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-pop motion-reduce:transform-none motion-reduce:transition-none`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium text-slate-500">{label}</p>
@@ -1109,7 +1131,7 @@ function SummaryCard({
 function StatusPill({ active }: { active: boolean }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
         active
           ? 'bg-emerald-50 text-emerald-700'
           : 'bg-slate-100 text-slate-500'
