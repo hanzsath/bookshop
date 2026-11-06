@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
@@ -10,14 +11,7 @@ router.use(authenticate);
 
 // ---- shared helpers ----
 
-async function getPackingCharge(): Promise<number> {
-  const setting = await prisma.appSetting.findUnique({
-    where: { key: 'default_packing_charge' },
-  });
-  if (!setting) return 50;
-  const v = setting.value as any;
-  return typeof v === 'number' ? v : parseFloat(String(v));
-}
+// A. REMOVED: getPackingCharge() — company-specific config now used per sale.
 
 async function nextSaleNumber(companyCode: string): Promise<string> {
   const prefix = `INV-${companyCode}-`;
@@ -39,11 +33,19 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+// Coerce number|null|undefined → Prisma.Decimal|null
+function toNullableDecimal(v: unknown): Prisma.Decimal | null {
+  if (v === null || v === undefined || v === '') return null;
+  return new Prisma.Decimal(v as string | number);
+}
+
 // ---- schemas ----
 
 const SaleLineSchema = z.object({
   itemId: z.string().uuid(),
   quantity: z.coerce.number().int().positive(),
+  // optional MRP override; when omitted, we snapshot item.marketPrice.
+  marketPrice: z.coerce.number().min(0).optional().nullable(),
 });
 
 const BaseSaleSchema = z.object({
@@ -52,6 +54,16 @@ const BaseSaleSchema = z.object({
   notes: z.string().optional().nullable(),
   overrideStock: z.boolean().optional().default(false),
   overrideReason: z.string().optional(),
+
+  // B. Cashier's optional packing amount (0 allowed; 2dp max; ≤ 100k)
+  packingCharge: z.coerce.number()
+    .finite()
+    .min(0)
+    .max(100000)
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-8, {
+      message: 'Packing charge must have no more than 2 decimal places',
+    })
+    .optional(),
 });
 
 const CreateSaleSchema = BaseSaleSchema.extend({
@@ -81,8 +93,9 @@ const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
 interface RunSaleArgs {
   companyId: string;
   studentId: string;
-  items: { itemId: string; quantity: number }[];
+  items: { itemId: string; quantity: number; marketPrice?: number | null }[];
   notes?: string | null;
+  packingCharge?: number;   // C. cashier's optional override
   overrideStock: boolean;
   overrideReason?: string;
   userRole: string;
@@ -90,7 +103,17 @@ interface RunSaleArgs {
 }
 
 async function runSale(args: RunSaleArgs) {
-  const { companyId, studentId, items, notes, overrideStock, overrideReason, userRole, userId } = args;
+  const {
+    companyId,
+    studentId,
+    items,
+    notes,
+    packingCharge: requestedPackingCharge,
+    overrideStock,
+    overrideReason,
+    userRole,
+    userId,
+  } = args;
 
   // Student belongs to company
   const student = await prisma.student.findFirst({
@@ -100,10 +123,16 @@ async function runSale(args: RunSaleArgs) {
   if (!student) throw Object.assign(new Error('Student not found in this company'), { status: 400 });
   if (!student.company.isActive) throw Object.assign(new Error('Company is inactive'), { status: 400 });
 
-  // Merge duplicate lines
-  const merged = new Map<string, number>();
+  // Merge duplicate lines.
+  // Also capture the per-line MRP override (last one wins for duplicates).
+  const merged = new Map<string, { quantity: number; marketPrice?: number | null }>();
   for (const line of items) {
-    merged.set(line.itemId, (merged.get(line.itemId) ?? 0) + line.quantity);
+    const prev = merged.get(line.itemId);
+    merged.set(line.itemId, {
+      quantity: (prev?.quantity ?? 0) + line.quantity,
+      marketPrice:
+        line.marketPrice !== undefined ? line.marketPrice : prev?.marketPrice,
+    });
   }
 
   const itemIds = [...merged.keys()];
@@ -117,7 +146,7 @@ async function runSale(args: RunSaleArgs) {
 
   // Stock check
   const shortages = itemRecords.filter(
-    (it) => (it.inventory?.quantity ?? 0) < (merged.get(it.id) ?? 0)
+    (it) => (it.inventory?.quantity ?? 0) < (merged.get(it.id)?.quantity ?? 0)
   );
   if (shortages.length > 0 && !overrideStock) {
     throw Object.assign(new Error('Insufficient stock'), {
@@ -128,7 +157,7 @@ async function runSale(args: RunSaleArgs) {
         nameEn: it.nameEn,
         nameSi: it.nameSi,
         available: it.inventory?.quantity ?? 0,
-        requested: merged.get(it.id),
+        requested: merged.get(it.id)?.quantity,
       })),
     });
   }
@@ -139,17 +168,38 @@ async function runSale(args: RunSaleArgs) {
     throw Object.assign(new Error('Only admin or superadmin may override stock'), { status: 403 });
   }
 
-  const packingCharge = await getPackingCharge();
+  // D. Packing config comes from the student's company (DB source of truth).
+  // Never trust the client to determine whether packing is enabled.
+  let packingCharge = 0;
+
+  if (student.company.packingChargeEnabled) {
+    packingCharge = round2(
+      requestedPackingCharge ?? Number(student.company.packingCharge)
+    );
+  } else if (requestedPackingCharge !== undefined && requestedPackingCharge !== 0) {
+    throw Object.assign(
+      new Error('Packing charge is disabled for this company'),
+      { status: 400 }
+    );
+  }
 
   // Totals
   let subtotal = 0;
   const lines = itemRecords.map((it) => {
-    const quantity = merged.get(it.id)!;
+    const quantity = merged.get(it.id)!.quantity;
     const unitPrice = Number(it.sellingPrice);
     const unitCost = Number(it.costPrice);
+    // Use override if provided, else snapshot the item's current MRP
+    const overrideMp = merged.get(it.id)?.marketPrice;
+    const unitMarketPrice: number | null =
+      overrideMp !== undefined && overrideMp !== null
+        ? Number(overrideMp)
+        : it.marketPrice != null
+          ? Number(it.marketPrice)
+          : null;
     const lineTotal = round2(unitPrice * quantity);
     subtotal = round2(subtotal + lineTotal);
-    return { itemId: it.id, quantity, unitPrice, unitCost, lineTotal };
+    return { itemId: it.id, quantity, unitPrice, unitCost, unitMarketPrice, lineTotal };
   });
   const grandTotal = round2(subtotal + packingCharge);
   const saleNumber = await nextSaleNumber(student.company.code);
@@ -173,6 +223,7 @@ async function runSale(args: RunSaleArgs) {
             quantity: l.quantity,
             unitCost: l.unitCost,
             unitPrice: l.unitPrice,
+            unitMarketPrice: toNullableDecimal(l.unitMarketPrice),
             lineTotal: l.lineTotal,
           })),
         },
@@ -222,7 +273,13 @@ async function runSale(args: RunSaleArgs) {
         action: overrideStock ? 'sale.created_override' : 'sale.created',
         entityType: 'sale',
         entityId: sale.id,
-        details: { saleNumber, grandTotal, override: overrideStock, overrideReason: overrideReason ?? null },
+        details: {
+          saleNumber,
+          grandTotal,
+          packingCharge,   // snapshot in audit for traceability
+          override: overrideStock,
+          overrideReason: overrideReason ?? null,
+        },
       },
     });
 
@@ -234,10 +291,25 @@ async function runSale(args: RunSaleArgs) {
 
 router.post('/', authorize('sales:create'), validate(CreateSaleSchema), async (req: AuthRequest, res, next) => {
   try {
-    const { companyId, studentId, items, notes, overrideStock, overrideReason } = req.body;
+    // E. destructure packingCharge
+    const {
+      companyId,
+      studentId,
+      items,
+      notes,
+      packingCharge,
+      overrideStock,
+      overrideReason,
+    } = req.body;
+
     const sale = await runSale({
-      companyId, studentId, items, notes,
-      overrideStock, overrideReason,
+      companyId,
+      studentId,
+      items,
+      notes,
+      packingCharge,
+      overrideStock,
+      overrideReason,
       userRole: req.user!.role,
       userId: req.user!.id,
     });
@@ -255,16 +327,22 @@ router.post('/', authorize('sales:create'), validate(CreateSaleSchema), async (r
 
 router.post('/with-student', authorize('sales:create'), validate(CreateSaleWithStudentSchema), async (req: AuthRequest, res, next) => {
   try {
-    const { companyId, student, items, notes, overrideStock, overrideReason } = req.body;
+    // E. destructure packingCharge
+    const {
+      companyId,
+      student,
+      items,
+      notes,
+      packingCharge,
+      overrideStock,
+      overrideReason,
+    } = req.body;
 
     let studentId: string;
 
     if (student.mode === 'existing') {
       studentId = student.studentId;
     } else {
-      // Pre-create the student in a short transaction so we get an ID,
-      // but the sale runs in its own transaction. If the sale fails, we
-      // roll back the student creation manually below.
       const company = await prisma.company.findUnique({ where: { id: companyId } });
       if (!company) throw Object.assign(new Error('Company not found'), { status: 400 });
       if (!company.isActive) throw Object.assign(new Error('Company is inactive'), { status: 400 });
@@ -294,13 +372,17 @@ router.post('/with-student', authorize('sales:create'), validate(CreateSaleWithS
     let sale;
     try {
       sale = await runSale({
-        companyId, studentId, items, notes,
-        overrideStock, overrideReason,
+        companyId,
+        studentId,
+        items,
+        notes,
+        packingCharge,
+        overrideStock,
+        overrideReason,
         userRole: req.user!.role,
         userId: req.user!.id,
       });
     } catch (e: any) {
-      // If student was newly created and the sale failed, clean it up
       if (student.mode === 'new') {
         await prisma.student.delete({ where: { id: studentId } }).catch(() => {});
       }

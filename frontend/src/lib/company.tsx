@@ -6,6 +6,8 @@ export interface Company {
   code: string;
   name: string;
   isActive: boolean;
+  packingChargeEnabled: boolean;
+  packingCharge: string | number;
 }
 
 interface CompanyCtx {

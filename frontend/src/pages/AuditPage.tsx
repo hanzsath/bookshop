@@ -1,4 +1,3 @@
-
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
@@ -811,26 +810,15 @@ export default function AuditPage() {
                                 </div>
 
                                 <div>
-                                  <div className="mb-2 flex items-center justify-between gap-2">
-                                    <p className="text-xs font-semibold text-slate-700">
-                                      Recorded details
-                                    </p>
-                                    <button
-                                      type="button"
-                                      className="text-xs font-medium text-brand-700 hover:text-brand-800"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        void navigatorCopyFallback;
-                                      }}
-                                    >
-                                      {/* Intentionally no clipboard action */}
-                                    </button>
-                                  </div>
+                                  <p className="mb-2 text-xs font-semibold text-slate-700">
+                                    Recorded details
+                                  </p>
 
                                   <pre className="max-h-80 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] leading-5 text-slate-700">
                                     {JSON.stringify(row.details ?? null, null, 2)}
                                   </pre>
                                 </div>
+
                               </div>
                             </td>
                           </tr>

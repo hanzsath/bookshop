@@ -34,7 +34,13 @@ async function main() {
 
   // Superadmin user
   const superRole = await prisma.role.findUniqueOrThrow({ where: { name: 'superadmin' } });
-  const passwordHash = await argon2.hash('ChangeMe123!');
+  const adminPassword = process.env.SATH_ADMIN_PASSWORD;
+
+  if (!adminPassword) {
+    throw new Error('SATH_ADMIN_PASSWORD environment variable is required');
+  }
+
+  const passwordhash = await argon2.hash(adminpassword);
   await prisma.user.upsert({
     where: { username: 'sathadmin' },
     update: {},
@@ -60,7 +66,6 @@ async function main() {
 
   console.log('✅ Seed complete');
   console.log('   Username: sathadmin');
-  console.log('   Password: ChangeMe123!  ← change immediately');
 }
 
 main()

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
@@ -17,6 +18,7 @@ const CreateSchema = z.object({
   nameSi: z.string().min(1).max(200),
   description: z.string().optional().nullable(),
   costPrice: z.coerce.number().min(0),
+  marketPrice: z.coerce.number().min(0).optional().nullable(),   // NEW
   sellingPrice: z.coerce.number().min(0),
   openingStock: z.coerce.number().int().min(0).default(0),
   lowStockThreshold: z.coerce.number().int().min(0).default(10),
@@ -27,12 +29,20 @@ const UpdateSchema = z.object({
   nameSi: z.string().min(1).max(200).optional(),
   description: z.string().optional().nullable(),
   costPrice: z.coerce.number().min(0).optional(),
+  marketPrice: z.coerce.number().min(0).optional().nullable(),   // NEW
   sellingPrice: z.coerce.number().min(0).optional(),
   lowStockThreshold: z.coerce.number().int().min(0).optional(),
   isActive: z.boolean().optional(),
   // NOTE: SKU is not editable — sale_items references may depend on it.
   // NOTE: opening stock / quantity is not editable here — use the Stock page.
 });
+
+// Convert a number|string|null|undefined into a Prisma Decimal | null
+// Used for the nullable `market_price` column.
+function toNullableDecimal(v: unknown): Prisma.Decimal | null {
+  if (v === null || v === undefined || v === '') return null;
+  return new Prisma.Decimal(v as string | number);
+}
 
 // ----------------------------------------------------------------
 // GET / — list items
@@ -70,7 +80,7 @@ router.post(
   authorize('items:edit'),
   validate(CreateSchema),
   async (req: AuthRequest, res) => {
-    const { openingStock, lowStockThreshold, ...data } = req.body;
+    const { openingStock, lowStockThreshold, marketPrice, ...data } = req.body;
 
     try {
       const item = await prisma.$transaction(async (tx) => {
@@ -80,6 +90,7 @@ router.post(
             sku: data.sku.trim(),
             nameEn: data.nameEn.trim(),
             nameSi: data.nameSi.trim(),
+            marketPrice: toNullableDecimal(marketPrice),   // NEW
           },
         });
 
@@ -112,6 +123,7 @@ router.post(
               sku: created.sku,
               nameEn: created.nameEn,
               costPrice: Number(created.costPrice),
+              marketPrice: created.marketPrice == null ? null : Number(created.marketPrice), // NEW
               sellingPrice: Number(created.sellingPrice),
               openingStock,
             },
@@ -144,17 +156,25 @@ router.patch(
     const existing = await prisma.item.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Item not found' });
 
+    // Build the update payload explicitly so that "field not sent" means
+    // "don't touch it" — but sending null for marketPrice clears it.
+    const data: Prisma.ItemUpdateInput = {
+      ...(req.body.nameEn !== undefined && { nameEn: req.body.nameEn.trim() }),
+      ...(req.body.nameSi !== undefined && { nameSi: req.body.nameSi.trim() }),
+      ...(req.body.description !== undefined && { description: req.body.description }),
+      ...(req.body.costPrice !== undefined && { costPrice: req.body.costPrice }),
+      ...(req.body.sellingPrice !== undefined && { sellingPrice: req.body.sellingPrice }),
+      ...(req.body.isActive !== undefined && { isActive: req.body.isActive }),
+      // NEW: allow explicit null to clear, or a number to set
+      ...(req.body.marketPrice !== undefined && {
+        marketPrice: toNullableDecimal(req.body.marketPrice),
+      }),
+    };
+
     try {
       const item = await prisma.item.update({
         where: { id },
-        data: {
-          nameEn: req.body.nameEn?.trim(),
-          nameSi: req.body.nameSi?.trim(),
-          description: req.body.description,
-          costPrice: req.body.costPrice,
-          sellingPrice: req.body.sellingPrice,
-          isActive: req.body.isActive,
-        },
+        data,
       });
 
       // Update inventory threshold separately (different table)

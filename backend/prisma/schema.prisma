@@ -8,14 +8,16 @@ datasource db {
 }
 
 model Company {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code      String    @unique @db.VarChar(30)
-  name      String    @db.VarChar(120)
-  notes     String?
-  isActive  Boolean   @default(true) @map("is_active")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  students  Student[]
-  sales     Sale[]
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                 String    @unique @db.VarChar(30)
+  name                 String    @db.VarChar(120)
+  notes                String?
+  isActive             Boolean   @default(true) @map("is_active")
+  packingChargeEnabled Boolean   @default(false) @map("packing_charge_enabled")
+  packingCharge        Decimal   @default(0) @map("packing_charge") @db.Decimal(12, 2)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  students             Student[]
+  sales                Sale[]
 
   @@map("companies")
 }
@@ -43,21 +45,22 @@ model Student {
 }
 
 model Item {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sku           String   @unique @db.VarChar(60)
-  nameEn        String   @map("name_en") @db.VarChar(200)
-  nameSi        String   @map("name_si") @db.VarChar(200)
-  description   String?
-  costPrice     Decimal  @map("cost_price") @db.Decimal(12, 2)
-  sellingPrice  Decimal  @map("selling_price") @db.Decimal(12, 2)
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sku          String   @unique @db.VarChar(60)
+  nameEn       String   @map("name_en") @db.VarChar(200)
+  nameSi       String   @map("name_si") @db.VarChar(200)
+  description  String?
+  costPrice    Decimal  @map("cost_price") @db.Decimal(12, 2)
+  marketPrice  Decimal? @map("market_price") @db.Decimal(12, 2)
+  sellingPrice Decimal  @map("selling_price") @db.Decimal(12, 2)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  inventory     Inventory?
+  inventory      Inventory?
   stockMovements StockMovement[]
-  saleItems     SaleItem[]
-  stockAlerts   StockAlert[]
+  saleItems      SaleItem[]
+  stockAlerts    StockAlert[]
 
   @@map("items")
 }
@@ -91,33 +94,33 @@ model StockMovement {
 }
 
 model Role {
-  id   Int    @id @default(autoincrement()) @db.SmallInt
-  name String @unique @db.VarChar(30)
+  id    Int    @id @default(autoincrement()) @db.SmallInt
+  name  String @unique @db.VarChar(30)
   users User[]
 
   @@map("roles")
 }
 
 model User {
-  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  roleId        Int       @map("role_id") @db.SmallInt
-  username      String    @unique @db.VarChar(80)
-  passwordHash  String    @map("password_hash")
-  displayName   String    @map("display_name") @db.VarChar(150)
-  email         String?   @db.VarChar(254)
-  isActive      Boolean   @default(true) @map("is_active")
-  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roleId       Int       @map("role_id") @db.SmallInt
+  username     String    @unique @db.VarChar(80)
+  passwordHash String    @map("password_hash")
+  displayName  String    @map("display_name") @db.VarChar(150)
+  email        String?   @db.VarChar(254)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  role           Role           @relation(fields: [roleId], references: [id])
-  sessions       Session[]
-  salesCreated   Sale[]         @relation("SaleCreator")
-  salesVoided    Sale[]         @relation("SaleVoider")
-  payments       Payment[]
-  stockMovements StockMovement[]
+  role            Role            @relation(fields: [roleId], references: [id])
+  sessions        Session[]
+  salesCreated    Sale[]          @relation("SaleCreator")
+  salesVoided     Sale[]          @relation("SaleVoider")
+  payments        Payment[]
+  stockMovements  StockMovement[]
   salariesEntered SalaryEntry[]
   expensesEntered Expense[]
-  auditLogs      AuditLog[]
+  auditLogs       AuditLog[]
   settingsUpdated AppSetting[]
 
   @@map("users")
@@ -153,12 +156,12 @@ model Sale {
   voidReason    String?   @map("void_reason")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  company   Company    @relation(fields: [companyId], references: [id])
-  student   Student    @relation(fields: [studentId], references: [id])
-  creator   User       @relation("SaleCreator", fields: [createdBy], references: [id])
-  voider    User?      @relation("SaleVoider", fields: [voidedBy], references: [id])
-  items     SaleItem[]
-  payments  Payment[]
+  company  Company    @relation(fields: [companyId], references: [id])
+  student  Student    @relation(fields: [studentId], references: [id])
+  creator  User       @relation("SaleCreator", fields: [createdBy], references: [id])
+  voider   User?      @relation("SaleVoider", fields: [voidedBy], references: [id])
+  items    SaleItem[]
+  payments Payment[]
 
   @@index([companyId, createdAt(sort: Desc)])
   @@index([studentId, createdAt(sort: Desc)])
@@ -167,13 +170,14 @@ model Sale {
 }
 
 model SaleItem {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  saleId    String  @map("sale_id") @db.Uuid
-  itemId    String  @map("item_id") @db.Uuid
-  quantity  Int
-  unitCost  Decimal @map("unit_cost") @db.Decimal(12, 2)
-  unitPrice Decimal @map("unit_price") @db.Decimal(12, 2)
-  lineTotal Decimal @map("line_total") @db.Decimal(12, 2)
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  saleId          String   @map("sale_id") @db.Uuid
+  itemId          String   @map("item_id") @db.Uuid
+  quantity        Int
+  unitCost        Decimal  @map("unit_cost") @db.Decimal(12, 2)
+  unitMarketPrice Decimal? @map("unit_market_price") @db.Decimal(12, 2)
+  unitPrice       Decimal  @map("unit_price") @db.Decimal(12, 2)
+  lineTotal       Decimal  @map("line_total") @db.Decimal(12, 2)
 
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
   item Item @relation(fields: [itemId], references: [id])
@@ -198,13 +202,13 @@ model Payment {
 }
 
 model StockAlert {
-  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  itemId            String    @map("item_id") @db.Uuid
-  quantityAtAlert   Int       @map("quantity_at_alert")
-  thresholdAtAlert  Int       @map("threshold_at_alert")
-  isRead            Boolean   @default(false) @map("is_read")
-  resolvedAt        DateTime? @map("resolved_at") @db.Timestamptz
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  itemId           String    @map("item_id") @db.Uuid
+  quantityAtAlert  Int       @map("quantity_at_alert")
+  thresholdAtAlert Int       @map("threshold_at_alert")
+  isRead           Boolean   @default(false) @map("is_read")
+  resolvedAt       DateTime? @map("resolved_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   item Item @relation(fields: [itemId], references: [id])
 

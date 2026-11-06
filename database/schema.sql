@@ -45,6 +45,7 @@ CREATE TABLE items (
     name_si VARCHAR(200) NOT NULL,
     description TEXT,
     cost_price NUMERIC(12,2) NOT NULL CHECK (cost_price >= 0),
+    market_price NUMERIC(12,2) CHECK (market_price IS NULL OR market_price >= 0),
     selling_price NUMERIC(12,2) NOT NULL CHECK (selling_price >= 0),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -146,6 +147,7 @@ CREATE TABLE sale_items (
 
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_cost NUMERIC(12,2) NOT NULL CHECK (unit_cost >= 0),
+    unit_market_price NUMERIC(12,2) CHECK (unit_market_price IS NULL OR unit_market_price >= 0),
     unit_price NUMERIC(12,2) NOT NULL CHECK (unit_price >= 0),
     line_total NUMERIC(12,2) NOT NULL CHECK (line_total >= 0),
 

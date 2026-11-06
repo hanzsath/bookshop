@@ -8,10 +8,22 @@ import { validate } from '../../middleware/validate.js';
 const router = Router();
 router.use(authenticate);
 
+// Shared validator for monetary values stored as NUMERIC(12,2).
+const packingChargeSchema = z.coerce
+  .number()
+  .finite()
+  .min(0)
+  .max(100000)
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-8, {
+    message: 'Packing charge must have no more than 2 decimal places',
+  });
+
 const CreateSchema = z.object({
   code: z.string().min(1).max(30).regex(/^[A-Z0-9_-]+$/),
   name: z.string().min(1).max(120),
   notes: z.string().optional().nullable(),
+  packingChargeEnabled: z.boolean().optional(),
+  packingCharge: packingChargeSchema.optional(),
 });
 
 const UpdateSchema = z.object({
@@ -19,6 +31,8 @@ const UpdateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   notes: z.string().optional().nullable(),
   isActive: z.boolean().optional(),
+  packingChargeEnabled: z.boolean().optional(),
+  packingCharge: packingChargeSchema.optional(),
 });
 
 router.get('/', authorize('students:view'), async (req, res) => {
@@ -27,7 +41,6 @@ router.get('/', authorize('students:view'), async (req, res) => {
   const where: any = {};
   if (filter === 'active') where.isActive = true;
   else if (filter === 'inactive') where.isActive = false;
-  // 'all' → no filter
 
   const companies = await prisma.company.findMany({
     where,
@@ -46,7 +59,12 @@ router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req
         action: 'company.created',
         entityType: 'company',
         entityId: company.id,
-        details: { code: company.code, name: company.name },
+        details: {
+          code: company.code,
+          name: company.name,
+          packingChargeEnabled: company.packingChargeEnabled,
+          packingCharge: Number(company.packingCharge),
+        },
       },
     });
     res.status(201).json(company);
@@ -67,10 +85,17 @@ router.get('/:id', authorize('students:view'), async (req, res) => {
 
 router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), async (req, res) => {
   try {
+    const before = await prisma.company.findUnique({
+      where: { id: req.params.id },
+    });
+
+    if (!before) return res.status(404).json({ error: 'Not found' });
+
     const company = await prisma.company.update({
       where: { id: req.params.id },
       data: req.body,
     });
+
     await prisma.auditLog.create({
       data: {
         userId: (req as any).user.id,
@@ -80,6 +105,32 @@ router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), async 
         details: req.body,
       },
     });
+
+    const packingSettingsChanged =
+      req.body.packingChargeEnabled !== undefined ||
+      req.body.packingCharge !== undefined;
+
+    if (packingSettingsChanged) {
+      await prisma.auditLog.create({
+        data: {
+          userId: (req as any).user.id,
+          action: 'company.packing_settings_updated',
+          entityType: 'company',
+          entityId: company.id,
+          details: {
+            before: {
+              packingChargeEnabled: before.packingChargeEnabled,
+              packingCharge: Number(before.packingCharge),
+            },
+            after: {
+              packingChargeEnabled: company.packingChargeEnabled,
+              packingCharge: Number(company.packingCharge),
+            },
+          },
+        },
+      });
+    }
+
     res.json(company);
   } catch (e: any) {
     if (e.code === 'P2002') return res.status(409).json({ error: 'Company code already exists' });

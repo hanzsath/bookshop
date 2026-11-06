@@ -1,4 +1,3 @@
-
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
@@ -9,7 +8,6 @@ import {
   IconBox,
   IconSearch,
   IconWarning,
-  IconCheck,
   IconTrash,
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
@@ -20,6 +18,7 @@ interface Item {
   nameEn: string;
   nameSi: string;
   costPrice: string;
+  marketPrice: string | null;   // NEW (nullable per DB)
   sellingPrice: string;
   isActive?: boolean;
   inventory?: {
@@ -33,6 +32,7 @@ type ItemForm = {
   nameEn: string;
   nameSi: string;
   costPrice: string;
+  marketPrice: string;          // NEW
   sellingPrice: string;
   openingStock: string;
   lowStockThreshold: string;
@@ -42,6 +42,7 @@ type EditForm = {
   nameEn: string;
   nameSi: string;
   costPrice: string;
+  marketPrice: string;          // NEW
   sellingPrice: string;
   lowStockThreshold: string;
 };
@@ -51,23 +52,41 @@ const initialForm: ItemForm = {
   nameEn: '',
   nameSi: '',
   costPrice: '',
+  marketPrice: '',              // NEW — empty = no MRP
   sellingPrice: '',
   openingStock: '0',
   lowStockThreshold: '10',
 };
+
+const skuCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
 
 const currency = new Intl.NumberFormat('en-LK', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-function formatMoney(value: string | number) {
+function formatMoney(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === '') return '—';
   const amount = Number(value);
-  return Number.isFinite(amount) ? currency.format(amount) : '0.00';
+  return Number.isFinite(amount) ? currency.format(amount) : '—';
 }
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
+}
+
+// NEW: discount % vs MRP, or null if no MRP / not discounted
+function discountPercent(item: Item): number | null {
+  if (item.marketPrice == null || item.marketPrice === '') return null;
+  const mp = Number(item.marketPrice);
+  const sp = Number(item.sellingPrice);
+  if (!Number.isFinite(mp) || !Number.isFinite(sp) || mp <= 0 || sp >= mp) {
+    return null;
+  }
+  return Math.round(((mp - sp) / mp) * 1000) / 10;
 }
 
 export default function ItemsPage() {
@@ -87,6 +106,7 @@ export default function ItemsPage() {
     nameEn: '',
     nameSi: '',
     costPrice: '',
+    marketPrice: '',            // NEW
     sellingPrice: '',
     lowStockThreshold: '10',
   });
@@ -149,6 +169,17 @@ export default function ItemsPage() {
       return;
     }
 
+    // NEW: validate market price if entered
+    let marketPrice: number | null = null;
+    if (form.marketPrice.trim() !== '') {
+      const mp = Number(form.marketPrice);
+      if (!Number.isFinite(mp) || mp < 0) {
+        setErr('Enter a valid market price or leave it empty.');
+        return;
+      }
+      marketPrice = mp;
+    }
+
     if (
       form.openingStock.trim() === '' ||
       !Number.isInteger(openingStock) ||
@@ -170,6 +201,7 @@ export default function ItemsPage() {
         nameEn: form.nameEn.trim(),
         nameSi: form.nameSi.trim(),
         costPrice: cost,
+        marketPrice,                 // NEW (null clears)
         sellingPrice: selling,
         openingStock,
         lowStockThreshold: threshold,
@@ -194,6 +226,8 @@ export default function ItemsPage() {
       nameEn: item.nameEn,
       nameSi: item.nameSi,
       costPrice: String(item.costPrice),
+      marketPrice:
+        item.marketPrice == null ? '' : String(item.marketPrice),  // NEW
       sellingPrice: String(item.sellingPrice),
       lowStockThreshold: String(item.inventory?.lowStockThreshold ?? 10),
     });
@@ -240,6 +274,17 @@ export default function ItemsPage() {
       return;
     }
 
+    // NEW: validate market price if entered
+    let marketPrice: number | null = null;
+    if (editForm.marketPrice.trim() !== '') {
+      const mp = Number(editForm.marketPrice);
+      if (!Number.isFinite(mp) || mp < 0) {
+        setEditErr('Enter a valid market price or leave it empty.');
+        return;
+      }
+      marketPrice = mp;
+    }
+
     if (!Number.isInteger(threshold) || threshold < 0) {
       setEditErr('Low-stock threshold must be a whole number of zero or more.');
       return;
@@ -252,6 +297,7 @@ export default function ItemsPage() {
         nameEn: editForm.nameEn.trim(),
         nameSi: editForm.nameSi.trim(),
         costPrice: cost,
+        marketPrice,               // NEW (null clears)
         sellingPrice: selling,
         lowStockThreshold: threshold,
       });
@@ -310,27 +356,22 @@ export default function ItemsPage() {
       ? items
       : items.filter((item) => item.isActive !== false);
 
-    if (!query) return base;
+    // Natural sorting keeps numeric SKU sequences in the expected order:
+    // 1, 2, 3 ... 10 (and PEN-2 before PEN-10).
+    const sorted = [...base].sort(
+      (a, b) =>
+        skuCollator.compare(a.sku, b.sku) ||
+        a.nameEn.localeCompare(b.nameEn),
+    );
 
-    return base.filter((item) =>
+    if (!query) return sorted;
+
+    return sorted.filter((item) =>
       [item.sku, item.nameEn, item.nameSi].some((value) =>
         value.toLocaleLowerCase().includes(query),
       ),
     );
   }, [items, q, showInactive]);
-
-  const activeItems = items.filter((item) => item.isActive !== false);
-
-  const lowStockCount = activeItems.filter((item) => {
-    const stock = item.inventory?.quantity ?? 0;
-    const threshold = item.inventory?.lowStockThreshold ?? 10;
-    return stock <= threshold;
-  }).length;
-
-  const totalUnits = activeItems.reduce(
-    (total, item) => total + (item.inventory?.quantity ?? 0),
-    0,
-  );
 
   return (
     <div className="space-y-6">
@@ -338,57 +379,6 @@ export default function ItemsPage() {
         title="Items & Inventory"
         subtitle="Manage your shared catalogue, prices and stock levels."
       />
-
-      {/* Summary cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="card card-pad transition-shadow duration-200 hover:shadow-soft">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Catalogue items
-              </p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {activeItems.length.toLocaleString()}
-              </p>
-            </div>
-            <div className="rounded-xl bg-brand-50 p-3 text-brand-600">
-              <IconBox size={21} />
-            </div>
-          </div>
-        </div>
-
-        <div className="card card-pad transition-shadow duration-200 hover:shadow-soft">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Units in stock
-              </p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {totalUnits.toLocaleString()}
-              </p>
-            </div>
-            <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-              <IconCheck size={21} />
-            </div>
-          </div>
-        </div>
-
-        <div className="card card-pad transition-shadow duration-200 hover:shadow-soft">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Low-stock items
-              </p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {lowStockCount.toLocaleString()}
-              </p>
-            </div>
-            <div className="rounded-xl bg-amber-50 p-3 text-amber-600">
-              <IconWarning size={21} />
-            </div>
-          </div>
-        </div>
-      </div>
 
       {/* Add item form */}
       <section className="card overflow-hidden">
@@ -482,7 +472,8 @@ export default function ItemsPage() {
               Pricing & stock alerts
             </h3>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {/* NEW: 4-column grid now (cost / market / selling / threshold) */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="item-cost" className="form-label">
                   Cost price (LKR) <span className="text-rose-500">*</span>
@@ -497,6 +488,23 @@ export default function ItemsPage() {
                   onChange={(e) => updateField('costPrice', e.target.value)}
                   placeholder="0.00"
                   required
+                />
+              </div>
+
+              {/* NEW: market price */}
+              <div>
+                <label htmlFor="item-market" className="form-label">
+                  Market price (LKR)
+                </label>
+                <input
+                  id="item-market"
+                  className="form-input"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.marketPrice}
+                  onChange={(e) => updateField('marketPrice', e.target.value)}
+                  placeholder="Leave empty if unknown"
                 />
               </div>
 
@@ -638,9 +646,10 @@ export default function ItemsPage() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th>Item</th>
                   <th>SKU</th>
+                  <th>Item</th>
                   <th className="table-num">Cost</th>
+                  <th className="table-num">Market</th>   {/* NEW */}
                   <th className="table-num">Selling</th>
                   <th className="table-num">Stock</th>
                   <th>Status</th>
@@ -653,6 +662,7 @@ export default function ItemsPage() {
                   const stock = item.inventory?.quantity ?? 0;
                   const threshold = item.inventory?.lowStockThreshold ?? 10;
                   const inactive = item.isActive === false;
+                  const discount = discountPercent(item);          // NEW
 
                   const status = inactive
                     ? 'inactive'
@@ -684,6 +694,10 @@ export default function ItemsPage() {
                         inactive ? 'opacity-60' : ''
                       }`}
                     >
+                      <td className="table-mono whitespace-nowrap text-slate-500">
+                        {item.sku}
+                      </td>
+
                       <td className="min-w-48">
                         <div className="sinhala text-sm font-semibold text-slate-900">
                           {item.nameSi}
@@ -693,13 +707,28 @@ export default function ItemsPage() {
                         </div>
                       </td>
 
-                      <td className="table-mono whitespace-nowrap text-slate-500">
-                        {item.sku}
-                      </td>
-
                       <td className="table-num whitespace-nowrap text-slate-600">
                         <span className="text-xs text-slate-400">Rs </span>
                         {formatMoney(item.costPrice)}
+                      </td>
+
+                      {/* NEW: market price column with discount badge */}
+                      <td className="table-num whitespace-nowrap text-slate-600">
+                        {item.marketPrice == null || item.marketPrice === '' ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>
+                              <span className="text-xs text-slate-400">Rs </span>
+                              {formatMoney(item.marketPrice)}
+                            </span>
+                            {discount !== null && (
+                              <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/10">
+                                -{discount}%
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </td>
 
                       <td className="table-num whitespace-nowrap">
@@ -874,6 +903,28 @@ export default function ItemsPage() {
                 />
               </div>
 
+              {/* NEW: market price in edit modal */}
+              <div>
+                <label htmlFor="edit-market" className="form-label">
+                  Market price (LKR)
+                </label>
+                <input
+                  id="edit-market"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="form-input"
+                  value={editForm.marketPrice}
+                  onChange={(e) =>
+                    setEditForm((current) => ({
+                      ...current,
+                      marketPrice: e.target.value,
+                    }))
+                  }
+                  placeholder="Leave empty if unknown"
+                />
+              </div>
+
               <div>
                 <label htmlFor="edit-selling" className="form-label">
                   Selling price (LKR)
@@ -895,7 +946,7 @@ export default function ItemsPage() {
                 />
               </div>
 
-              <div className="sm:col-span-2">
+              <div>
                 <label htmlFor="edit-threshold" className="form-label">
                   Low-stock alert at
                 </label>

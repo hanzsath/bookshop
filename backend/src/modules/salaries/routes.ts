@@ -88,6 +88,7 @@ router.post('/', authorize('salaries:enter'), validate(UpsertSchema), async (req
         salaryPeriod: periodDate,
         daysWorked,
         dailyRate: String(dailyRate),
+        amount: String(daysWorked * dailyRate),
         notes: notes || null,
         enteredBy: req.user!.id,
       },
