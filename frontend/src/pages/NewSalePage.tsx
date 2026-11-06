@@ -44,7 +44,7 @@ interface StockShortage {
 
 type StudentMode = 'new' | 'existing';
 
-const PACKING_CHARGE = 50;
+// Step 4: hardcoded constant removed.
 
 export default function NewSalePage() {
   const navigate = useNavigate();
@@ -53,7 +53,8 @@ export default function NewSalePage() {
 
   const studentSearchRef = useRef<HTMLInputElement>(null);
 
-  const [mode, setMode] = useState<StudentMode>('existing');
+  // Step 1: default mode is now "new"
+  const [mode, setMode] = useState<StudentMode>('new');
 
   const [newStudent, setNewStudent] = useState({
     studentNumber: '',
@@ -79,6 +80,9 @@ export default function NewSalePage() {
   const [busy, setBusy] = useState(false);
   const [stockWarning, setStockWarning] = useState<StockShortage[]>([]);
   const [overrideReason, setOverrideReason] = useState('');
+
+  // Step 2: packing charge state
+  const [packingCharge, setPackingCharge] = useState('0.00');
 
   // ----------------------------------------------------------------
   // Load items
@@ -107,7 +111,8 @@ export default function NewSalePage() {
     };
   }, []);
 
-  // Company change → clear any selected student from the old company
+  // Step 3: on company change (or its packing config changing), reset
+  // student state AND reload the packing amount from the new company.
   useEffect(() => {
     setExistingSelected(null);
     setExistingSearch('');
@@ -116,7 +121,15 @@ export default function NewSalePage() {
     setErr(null);
     setStockWarning([]);
     setOverrideReason('');
-  }, [active?.id]);
+
+    // Null-safe default amount.
+    const defaultPacking =
+      active?.packingChargeEnabled && active.packingCharge != null
+        ? Number(active.packingCharge).toFixed(2)
+        : '0.00';
+
+    setPackingCharge(defaultPacking);
+  }, [active?.id, active?.packingChargeEnabled, active?.packingCharge]);
 
   // Debounced student search
   useEffect(() => {
@@ -197,7 +210,11 @@ export default function NewSalePage() {
     0,
   );
 
-  const packing = PACKING_CHARGE;
+  // Step 4: use company-configured packing amount (or zero when disabled)
+  const packing = active?.packingChargeEnabled
+    ? Number(packingCharge) || 0
+    : 0;
+
   const grand = subtotal + packing;
   const hasItems = selectedLines.length > 0;
 
@@ -232,6 +249,14 @@ export default function NewSalePage() {
 
   function resetForm() {
     setLines({});
+
+    // Step 5: reset packing charge to the company's current default
+    setPackingCharge(
+      active?.packingChargeEnabled && active.packingCharge != null
+        ? Number(active.packingCharge).toFixed(2)
+        : '0.00',
+    );
+
     setExistingSelected(null);
     setExistingSearch('');
     setExistingResults([]);
@@ -292,6 +317,19 @@ export default function NewSalePage() {
       return;
     }
 
+    // Step 6: validate packing amount when enabled
+    if (
+      active.packingChargeEnabled &&
+      (packingCharge.trim() === '' ||
+        !Number.isFinite(Number(packingCharge)) ||
+        Number(packingCharge) < 0 ||
+        Number(packingCharge) > 100000 ||
+        !/^\d+(\.\d{1,2})?$/.test(packingCharge.trim()))
+    ) {
+      setErr('Enter a valid packing charge with up to 2 decimal places.');
+      return;
+    }
+
     if (override && !overrideReason.trim()) {
       setErr('Enter a reason before overriding insufficient stock.');
       return;
@@ -317,6 +355,10 @@ export default function NewSalePage() {
         itemId: item.id,
         quantity,
       })),
+      // Step 6: send packing amount; backend uses 0 when company is disabled
+      packingCharge: active.packingChargeEnabled
+        ? Number(packingCharge)
+        : 0,
       overrideStock: override,
       overrideReason: override ? overrideReason.trim() : undefined,
     };
@@ -326,16 +368,12 @@ export default function NewSalePage() {
 
       toast.success('Sale saved — ready for the next.');
 
-      // Reset the form first so the user can start typing right away.
       resetForm();
 
-      // Refocus the student search after reset.
-      // (Do this on the next frame so the input has re-rendered.)
       requestAnimationFrame(() => {
         studentSearchRef.current?.focus();
       });
 
-      // Refresh the item list so stock counts update on the catalogue.
       try {
         const freshItems = await api.get<Item[]>('/items');
         setItems(freshItems);
@@ -728,16 +766,8 @@ export default function NewSalePage() {
             ) : (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {filteredItems.map((item) => {
-                  const stock = item.inventory?.quantity ?? 0;
-                  const threshold = item.inventory?.lowStockThreshold ?? 10;
+                  // Step 7: compact card — no stock badge, no English name
                   const alreadyAdded = (lines[item.id] ?? 0) > 0;
-
-                  const stockStyle =
-                    stock <= 0
-                      ? 'bg-rose-50 text-rose-700'
-                      : stock <= threshold
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-emerald-50 text-emerald-700';
 
                   return (
                     <button
@@ -756,19 +786,10 @@ export default function NewSalePage() {
                           <p className="sinhala truncate text-sm font-semibold text-slate-900">
                             {item.nameSi}
                           </p>
-                          <p className="mt-1 truncate text-xs text-slate-500">
-                            {item.nameEn}
-                          </p>
                           <p className="mt-1.5 truncate font-mono text-[10px] text-slate-400">
                             {item.sku}
                           </p>
                         </div>
-
-                        <span
-                          className={`shrink-0 rounded-lg px-2 py-1 text-[10px] font-semibold ${stockStyle}`}
-                        >
-                          Stock: {stock}
-                        </span>
                       </div>
 
                       <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -844,15 +865,20 @@ export default function NewSalePage() {
                 <div className="space-y-4">
                   {selectedLines.map(({ item, quantity }) => (
                     <div key={item.id} className="flex items-start gap-3">
+                      {/* Step 8: richer bill summary line */}
                       <div className="min-w-0 flex-1">
-                        <p className="sinhala truncate text-sm font-medium text-slate-800">
+                        <p className="sinhala text-sm font-semibold text-slate-800">
                           {item.nameSi}
                         </p>
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {item.nameEn}
-                        </p>
+
                         <p className="mt-1 text-xs tabular-nums text-slate-500">
-                          Rs {Number(item.sellingPrice).toFixed(2)} each
+                          Qty {quantity} × Rs{' '}
+                          {Number(item.sellingPrice).toFixed(2)}
+                        </p>
+
+                        <p className="mt-1 text-sm font-semibold tabular-nums text-slate-800">
+                          Rs{' '}
+                          {(Number(item.sellingPrice) * quantity).toFixed(2)}
                         </p>
                       </div>
 
@@ -901,12 +927,51 @@ export default function NewSalePage() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-500">Package packing</span>
-                <span className="font-medium tabular-nums text-slate-700">
-                  Rs {packing.toFixed(2)}
-                </span>
-              </div>
+              {/* Step 9: editable packing charge, only when company enables it */}
+              {active.packingChargeEnabled ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <label
+                      htmlFor="packing-charge"
+                      className="text-sm font-medium text-slate-600"
+                    >
+                      Package packing
+                    </label>
+
+                    <div className="relative w-32">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+                        Rs
+                      </span>
+
+                      <input
+                        id="packing-charge"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        max="100000"
+                        step="0.01"
+                        value={packingCharge}
+                        onChange={(event) =>
+                          setPackingCharge(event.target.value)
+                        }
+                        disabled={busy}
+                        className="form-input h-10 pl-9 text-right text-sm tabular-nums"
+                        aria-label="Packing charge"
+                      />
+                    </div>
+                  </div>
+
+                  <p className="text-right text-[10px] text-slate-400">
+                    Default: Rs {Number(active.packingCharge).toFixed(2)} ·
+                    Editable
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-500">Package packing</span>
+                  <span className="text-xs text-slate-400">Disabled</span>
+                </div>
+              )}
 
               <div className="flex items-end justify-between gap-3 border-t border-slate-200 pt-3">
                 <span className="text-sm font-semibold text-slate-800">
