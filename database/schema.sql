@@ -54,7 +54,7 @@ CREATE TABLE items (
 
 CREATE TABLE inventory (
     item_id UUID PRIMARY KEY REFERENCES items(id),
-    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    quantity INTEGER NOT NULL DEFAULT 0,
     low_stock_threshold INTEGER NOT NULL DEFAULT 10 CHECK (low_stock_threshold >= 0),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -64,7 +64,7 @@ CREATE TABLE stock_movements (
     item_id UUID NOT NULL REFERENCES items(id),
     quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
     reason VARCHAR(30) NOT NULL CHECK (
-        reason IN ('opening_stock', 'purchase', 'sale', 'void_reversal', 'adjustment')
+        reason IN ('opening_stock', 'purchase', 'return', 'sale', 'void_reversal', 'adjustment')
     ),
     reference_id UUID,
     note TEXT,

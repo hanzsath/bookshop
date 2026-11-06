@@ -13,9 +13,12 @@ router.use(authenticate);
 
 // A. REMOVED: getPackingCharge() — company-specific config now used per sale.
 
-async function nextSaleNumber(companyCode: string): Promise<string> {
+async function nextSaleNumber(
+  companyCode: string,
+  tx: Prisma.TransactionClient,
+): Promise<string> {
   const prefix = `INV-${companyCode}-`;
-  const last = await prisma.sale.findFirst({
+  const last = await tx.sale.findFirst({
     where: { saleNumber: { startsWith: prefix } },
     orderBy: { saleNumber: 'desc' },
     select: { saleNumber: true },
@@ -202,9 +205,11 @@ async function runSale(args: RunSaleArgs) {
     return { itemId: it.id, quantity, unitPrice, unitCost, unitMarketPrice, lineTotal };
   });
   const grandTotal = round2(subtotal + packingCharge);
-  const saleNumber = await nextSaleNumber(student.company.code);
 
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${student.company.code}))`;
+    const saleNumber = await nextSaleNumber(student.company.code, tx);
+
     const sale = await tx.sale.create({
       data: {
         saleNumber,
@@ -236,9 +241,34 @@ async function runSale(args: RunSaleArgs) {
     });
 
     for (const line of lines) {
-      const inv = await tx.inventory.update({
-        where: { itemId: line.itemId },
+      const stockUpdate = await tx.inventory.updateMany({
+        where: overrideStock
+          ? { itemId: line.itemId }
+          : { itemId: line.itemId, quantity: { gte: line.quantity } },
         data: { quantity: { decrement: line.quantity } },
+      });
+
+      if (stockUpdate.count === 0 && !overrideStock) {
+        const inventory = await tx.inventory.findUnique({
+          where: { itemId: line.itemId },
+        });
+        const item = itemRecords.find((record) => record.id === line.itemId)!;
+
+        throw Object.assign(new Error('Insufficient stock'), {
+          status: 409,
+          shortages: [{
+            itemId: item.id,
+            sku: item.sku,
+            nameEn: item.nameEn,
+            nameSi: item.nameSi,
+            available: inventory?.quantity ?? 0,
+            requested: line.quantity,
+          }],
+        });
+      }
+
+      const inv = await tx.inventory.findUniqueOrThrow({
+        where: { itemId: line.itemId },
       });
 
       await tx.stockMovement.create({

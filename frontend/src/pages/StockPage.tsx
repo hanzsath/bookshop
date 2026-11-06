@@ -96,14 +96,7 @@ export default function StockPage() {
 
   async function load() {
     try {
-      const params = new URLSearchParams();
-
-      if (q.trim()) params.set('q', q.trim());
-      if (filter !== 'all') params.set('filter', filter);
-
-      const rows = await api.get<StockItem[]>(
-        `/stock?${params.toString()}`
-      );
+      const rows = await api.get<StockItem[]>('/stock');
 
       setItems(rows);
     } catch (e: any) {
@@ -117,17 +110,36 @@ export default function StockPage() {
     setLoading(true);
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, filter]);
+  }, []);
 
-  // Sort SKU naturally: 1, 2, 3, 10, 11
+  // Filter locally so summary counts remain based on the full inventory.
   const sortedItems = useMemo(() => {
-    return [...items].sort((a, b) =>
+    const query = q.trim().toLocaleLowerCase();
+
+    return items
+      .filter((item) => {
+        const quantity = item.inventory?.quantity ?? 0;
+        const threshold = item.inventory?.lowStockThreshold ?? 10;
+        const matchesQuery =
+          !query ||
+          [item.sku, item.nameEn, item.nameSi].some((value) =>
+            value.toLocaleLowerCase().includes(query),
+          );
+        const matchesFilter =
+          filter === 'all' ||
+          (filter === 'out' && quantity <= 0) ||
+          (filter === 'low' && quantity > 0 && quantity <= threshold) ||
+          (filter === 'ok' && quantity > threshold);
+
+        return matchesQuery && matchesFilter;
+      })
+      .sort((a, b) =>
       a.sku.localeCompare(b.sku, undefined, {
         numeric: true,
         sensitivity: 'base',
       })
-    );
-  }, [items]);
+      );
+  }, [items, q, filter]);
 
   // Open history for one SKU
   async function openHistory(item: StockItem) {
@@ -170,7 +182,7 @@ export default function StockPage() {
       const qty = item.inventory?.quantity ?? 0;
       const threshold = item.inventory?.lowStockThreshold ?? 10;
 
-      if (qty === 0) out++;
+      if (qty <= 0) out++;
       else if (qty <= threshold) low++;
       else ok++;
     }
@@ -402,7 +414,7 @@ export default function StockPage() {
               Inventory
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              {items.length} {items.length === 1 ? 'item' : 'items'} displayed
+              {sortedItems.length} {sortedItems.length === 1 ? 'item' : 'items'} displayed
               {' · '}Sorted by SKU
             </p>
           </div>
@@ -471,7 +483,7 @@ export default function StockPage() {
                     item.inventory?.lowStockThreshold ?? 10;
 
                   const status =
-                    qty === 0 ? 'out' : qty <= threshold ? 'low' : 'ok';
+                    qty <= 0 ? 'out' : qty <= threshold ? 'low' : 'ok';
 
                   const statusStyle = {
                     out: 'bg-red-50 text-red-700 ring-red-600/10',
@@ -549,7 +561,7 @@ export default function StockPage() {
                             className={`${actionButtonClass} border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus:ring-red-500`}
                             onClick={() => openAdjust(item, 'out')}
                             title="Remove stock"
-                            disabled={qty === 0}
+                            disabled={qty <= 0}
                           >
                             <span className="text-sm leading-none">−</span>
                             Stock Out

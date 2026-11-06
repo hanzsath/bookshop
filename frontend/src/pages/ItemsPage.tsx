@@ -373,17 +373,81 @@ export default function ItemsPage() {
     );
   }, [items, q, showInactive]);
 
+  const inventorySummary = useMemo(() => {
+    const activeItems = items.filter((item) => item.isActive !== false);
+
+    return activeItems.reduce(
+      (summary, item) => {
+        const stock = item.inventory?.quantity ?? 0;
+        const threshold = item.inventory?.lowStockThreshold ?? 10;
+
+        summary.total += 1;
+        if (stock <= 0) summary.outOfStock += 1;
+        else if (stock <= threshold) summary.lowStock += 1;
+        return summary;
+      },
+      { total: 0, lowStock: 0, outOfStock: 0 },
+    );
+  }, [items]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         title="Items & Inventory"
         subtitle="Manage your shared catalogue, prices and stock levels."
       />
 
+      <section aria-label="Inventory overview" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl border border-brand-100 bg-brand-50/60 px-4 py-4 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-slate-600">Active items</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+                {loading ? '—' : inventorySummary.total.toLocaleString()}
+              </p>
+            </div>
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-brand-600 shadow-sm ring-1 ring-brand-100">
+              <IconBox size={19} />
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">In your shared catalogue</p>
+        </div>
+
+        <div className="rounded-2xl border border-amber-100 bg-amber-50/60 px-4 py-4 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-slate-600">Low stock</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+                {loading ? '—' : inventorySummary.lowStock.toLocaleString()}
+              </p>
+            </div>
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-amber-600 shadow-sm ring-1 ring-amber-100">
+              <IconWarning size={19} />
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">At or below their alert level</p>
+        </div>
+
+        <div className="rounded-2xl border border-rose-100 bg-rose-50/60 px-4 py-4 sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-slate-600">Out of stock</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
+                {loading ? '—' : inventorySummary.outOfStock.toLocaleString()}
+              </p>
+            </div>
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-rose-600 shadow-sm ring-1 ring-rose-100">
+              <IconBox size={19} />
+            </span>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">Items that need replenishing</p>
+        </div>
+      </section>
+
       {/* Add item form */}
-      <section className="card overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="rounded-xl bg-brand-50 p-2.5 text-brand-600">
+      <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+        <div className="flex items-center gap-3 border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
+          <div className="rounded-xl bg-brand-50 p-2.5 text-brand-600 ring-1 ring-brand-100/80">
             <IconPlus size={18} />
           </div>
           <div>
@@ -396,9 +460,9 @@ export default function ItemsPage() {
           </div>
         </div>
 
-        <form onSubmit={submit} className="space-y-5 p-5">
+        <form onSubmit={submit} className="space-y-5 bg-white/70 p-5 sm:p-6">
           <div>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
               Item details
             </h3>
 
@@ -468,7 +532,7 @@ export default function ItemsPage() {
           </div>
 
           <div className="border-t border-slate-100 pt-5">
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
               Pricing & stock alerts
             </h3>
 
@@ -569,8 +633,8 @@ export default function ItemsPage() {
       </section>
 
       {/* Catalogue table */}
-      <section className="card overflow-hidden">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-col gap-4 border-b border-slate-100 bg-white/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="font-semibold text-slate-900">Item catalogue</h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -578,8 +642,8 @@ export default function ItemsPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-600">
               <input
                 type="checkbox"
                 checked={showInactive}
@@ -643,7 +707,7 @@ export default function ItemsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base">
+            <table className="table-base min-w-[900px]">
               <thead>
                 <tr>
                   <th>SKU</th>
@@ -743,7 +807,7 @@ export default function ItemsPage() {
                           className={`font-semibold tabular-nums ${
                             inactive
                               ? 'text-slate-500'
-                              : stock === 0
+                              : stock <= 0
                                 ? 'text-rose-600'
                                 : stock <= threshold
                                   ? 'text-amber-700'

@@ -34,7 +34,7 @@ router.get('/', authorize('students:view'), async (req, res) => {
     const qty = it.inventory?.quantity ?? 0;
     const threshold = it.inventory?.lowStockThreshold ?? 10;
     if (filter === 'low') return qty > 0 && qty <= threshold;
-    if (filter === 'out') return qty === 0;
+    if (filter === 'out') return qty <= 0;
     if (filter === 'ok') return qty > threshold;
     return true;
   });
@@ -60,30 +60,38 @@ router.post(
     const { itemId, quantityDelta, reason, note } = req.body;
     const userId = req.user!.id;
 
-    const item = await prisma.item.findUnique({
-      where: { id: itemId },
-      include: { inventory: true },
-    });
+    const item = await prisma.item.findUnique({ where: { id: itemId } });
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
-    const currentQty = item.inventory?.quantity ?? 0;
-    const newQty = currentQty + quantityDelta;
-    if (newQty < 0) {
-      return res.status(400).json({
-        error: `Cannot reduce stock below zero. Current: ${currentQty}, change: ${quantityDelta}`,
-      });
-    }
-
     const result = await prisma.$transaction(async (tx) => {
-      const inv = await tx.inventory.upsert({
-        where: { itemId },
-        create: {
-          itemId,
-          quantity: newQty,
-          lowStockThreshold: 10,
-        },
-        update: { quantity: newQty },
-      });
+      let inv;
+
+      if (quantityDelta > 0) {
+        inv = await tx.inventory.upsert({
+          where: { itemId },
+          create: {
+            itemId,
+            quantity: quantityDelta,
+            lowStockThreshold: 10,
+          },
+          update: { quantity: { increment: quantityDelta } },
+        });
+      } else {
+        const updated = await tx.inventory.updateMany({
+          where: { itemId, quantity: { gte: -quantityDelta } },
+          data: { quantity: { increment: quantityDelta } },
+        });
+
+        if (updated.count === 0) {
+          const current = await tx.inventory.findUnique({ where: { itemId } });
+          return {
+            insufficient: true as const,
+            currentQuantity: current?.quantity ?? 0,
+          };
+        }
+
+        inv = await tx.inventory.findUniqueOrThrow({ where: { itemId } });
+      }
 
       const movement = await tx.stockMovement.create({
         data: {
@@ -126,7 +134,7 @@ router.post(
           entityId: itemId,
           details: {
             quantityDelta,
-            newQuantity: newQty,
+            newQuantity: inv.quantity,
             reason,
             note: note ?? null,
           },
@@ -135,6 +143,12 @@ router.post(
 
       return { movement, inventory: inv };
     });
+
+    if ('insufficient' in result) {
+      return res.status(400).json({
+        error: `Cannot reduce stock below zero. Current: ${result.currentQuantity}, change: ${quantityDelta}`,
+      });
+    }
 
     res.status(201).json(result);
   }
