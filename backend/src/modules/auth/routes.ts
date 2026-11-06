@@ -6,6 +6,7 @@ import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { validate } from '../../middleware/validate.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { verifyTurnstile } from '../../lib/turnstile.js';
 
 const router = Router();
 const SESSION_DAYS = 7;
@@ -13,13 +14,26 @@ const SESSION_DAYS = 7;
 const LoginSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+  turnstileToken: z.string().min(1).max(2048),
 });
 
 // ----------------------------------------------------------------
 // POST /login
 // ----------------------------------------------------------------
 router.post('/login', validate(LoginSchema), async (req, res) => {
-  const { username, password } = req.body;
+  const { username, password, turnstileToken } = req.body;
+  // ---- Cloudflare Turnstile verification ----
+  const captchaValid = await verifyTurnstile(
+    turnstileToken,
+    req.ip,
+  );
+
+  if (!captchaValid) {
+    return res.status(403).json({
+      error: 'CAPTCHA verification failed. Please try again.',
+    });
+  }
+
   const ip = req.ip ?? null;
   const userAgent = req.headers['user-agent'] ?? null;
 

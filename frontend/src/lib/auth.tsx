@@ -11,7 +11,7 @@ export interface AuthUser {
 interface AuthCtx {
   user: AuthUser | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string, turnstileToken: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -33,8 +33,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function login(username: string, password: string) {
-    const res = await api.post<{ user: AuthUser }>('/auth/login', { username, password });
+  async function login(username: string, password: string, turnstileToken: string) {
+    const res = await api.post<{ user: AuthUser }>('/auth/login', { username, password, turnstileToken, });
     setUser(res.user);
   }
 

@@ -1,8 +1,8 @@
-
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import Logo from '../components/Logo';
+import { Turnstile } from '@marsidev/react-turnstile';
 import { IconEye, IconEyeOff, IconLock, IconUser } from '../components/icons';
 
 export default function LoginPage() {
@@ -14,23 +14,34 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaKey, setCaptchaKey] = useState(0);
+
+  const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (busy) return;
 
+    if (!captchaToken) {
+      setError('Please complete the security verification.');
+      return;
+    }
+
     setError(null);
     setBusy(true);
 
     try {
-      await login(username.trim(), password);
+      await login(username.trim(), password, captchaToken);
       navigate('/', { replace: true });
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Unable to sign in. Please try again.';
 
       setError(message || 'Invalid username or password.');
+      setCaptchaToken('');
+      setCaptchaKey((current) => current + 1);
     } finally {
       setBusy(false);
     }
@@ -174,9 +185,39 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {turnstileSiteKey ? (
+              <div className="flex justify-center">
+                <Turnstile
+                  key={captchaKey}
+                  siteKey={turnstileSiteKey}
+                  onSuccess={(token) => {
+                    setCaptchaToken(token);
+                    setError(null);
+                  }}
+                  onExpire={() => {
+                    setCaptchaToken('');
+                  }}
+                  onError={() => {
+                    setCaptchaToken('');
+                    setError('Security verification could not load. Please refresh the page.');
+                  }}
+                />
+              </div>
+            ) : (
+              <p role="alert" className="text-sm text-red-600">
+                Security verification is not configured. Please contact the administrator.
+              </p>
+            )}
+
             <button
               type="submit"
-              disabled={busy || !username.trim() || !password}
+              disabled={
+                busy ||
+                !username.trim() ||
+                !password ||
+                !captchaToken ||
+                !turnstileSiteKey
+              }
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition duration-200 hover:bg-brand-700 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:shadow-sm"
             >
               {busy && (
@@ -211,4 +252,3 @@ export default function LoginPage() {
     </main>
   );
 }
-
