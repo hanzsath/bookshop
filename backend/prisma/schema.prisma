@@ -45,22 +45,24 @@ model Student {
 }
 
 model Item {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sku          String   @unique @db.VarChar(60)
-  nameEn       String   @map("name_en") @db.VarChar(200)
-  nameSi       String   @map("name_si") @db.VarChar(200)
-  description  String?
-  costPrice    Decimal  @map("cost_price") @db.Decimal(12, 2)
-  marketPrice  Decimal? @map("market_price") @db.Decimal(12, 2)
-  sellingPrice Decimal  @map("selling_price") @db.Decimal(12, 2)
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sku                   String   @unique @db.VarChar(60)
+  nameEn                String   @map("name_en") @db.VarChar(200)
+  nameSi                String   @map("name_si") @db.VarChar(200)
+  description           String?
+  costPrice             Decimal  @map("cost_price") @db.Decimal(12, 2)
+  marketPrice           Decimal? @map("market_price") @db.Decimal(12, 2)
+  sellingPrice          Decimal  @map("selling_price") @db.Decimal(12, 2)
+  studentBillingEnabled Boolean  @default(true) @map("student_billing_enabled")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  inventory      Inventory?
-  stockMovements StockMovement[]
-  saleItems      SaleItem[]
-  stockAlerts    StockAlert[]
+  inventory         Inventory?
+  stockMovements    StockMovement[]
+  saleItems         SaleItem[]
+  stockAlerts       StockAlert[]
+  otherInvoiceItems OtherInvoiceItem[]
 
   @@map("items")
 }
@@ -112,17 +114,19 @@ model User {
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  role             Role                 @relation(fields: [roleId], references: [id])
-  sessions         Session[]
-  salesCreated     Sale[]               @relation("SaleCreator")
-  salesVoided      Sale[]               @relation("SaleVoider")
-  payments         Payment[]
-  stockMovements   StockMovement[]
-  salariesEntered  SalaryEntry[]
-  expensesEntered  Expense[]
-  auditLogs        AuditLog[]
-  settingsUpdated  AppSetting[]
-  attendanceMarked EmployeeAttendance[]
+  role                 Role                 @relation(fields: [roleId], references: [id])
+  sessions             Session[]
+  salesCreated         Sale[]               @relation("SaleCreator")
+  salesVoided          Sale[]               @relation("SaleVoider")
+  payments             Payment[]
+  stockMovements       StockMovement[]
+  salariesEntered      SalaryEntry[]
+  expensesEntered      Expense[]
+  auditLogs            AuditLog[]
+  settingsUpdated      AppSetting[]
+  attendanceMarked     EmployeeAttendance[]
+  otherInvoicesCreated OtherInvoice[]       @relation("OtherInvoiceCreator")
+  otherInvoicesVoided  OtherInvoice[]       @relation("OtherInvoiceVoider")
 
   @@map("users")
 }
@@ -316,4 +320,77 @@ model EmployeeAttendance {
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate])
   @@map("employee_attendance")
+}
+
+model OtherInvoiceCounter {
+  prefix     String   @id @db.VarChar(10)
+  lastNumber BigInt   @default(0) @map("last_number")
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("other_invoice_counters")
+}
+
+model OtherInvoice {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceNumber String @unique @map("invoice_number") @db.VarChar(40)
+
+  customerName  String?  @map("customer_name") @db.VarChar(200)
+  outletAddress String?  @map("outlet_address")
+  customerPhone String?  @map("customer_phone") @db.VarChar(30)
+  invoiceDate   DateTime @map("invoice_date") @db.Date
+
+  subtotal        Decimal @db.Decimal(12, 2)
+  discountPercent Decimal @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  discountAmount  Decimal @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  packingCharge   Decimal @default(0) @map("packing_charge") @db.Decimal(12, 2)
+  grandTotal      Decimal @map("grand_total") @db.Decimal(12, 2)
+
+  status String @default("completed") @db.VarChar(20)
+
+  businessName               String  @map("business_name") @db.VarChar(120)
+  businessAddress            String? @map("business_address")
+  businessSalesPersonName    String? @map("business_sales_person_name") @db.VarChar(150)
+  businessEmail              String? @map("business_email") @db.VarChar(254)
+  businessBankAccountDetails String? @map("business_bank_account_details") @db.VarChar(300)
+  businessBankBranch         String? @map("business_bank_branch") @db.VarChar(150)
+  businessPhone              String? @map("business_phone") @db.VarChar(50)
+
+  createdBy String   @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  voidedAt   DateTime? @map("voided_at") @db.Timestamptz
+  voidedBy   String?   @map("voided_by") @db.Uuid
+  voidReason String?   @map("void_reason")
+
+  creator User  @relation("OtherInvoiceCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  voider  User? @relation("OtherInvoiceVoider", fields: [voidedBy], references: [id], onDelete: Restrict)
+
+  items OtherInvoiceItem[]
+
+  @@index([invoiceDate(sort: Desc), createdAt(sort: Desc)])
+  @@index([status, invoiceDate(sort: Desc)])
+  @@index([customerName])
+  @@map("other_invoices")
+}
+
+model OtherInvoiceItem {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoiceId String @map("invoice_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+
+  skuSnapshot    String @map("sku_snapshot") @db.VarChar(60)
+  nameEnSnapshot String @map("name_en_snapshot") @db.VarChar(200)
+  nameSiSnapshot String @map("name_si_snapshot") @db.VarChar(200)
+
+  quantity         Int
+  unitCostSnapshot Decimal @map("unit_cost_snapshot") @db.Decimal(12, 2)
+  unitSellingPrice Decimal @map("unit_selling_price") @db.Decimal(12, 2)
+  lineTotal        Decimal @map("line_total") @db.Decimal(12, 2)
+
+  invoice OtherInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  item    Item         @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([invoiceId, itemId])
+  @@index([itemId])
+  @@map("other_invoice_items")
 }
