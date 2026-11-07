@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { initials } from '../lib/companyColor';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
@@ -8,6 +9,10 @@ import {
   IconReceipt,
   IconTrash,
   IconX,
+  IconSearch,
+  IconWarning,
+  IconChevronRight,
+  IconCalendar,
 } from '../components/icons';
 import '../styles/SalariesPage.css';
 
@@ -84,6 +89,13 @@ function currentPeriod(): string {
   ].join('-');
 }
 
+function shiftPeriod(period: string, offset: number): string {
+  const [year, month] = period.split('-').map(Number);
+  const date = new Date(year, month - 1 + offset, 1);
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
 function periodLabel(period: string): string {
   const [year, month] = period.split('-').map(Number);
 
@@ -156,15 +168,18 @@ export default function SalariesPage() {
 
   const [period, setPeriod] = useState(currentPeriod());
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [employeeQuery, setEmployeeQuery] = useState('');
 
   const [employees, setEmployees] = useState<SalaryEmployee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function loadData(showLoading = true) {
     if (showLoading) setLoading(true);
+    setLoadError(false);
 
     try {
       const [attendance, salaries] = await Promise.all([
@@ -192,6 +207,7 @@ export default function SalariesPage() {
         }),
       );
     } catch (error: unknown) {
+      setLoadError(true);
       toast.error(getErrorMessage(error, 'Failed to load salary data'));
     } finally {
       setLoading(false);
@@ -357,12 +373,58 @@ export default function SalariesPage() {
   }
 
   const filteredEmployees = useMemo(() => {
-    return employees.filter(({ salary }) => {
-      if (statusFilter === 'all') return true;
-      if (statusFilter === 'not_saved') return !salary;
-      return salary?.status === statusFilter;
+    const query = employeeQuery.trim().toLocaleLowerCase();
+
+    return employees.filter(({ employee, salary }) => {
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'not_saved' && !salary) ||
+        salary?.status === statusFilter;
+      const matchesQuery =
+        !query ||
+        employee.fullName.toLocaleLowerCase().includes(query) ||
+        employee.employeeNumber.toLocaleLowerCase().includes(query);
+
+      return matchesStatus && matchesQuery;
     });
-  }, [employees, statusFilter]);
+  }, [employees, statusFilter, employeeQuery]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      all: employees.length,
+      not_saved: 0,
+      unpaid: 0,
+      paid: 0,
+      cancelled: 0,
+    };
+
+    for (const { salary } of employees) {
+      if (!salary) counts.not_saved++;
+      else counts[salary.status]++;
+    }
+
+    return counts;
+  }, [employees]);
+
+  const hasDraftChanges = employees.some(({ employee, salary, draft }) => {
+    const original = toDraft(salary, employee);
+    return (Object.keys(original) as (keyof SalaryDraft)[]).some(
+      (field) => draft[field] !== original[field],
+    );
+  });
+
+  function changePeriod(nextPeriod: string) {
+    if (!nextPeriod || nextPeriod === period) return;
+
+    if (
+      hasDraftChanges &&
+      !window.confirm('Discard unsaved salary changes and switch months?')
+    ) {
+      return;
+    }
+
+    setPeriod(nextPeriod);
+  }
 
   const totals = useMemo(() => {
     const result = {
@@ -393,54 +455,93 @@ export default function SalariesPage() {
     return result;
   }, [employees]);
 
+  const statusOptions: { value: StatusFilter; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'not_saved', label: 'Not saved' },
+    { value: 'unpaid', label: 'Unpaid' },
+    { value: 'paid', label: 'Paid' },
+    { value: 'cancelled', label: 'Cancelled' },
+  ];
+
   return (
-    <div className="salary-page space-y-5">
+    <div className="salary-page space-y-6">
       <PageHeader
         title="Salaries"
         subtitle="Prepare monthly salaries using attendance, individual day rates and bonuses."
       />
 
-      <section className="salary-toolbar card card-pad">
-        <div className="salary-period-control">
-          <label htmlFor="salary-period" className="form-label">
-            Salary month
+      <section className="salary-toolbar card">
+        <div className="salary-period-main">
+          <span className="salary-period-icon">
+            <IconCalendar size={20} />
+          </span>
+          <div className="min-w-0">
+            <p className="salary-info-label">Payroll period</p>
+            <h2 className="salary-period-title">{periodLabel(period)}</h2>
+          </div>
+        </div>
+
+        <div className="salary-period-actions">
+          <div className="salary-month-nav">
+            <button
+              type="button"
+              aria-label="Previous month"
+              className="salary-month-arrow"
+              onClick={() => changePeriod(shiftPeriod(period, -1))}
+              disabled={loading || !!savingId || !!updatingId || !!deletingId}
+            >
+              <IconChevronRight size={16} className="rotate-180" />
+            </button>
+            <button
+              type="button"
+              className="salary-current-month"
+              onClick={() => changePeriod(currentPeriod())}
+              disabled={period === currentPeriod() || !!savingId || !!updatingId || !!deletingId}
+            >
+              This month
+            </button>
+            <button
+              type="button"
+              aria-label="Next month"
+              className="salary-month-arrow"
+              onClick={() => changePeriod(shiftPeriod(period, 1))}
+              disabled={loading || !!savingId || !!updatingId || !!deletingId}
+            >
+              <IconChevronRight size={16} />
+            </button>
+          </div>
+          <label className="sr-only" htmlFor="salary-period">
+            Choose salary month
           </label>
           <input
             id="salary-period"
             type="month"
-            className="form-input"
+            className="form-input salary-period-input"
             value={period}
-            onChange={(event) => setPeriod(event.target.value)}
-            disabled={loading || !!savingId || !!updatingId}
+            onChange={(event) => changePeriod(event.target.value)}
+            disabled={loading || !!savingId || !!updatingId || !!deletingId}
           />
-          <p className="form-hint">{periodLabel(period)}</p>
-        </div>
-
-        <div className="salary-filter-control">
-          <label htmlFor="salary-status-filter" className="form-label">
-            Show employees
-          </label>
-          <select
-            id="salary-status-filter"
-            className="form-input"
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as StatusFilter)
-            }
-          >
-            <option value="all">All employees</option>
-            <option value="not_saved">Not saved</option>
-            <option value="unpaid">Unpaid</option>
-            <option value="paid">Paid</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
         </div>
 
         <div className="salary-month-info">
-          <span className="salary-info-label">Monthly progress</span>
-          <strong>
-            {totals.saved} / {employees.length}
-          </strong>
+          <div className="salary-progress-copy">
+            <span className="salary-info-label">Monthly progress</span>
+            <strong>{totals.saved} / {employees.length}</strong>
+          </div>
+          <div
+            className="salary-progress-track"
+            role="progressbar"
+            aria-label="Salary entries saved"
+            aria-valuemin={0}
+            aria-valuemax={employees.length}
+            aria-valuenow={totals.saved}
+          >
+            <span
+              style={{
+                width: `${employees.length ? Math.min((totals.saved / employees.length) * 100, 100) : 0}%`,
+              }}
+            />
+          </div>
           <span className="salary-info-caption">salary entries saved</span>
         </div>
       </section>
@@ -476,12 +577,35 @@ export default function SalariesPage() {
           <div>
             <h2>Monthly salary sheet</h2>
             <p>
-              Attendance counts are copied when a new salary is first saved.
-              Saved salary entries keep their own monthly snapshot.
+              Review attendance, set day rates, and track payment status.
             </p>
           </div>
 
-          <span className="salary-month-badge">{periodLabel(period)}</span>
+          <label className="salary-search">
+            <IconSearch size={16} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search employees"
+              placeholder="Find employee..."
+              value={employeeQuery}
+              onChange={(event) => setEmployeeQuery(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="salary-status-filters" aria-label="Filter employees by salary status">
+          {statusOptions.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={statusFilter === option.value}
+              onClick={() => setStatusFilter(option.value)}
+              className={`salary-filter-button ${statusFilter === option.value ? 'is-active' : ''}`}
+            >
+              {option.label}
+              <span>{statusCounts[option.value]}</span>
+            </button>
+          ))}
         </div>
 
         {loading ? (
@@ -494,6 +618,15 @@ export default function SalariesPage() {
                 <span />
               </div>
             ))}
+          </div>
+        ) : loadError ? (
+          <div className="salary-load-error">
+            <span className="salary-error-icon"><IconWarning size={20} /></span>
+            <strong>Salary data could not be loaded</strong>
+            <p>Check your connection, then try this month again.</p>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void loadData()}>
+              Try again
+            </button>
           </div>
         ) : employees.length === 0 ? (
           <EmptyState
@@ -546,12 +679,19 @@ export default function SalariesPage() {
                       className={isPaid ? 'salary-row-paid' : ''}
                     >
                       <td className="salary-employee-column">
-                        <div className="salary-employee-name">
-                          {employee.fullName}
-                        </div>
-                        <div className="salary-employee-meta">
-                          {employee.employeeNumber}
-                          {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                        <div className="salary-employee-info">
+                          <span className="salary-employee-avatar">
+                            {initials(employee.fullName)}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="salary-employee-name block">
+                              {employee.fullName}
+                            </span>
+                            <span className="salary-employee-meta block">
+                              {employee.employeeNumber}
+                              {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                            </span>
+                          </span>
                         </div>
                       </td>
 
