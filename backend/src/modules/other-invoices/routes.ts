@@ -1,14 +1,468 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { prisma } from '../../config/database.js';
-import { authenticate } from '../../middleware/authenticate.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
+import { validate } from '../../middleware/validate.js';
 
 const router = Router();
 
 router.use(authenticate);
 
+class InvoiceError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+    this.name = 'InvoiceError';
+  }
+}
+
+const optionalText = (max: number) =>
+  z.string().trim().max(max).nullish().transform((value) => value || null);
+
+const CreateOtherInvoiceSchema = z.object({
+  customerName: optionalText(200),
+  outletAddress: optionalText(1000),
+  customerPhone: optionalText(30),
+
+  invoiceDate: z.string().regex(
+    /^\d{4}-\d{2}-\d{2}$/,
+    'Invoice date must use YYYY-MM-DD format',
+  ).refine((value) => {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    return (
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day
+    );
+  }, 'Invalid invoice date'),
+
+  discountPercent: z.number().finite().min(0).max(100)
+    .refine((value) => Number.isInteger(value * 100), {
+      message: 'Discount percentage supports up to two decimal places',
+    })
+    .default(0),
+
+  packingCharge: z.number().finite().min(0)
+    .refine((value) => Number.isInteger(value * 100), {
+      message: 'Packing charge supports up to two decimal places',
+    })
+    .default(0),
+
+  items: z.array(
+    z.object({
+      itemId: z.string().uuid(),
+      quantity: z.number().int().positive().max(1000000),
+    }),
+  ).min(1).max(200),
+});
+
+type CreateOtherInvoiceInput = z.infer<typeof CreateOtherInvoiceSchema>;
+
+function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+
+  return {};
+}
+
+function settingText(
+  record: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = record[key];
+
+  if (typeof value !== 'string') return null;
+
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function isRetryableTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+
+  const err = error as {
+    code?: string;
+    meta?: { code?: string; message?: string };
+    message?: string;
+  };
+
+  return (
+    err.code === 'P2034' ||
+    err.meta?.code === '40001' ||
+    err.meta?.code === '40P01' ||
+    err.message?.includes('could not serialize access') === true ||
+    err.message?.includes('deadlock detected') === true
+  );
+}
+
+async function createInvoiceTransaction(
+  input: CreateOtherInvoiceInput,
+  userId: string,
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      // Read both settings in the same transaction snapshot.
+      const [businessSetting, invoiceSetting] = await Promise.all([
+        tx.appSetting.findUnique({ where: { key: 'business_info' } }),
+        tx.appSetting.findUnique({ where: { key: 'other_invoice_settings' } }),
+      ]);
+
+      const business = asRecord(businessSetting?.value);
+      const invoiceConfig = asRecord(invoiceSetting?.value);
+
+      const businessName =
+        settingText(business, 'name') || 'Kumari Enterprise';
+
+      const salesPersonName =
+        settingText(invoiceConfig, 'salesPersonName');
+
+      const prefix =
+        settingText(invoiceConfig, 'prefix') || 'KE';
+
+      if (!salesPersonName) {
+        throw new InvoiceError(
+          'Configure the salesperson name in Settings before creating Others invoices',
+          422,
+        );
+      }
+
+      if (!/^[A-Z0-9]{2,10}$/.test(prefix)) {
+        throw new InvoiceError(
+          'The configured invoice prefix is invalid',
+          422,
+        );
+      }
+
+      // Merge duplicate item IDs before querying inventory.
+      const quantities = new Map<string, number>();
+
+      for (const line of input.items) {
+        const total = (quantities.get(line.itemId) || 0) + line.quantity;
+
+        if (!Number.isSafeInteger(total) || total > 1000000) {
+          throw new InvoiceError(
+            'Combined item quantity is too large',
+            400,
+          );
+        }
+
+        quantities.set(line.itemId, total);
+      }
+
+      const itemIds = [...quantities.keys()].sort();
+
+      // Lock active item rows so an item cannot be deactivated
+      // while this invoice is being created.
+      const activeItems = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM public.items
+        WHERE id IN (${Prisma.join(itemIds)})
+          AND is_active = TRUE
+        ORDER BY id
+        FOR SHARE
+      `;
+
+      if (activeItems.length !== itemIds.length) {
+        throw new InvoiceError(
+          'One or more selected items are inactive or unavailable',
+          409,
+        );
+      }
+
+      // Lock existing inventory rows in stable order.
+      const inventoryRows = await tx.$queryRaw<
+        Array<{
+          item_id: string;
+          quantity: number;
+          low_stock_threshold: number;
+        }>
+      >`
+        SELECT item_id, quantity, low_stock_threshold
+        FROM public.inventory
+        WHERE item_id IN (${Prisma.join(itemIds)})
+        ORDER BY item_id
+        FOR UPDATE
+      `;
+
+      if (inventoryRows.length !== itemIds.length) {
+        throw new InvoiceError(
+          'Inventory records are missing for one or more selected items',
+          409,
+        );
+      }
+
+      const inventoryById = new Map(
+        inventoryRows.map((row) => [row.item_id, row]),
+      );
+
+      const items = await tx.item.findMany({
+        where: {
+          id: { in: itemIds },
+          isActive: true,
+        },
+        select: {
+          id: true,
+          sku: true,
+          nameEn: true,
+          nameSi: true,
+          costPrice: true,
+          sellingPrice: true,
+        },
+      });
+
+      if (items.length !== itemIds.length) {
+        throw new InvoiceError(
+          'One or more selected items are unavailable',
+          409,
+        );
+      }
+
+      const itemById = new Map(items.map((item) => [item.id, item]));
+
+      // Validate all requested quantities before writing anything.
+      for (const itemId of itemIds) {
+        const requested = quantities.get(itemId)!;
+        const inventory = inventoryById.get(itemId)!;
+
+        if (inventory.quantity < requested) {
+          const item = itemById.get(itemId)!;
+
+          throw new InvoiceError(
+            `Insufficient stock for ${item.sku}. Available: ${inventory.quantity}, requested: ${requested}`,
+            409,
+          );
+        }
+      }
+
+      // Calculate all money using Decimal, not floating-point arithmetic.
+      const maximumAmount = new Prisma.Decimal('9999999999.99');
+
+      const lines = itemIds.map((itemId) => {
+        const item = itemById.get(itemId)!;
+        const quantity = quantities.get(itemId)!;
+
+        const unitPrice = new Prisma.Decimal(item.sellingPrice);
+        const unitCost = new Prisma.Decimal(item.costPrice);
+
+        const lineTotal = unitPrice
+          .mul(quantity)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+        if (lineTotal.gt(maximumAmount)) {
+          throw new InvoiceError(
+            `Invoice line amount exceeds the supported limit for ${item.sku}`,
+            400,
+          );
+        }
+
+        return {
+          itemId,
+          skuSnapshot: item.sku,
+          nameEnSnapshot: item.nameEn.trim() || 'Unnamed item',
+          nameSiSnapshot:
+            item.nameSi.trim() || item.nameEn.trim() || 'Unnamed item',
+          quantity,
+          unitCostSnapshot: unitCost,
+          unitSellingPrice: unitPrice,
+          lineTotal,
+        };
+      });
+
+      const subtotal = lines.reduce(
+        (total, line) => total.plus(line.lineTotal),
+        new Prisma.Decimal(0),
+      ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      const discountPercent = new Prisma.Decimal(
+        String(input.discountPercent),
+      );
+
+      const discountAmount = subtotal
+        .mul(discountPercent)
+        .div(100)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      const packingCharge = new Prisma.Decimal(
+        String(input.packingCharge),
+      ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      const grandTotal = subtotal
+        .minus(discountAmount)
+        .plus(packingCharge)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      // Protect invoice-level NUMERIC(12,2) columns from overflow.
+      if (
+        subtotal.gt(maximumAmount) ||
+        discountAmount.gt(maximumAmount) ||
+        packingCharge.gt(maximumAmount) ||
+        grandTotal.gt(maximumAmount)
+      ) {
+        throw new InvoiceError(
+          'Invoice amount exceeds the supported limit',
+          400,
+        );
+      }
+
+      // Allocate the next invoice number atomically.
+      const counterRows = await tx.$queryRaw<
+        Array<{ last_number: bigint }>
+      >`
+        INSERT INTO public.other_invoice_counters (
+          prefix,
+          last_number,
+          updated_at
+        )
+        VALUES (${prefix}, 1, NOW())
+        ON CONFLICT (prefix)
+        DO UPDATE SET
+          last_number = public.other_invoice_counters.last_number + 1,
+          updated_at = NOW()
+        RETURNING last_number
+      `;
+
+      if (counterRows.length !== 1) {
+        throw new Error('Failed to allocate invoice number');
+      }
+
+      const sequence = counterRows[0].last_number
+        .toString()
+        .padStart(4, '0');
+
+      const invoiceNumber = `INV-${prefix}-${sequence}`;
+
+      // Date-only value: UTC midnight avoids timezone date shifting.
+      const invoiceDate = new Date(
+        `${input.invoiceDate}T00:00:00.000Z`,
+      );
+
+      const invoice = await tx.otherInvoice.create({
+        data: {
+          invoiceNumber,
+          customerName: input.customerName,
+          outletAddress: input.outletAddress,
+          customerPhone: input.customerPhone,
+          invoiceDate,
+          subtotal,
+          discountPercent,
+          discountAmount,
+          packingCharge,
+          grandTotal,
+
+          businessName,
+          businessAddress: settingText(business, 'address'),
+          businessSalesPersonName: salesPersonName,
+          businessEmail: settingText(invoiceConfig, 'businessEmail'),
+          businessBankAccountDetails: settingText(
+            invoiceConfig,
+            'bankAccountDetails',
+          ),
+          businessBankBranch: settingText(invoiceConfig, 'bankBranch'),
+          businessPhone: settingText(invoiceConfig, 'businessPhone'),
+
+          createdBy: userId,
+
+          items: {
+            create: lines,
+          },
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      // Deduct stock and record movements.
+      for (const line of lines) {
+        const deduction = await tx.inventory.updateMany({
+          where: {
+            itemId: line.itemId,
+            quantity: { gte: line.quantity },
+          },
+          data: {
+            quantity: { decrement: line.quantity },
+          },
+        });
+
+        if (deduction.count !== 1) {
+          throw new InvoiceError(
+            `Stock changed while creating invoice for ${line.skuSnapshot}. Please retry.`,
+            409,
+          );
+        }
+
+        await tx.stockMovement.create({
+          data: {
+            itemId: line.itemId,
+            quantityDelta: -line.quantity,
+            reason: 'sale',
+            referenceId: invoice.id,
+            createdBy: userId,
+            note: `Others invoice ${invoiceNumber}`,
+          },
+        });
+
+        const previousInventory = inventoryById.get(line.itemId)!;
+        const remainingQuantity =
+          previousInventory.quantity - line.quantity;
+
+        if (remainingQuantity <= previousInventory.low_stock_threshold) {
+          const existingAlert = await tx.stockAlert.findFirst({
+            where: {
+              itemId: line.itemId,
+              resolvedAt: null,
+            },
+            select: { id: true },
+          });
+
+          if (!existingAlert) {
+            await tx.stockAlert.create({
+              data: {
+                itemId: line.itemId,
+                quantityAtAlert: remainingQuantity,
+                thresholdAtAlert: previousInventory.low_stock_threshold,
+              },
+            });
+          }
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'other_invoice.created',
+          entityType: 'other_invoice',
+          entityId: invoice.id,
+          details: {
+            invoiceNumber,
+            itemCount: lines.length,
+            subtotal: subtotal.toFixed(2),
+            discountPercent: discountPercent.toString(),
+            discountAmount: discountAmount.toFixed(2),
+            packingCharge: packingCharge.toFixed(2),
+            grandTotal: grandTotal.toFixed(2),
+          },
+        },
+      });
+
+      return invoice;
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      maxWait: 10000,
+      timeout: 30000,
+    },
+  );
+}
+
 // GET /api/other-invoices/items
-// Returns active items for Others Billing, regardless of student billing eligibility.
+// Returns active items regardless of student billing eligibility.
 router.get(
   '/items',
   authorize('other-invoices:create'),
@@ -67,6 +521,45 @@ router.get(
         message: 'Failed to load items for Others Billing',
       });
     }
+  },
+);
+
+// POST /api/other-invoices
+router.post(
+  '/',
+  authorize('other-invoices:create'),
+  validate(CreateOtherInvoiceSchema),
+  async (req: AuthRequest, res) => {
+    const input = req.body as CreateOtherInvoiceInput;
+    const userId = req.user!.id;
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const invoice = await createInvoiceTransaction(input, userId);
+
+        return res.status(201).json(invoice);
+      } catch (error) {
+        if (error instanceof InvoiceError) {
+          return res.status(error.status).json({
+            error: error.message,
+          });
+        }
+
+        if (isRetryableTransactionError(error) && attempt < 3) {
+          continue;
+        }
+
+        console.error('Failed to create Others invoice:', error);
+
+        return res.status(500).json({
+          error: 'Failed to create invoice. No invoice or stock changes were committed.',
+        });
+      }
+    }
+
+    return res.status(503).json({
+      error: 'Invoice creation could not complete because of concurrent database activity. Please retry.',
+    });
   },
 );
 
