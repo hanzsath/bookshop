@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
 import { useAlertsCount } from '../lib/useAlertsCount';
 import { companyColor, initials } from '../lib/companyColor';
-import { IconChevronDown, IconLogout, IconBell } from './icons';
+import {
+  IconChevronDown,
+  IconLogout,
+  IconBell,
+  IconSearch,
+  IconX,
+} from './icons';
 import GlobalSearch from './GlobalSearch';
 import Calculator from './Calculator';
 
@@ -12,6 +18,7 @@ export default function Header() {
   const { user, logout } = useAuth();
   const { companies, active, setActive } = useCompany();
   const navigate = useNavigate();
+  const location = useLocation();
   const { count: alertCount } = useAlertsCount();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -19,6 +26,9 @@ export default function Header() {
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const logoutButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileSearchRef = useRef<HTMLDivElement>(null);
+  const mobileSearchButtonRef = useRef<HTMLButtonElement>(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
   const companyMenuRef = useRef<HTMLDivElement>(null);
@@ -27,6 +37,41 @@ export default function Header() {
   const activeColor = active ? companyColor(active.code) : null;
   const displayName = user?.displayName || 'User';
   const role = user?.role || 'Staff';
+
+  useEffect(() => {
+    setMobileSearchOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+
+    mobileSearchRef.current?.querySelector('input')?.focus();
+
+    function handlePointerDown(event: MouseEvent) {
+      if (
+        mobileSearchRef.current &&
+        !mobileSearchRef.current.contains(event.target as Node) &&
+        !mobileSearchButtonRef.current?.contains(event.target as Node)
+      ) {
+        setMobileSearchOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMobileSearchOpen(false);
+        mobileSearchButtonRef.current?.focus();
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileSearchOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -133,6 +178,7 @@ export default function Header() {
             onClick={() => {
               setCompanyMenuOpen((open) => !open);
               setMenuOpen(false);
+              setMobileSearchOpen(false);
             }}
             className={`group flex h-10 w-full min-w-0 items-center gap-2.5
               rounded-xl border px-2.5 text-left
@@ -285,6 +331,25 @@ export default function Header() {
           <GlobalSearch />
         </div>
 
+        <button
+          ref={mobileSearchButtonRef}
+          type="button"
+          aria-label={mobileSearchOpen ? 'Close search' : 'Open search'}
+          aria-expanded={mobileSearchOpen}
+          onClick={() => {
+            setMobileSearchOpen((open) => !open);
+            setMenuOpen(false);
+            setCompanyMenuOpen(false);
+          }}
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-[background-color,border-color,color,transform] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/10 sm:hidden ${
+            mobileSearchOpen
+              ? 'border-brand-200 bg-brand-50 text-brand-700'
+              : 'border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300 hover:bg-white hover:text-slate-800'
+          }`}
+        >
+          {mobileSearchOpen ? <IconX size={18} /> : <IconSearch size={18} />}
+        </button>
+
         <div className="flex shrink-0 items-center">
           <Calculator />
         </div>
@@ -349,11 +414,14 @@ export default function Header() {
             onClick={() => {
               setMenuOpen((open) => !open);
               setCompanyMenuOpen(false);
+              setMobileSearchOpen(false);
             }}
             className={`group flex max-w-[190px] items-center gap-2
-              rounded-xl p-1.5 text-left outline-none
-              transition-colors duration-200 sm:gap-2.5 sm:px-2 ${
-                menuOpen ? 'bg-slate-100/80' : 'hover:bg-slate-50'
+              rounded-xl border px-1.5 py-1.5 text-left outline-none
+              transition-[background-color,border-color,box-shadow] duration-200 sm:gap-2.5 sm:px-2 ${
+                menuOpen
+                  ? 'border-slate-300 bg-white shadow-sm'
+                  : 'border-transparent hover:border-slate-200 hover:bg-white/80'
               } focus-visible:ring-2 focus-visible:ring-brand-500/40`}
           >
             <span
@@ -448,6 +516,15 @@ export default function Header() {
           )}
         </div>
       </div>
+
+      {mobileSearchOpen && (
+        <div
+          ref={mobileSearchRef}
+          className="header-dropdown absolute left-0 right-0 top-full z-50 border-b border-slate-200/80 bg-white/95 px-4 py-3 shadow-[0_16px_32px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:hidden"
+        >
+          <GlobalSearch />
+        </div>
+      )}
     </header>
   );
 }

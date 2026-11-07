@@ -45,6 +45,13 @@ export const IconBox = (p: IconProps) => (
   </svg>
 );
 
+export const IconPackage = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+    <path d="M3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5" />
+  </svg>
+);
+
 export const IconReceipt = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 2 2V2l-2 2-3-2-3 2-3-2-3 2z" />

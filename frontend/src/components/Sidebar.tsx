@@ -6,6 +6,7 @@ import {
   IconDashboard,
   IconUsers,
   IconBox,
+  IconPackage,
   IconReceipt,
   IconPlus,
   IconBuilding,
@@ -14,6 +15,7 @@ import {
   IconWarning,
   IconSettings,
   IconCalendar,
+  IconChevronRight,
 } from './icons';
 
 interface NavItem {
@@ -63,7 +65,7 @@ const SECONDARY_BASE: NavItem[] = [
   {
     to: '/stock',
     label: 'Stock',
-    icon: <IconTrendUp size={19} />,
+    icon: <IconPackage size={19} />,
   },
   {
     to: '/companies',
@@ -153,7 +155,7 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
         </div>
 
         {open && (
-          <div className="min-w-0 flex-1">
+          <div className="sidebar-content-in min-w-0 flex-1">
             <p className="truncate text-sm font-bold tracking-tight text-slate-900">
               Bookshop
             </p>
@@ -171,6 +173,7 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
           onClick={() => setOpen(!open)}
           aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
           aria-expanded={open}
+          aria-controls="main-sidebar-navigation"
           title={open ? 'Collapse sidebar' : 'Expand sidebar'}
           className={`grid h-8 w-8 shrink-0 place-items-center
             rounded-lg text-slate-500 outline-none
@@ -184,28 +187,17 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
                 : 'absolute -right-3 top-[4.5rem] z-50 border border-slate-300/70 bg-white shadow-md shadow-slate-900/[0.06]'
             }`}
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <IconChevronRight
+            size={16}
             aria-hidden="true"
-          >
-            {open ? (
-              <path d="m15 18-6-6 6-6" />
-            ) : (
-              <path d="m9 18 6-6-6-6" />
-            )}
-          </svg>
+            className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          />
         </button>
       </div>
 
       {/* Navigation */}
       <nav
+        id="main-sidebar-navigation"
         aria-label="Main navigation"
         className="min-h-0 flex-1 space-y-7 overflow-x-hidden
           overflow-y-auto px-3 py-5"
@@ -231,7 +223,7 @@ function NavSection({
     <div className="space-y-1">
       {open ? (
         <h2
-          className="mb-2 px-3 pb-1 pt-1 text-[10px] font-bold
+          className="sidebar-content-in mb-2 px-3 pb-1 pt-1 text-[10px] font-bold
             uppercase tracking-[0.17em] text-slate-500"
         >
           {title}
@@ -293,7 +285,7 @@ function NavItem({
           {isActive && !item.featured && (
             <span
               aria-hidden="true"
-              className="absolute bottom-2 left-0 top-2 w-[3px]
+              className="sidebar-active-indicator absolute bottom-2 left-0 top-2 w-[3px]
                 rounded-r-full bg-brand-600"
             />
           )}
@@ -301,7 +293,7 @@ function NavItem({
           {item.featured && (
             <span
               aria-hidden="true"
-              className={`absolute bottom-2 left-0 top-2 w-[3px]
+              className={`sidebar-active-indicator absolute bottom-2 left-0 top-2 w-[3px]
                 rounded-r-full ${
                   isActive ? 'bg-emerald-600' : 'bg-emerald-400'
                 }`}
@@ -328,7 +320,7 @@ function NavItem({
 
           {open && (
             <>
-              <span className="min-w-0 flex-1 truncate">
+              <span className="sidebar-content-in min-w-0 flex-1 truncate">
                 {item.label}
               </span>
 
