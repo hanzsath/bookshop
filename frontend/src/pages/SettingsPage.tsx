@@ -1,4 +1,3 @@
-
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
@@ -15,12 +14,30 @@ interface BusinessInfo {
 
 interface BusinessResponse extends BusinessInfo {}
 
+interface OtherInvoiceSettings {
+  prefix: string;
+  salesPersonName: string;
+  businessEmail: string;
+  bankAccountDetails: string;
+  bankBranch: string;
+  businessPhone: string;
+}
+
 const EMPTY_BUSINESS: BusinessInfo = {
   name: '',
   tagline: '',
   address: '',
   phone: '',
   email: '',
+};
+
+const EMPTY_OTHER_INVOICE_SETTINGS: OtherInvoiceSettings = {
+  prefix: 'KE',
+  salesPersonName: '',
+  businessEmail: '',
+  bankAccountDetails: '',
+  bankBranch: '',
+  businessPhone: '',
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -34,6 +51,11 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState<BusinessInfo>(EMPTY_BUSINESS);
+
+  const [otherSettings, setOtherSettings] =
+    useState<OtherInvoiceSettings>(EMPTY_OTHER_INVOICE_SETTINGS);
+  const [otherSettingsLoading, setOtherSettingsLoading] = useState(true);
+  const [savingOtherSettings, setSavingOtherSettings] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -57,8 +79,34 @@ export default function SettingsPage() {
     }
   }
 
+  async function loadOtherInvoiceSettings() {
+    setOtherSettingsLoading(true);
+
+    try {
+      const settings = await api.get<Partial<OtherInvoiceSettings>>(
+        '/settings/other-invoices',
+      );
+
+      setOtherSettings({
+        prefix: settings.prefix ?? 'KE',
+        salesPersonName: settings.salesPersonName ?? '',
+        businessEmail: settings.businessEmail ?? '',
+        bankAccountDetails: settings.bankAccountDetails ?? '',
+        bankBranch: settings.bankBranch ?? '',
+        businessPhone: settings.businessPhone ?? '',
+      });
+    } catch (error: unknown) {
+      toast.error(
+        errorMessage(error, 'Failed to load Others invoice settings'),
+      );
+    } finally {
+      setOtherSettingsLoading(false);
+    }
+  }
+
   useEffect(() => {
     void load();
+    void loadOtherInvoiceSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -87,6 +135,35 @@ export default function SettingsPage() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function submitOtherInvoiceSettings(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+
+    if (savingOtherSettings) return;
+
+    setSavingOtherSettings(true);
+
+    try {
+      await api.patch('/settings/other-invoices', {
+        prefix: otherSettings.prefix.trim().toUpperCase(),
+        salesPersonName: otherSettings.salesPersonName.trim() || null,
+        businessEmail: otherSettings.businessEmail.trim() || null,
+        bankAccountDetails: otherSettings.bankAccountDetails.trim() || null,
+        bankBranch: otherSettings.bankBranch.trim() || null,
+        businessPhone: otherSettings.businessPhone.trim() || null,
+      });
+
+      toast.success('Others invoice settings saved');
+    } catch (error: unknown) {
+      toast.error(
+        errorMessage(error, 'Failed to save Others invoice settings'),
+      );
+    } finally {
+      setSavingOtherSettings(false);
     }
   }
 
@@ -285,6 +362,201 @@ export default function SettingsPage() {
           </div>
         </form>
       </section>
+
+      {/* Others invoice settings */}
+      <section className="card overflow-hidden">
+        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
+            <InvoiceSettingsIcon />
+          </div>
+
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Others invoice settings
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Configure invoice numbering and the business details shown on
+              Others invoices.
+            </p>
+          </div>
+        </div>
+
+        {otherSettingsLoading ? (
+          <div className="space-y-3 p-5">
+            <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+          </div>
+        ) : (
+          <form
+            onSubmit={submitOtherInvoiceSettings}
+            className="space-y-5 p-4 sm:p-5"
+          >
+            <div>
+              <label className="form-label" htmlFor="other-invoice-prefix">
+                Invoice prefix <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="other-invoice-prefix"
+                className="form-input max-w-xs uppercase"
+                value={otherSettings.prefix}
+                onChange={(event) =>
+                  setOtherSettings({
+                    ...otherSettings,
+                    prefix: event.target.value.toUpperCase(),
+                  })
+                }
+                minLength={2}
+                maxLength={10}
+                pattern="[A-Z0-9]{2,10}"
+                title="Use 2–10 uppercase letters or numbers."
+                required
+              />
+              <p className="form-hint">
+                Use 2–10 uppercase letters or numbers. This prefix applies to
+                newly created Others invoices.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Invoice number preview
+              </p>
+              <p className="mt-2 font-mono text-xl font-bold tracking-wide text-slate-900">
+                INV-{otherSettings.prefix.trim().toUpperCase() || 'KE'}-0001
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Example only. The actual number is assigned automatically
+                when an invoice is created.
+              </p>
+            </div>
+
+            <div className="border-t border-slate-100 pt-5">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Invoice business details
+              </h3>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                These details are saved as a snapshot on each new invoice.
+                Future changes will not alter previously created invoices.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="form-label" htmlFor="other-sales-person">
+                  Sales person name
+                </label>
+                <input
+                  id="other-sales-person"
+                  className="form-input"
+                  value={otherSettings.salesPersonName}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      salesPersonName: event.target.value,
+                    })
+                  }
+                  maxLength={120}
+                  placeholder="Sales person name"
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="other-business-email">
+                  Business email
+                </label>
+                <input
+                  id="other-business-email"
+                  type="email"
+                  className="form-input"
+                  value={otherSettings.businessEmail}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      businessEmail: event.target.value,
+                    })
+                  }
+                  maxLength={254}
+                  placeholder="business@example.com"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="form-label" htmlFor="other-bank-account">
+                  Bank account details
+                </label>
+                <textarea
+                  id="other-bank-account"
+                  className="form-input"
+                  rows={3}
+                  value={otherSettings.bankAccountDetails}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      bankAccountDetails: event.target.value,
+                    })
+                  }
+                  maxLength={300}
+                  placeholder="Bank name, account name and account number"
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="other-bank-branch">
+                  Bank branch
+                </label>
+                <input
+                  id="other-bank-branch"
+                  className="form-input"
+                  value={otherSettings.bankBranch}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      bankBranch: event.target.value,
+                    })
+                  }
+                  maxLength={150}
+                  placeholder="Bank branch"
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="other-business-phone">
+                  Business phone
+                </label>
+                <input
+                  id="other-business-phone"
+                  type="tel"
+                  className="form-input"
+                  value={otherSettings.businessPhone}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      businessPhone: event.target.value,
+                    })
+                  }
+                  maxLength={50}
+                  placeholder="Contact number"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-slate-400">
+                Changes apply to newly created invoices.
+              </p>
+              <button
+                type="submit"
+                className="btn-primary justify-center"
+                disabled={savingOtherSettings}
+              >
+                <IconCheck size={16} />
+                {savingOtherSettings ? 'Saving…' : 'Save Others invoice settings'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
     </div>
   );
 }
@@ -310,3 +582,21 @@ function BusinessIcon() {
   );
 }
 
+function InvoiceSettingsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M7 3h8l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+      <path d="M15 3v5h5M9 13h6M9 17h6" />
+    </svg>
+  );
+}
