@@ -4,7 +4,6 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
-import Badge from '../components/ui/Badge';
 import { useToast } from '../components/ui/Toast';
 import {
   IconReceipt,
@@ -12,11 +11,14 @@ import {
   IconBox,
   IconWarning,
   IconDownload,
+  IconCalendar,
+  IconSearch,
 } from '../components/icons';
+import '../styles/ReportsPage.css';
 
-type Tab = 'sales' | 'profit' | 'items' | 'stock';
+type Tab = 'sales' | 'profit' | 'items';
+type DatePreset = 'today' | 'this_week' | 'this_month' | 'last_month' | 'custom';
 
-type StockFilter = 'all' | 'ok' | 'low' | 'out';
 type ItemSort = 'revenue' | 'quantity' | 'profit';
 
 interface SalesByCompanyRow {
@@ -79,33 +81,46 @@ interface ItemsResponse {
   };
 }
 
-interface StockRow {
-  itemId: string;
-  sku: string;
-  nameEn: string;
-  nameSi: string;
-  costPrice: number;
-  sellingPrice: number;
-  quantity: number;
-  lowStockThreshold: number;
-  stockValueAtCost: number;
-  stockValueAtSelling: number;
-  status: 'out' | 'low' | 'ok';
-}
-
-interface StockResponse {
-  rows: StockRow[];
-  totals: {
-    itemCount: number;
-    quantity: number;
-    stockValueAtCost: number;
-    stockValueAtSelling: number;
-  };
-}
-
 function defaultFrom(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function dateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function presetRange(preset: Exclude<DatePreset, 'custom'>): [string, string] {
+  const today = new Date();
+  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+
+  if (preset === 'today') return [dateString(end), dateString(end)];
+  if (preset === 'this_week') {
+    const start = new Date(end);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    return [dateString(start), dateString(end)];
+  }
+  if (preset === 'this_month') {
+    return [dateString(new Date(end.getFullYear(), end.getMonth(), 1)), dateString(end)];
+  }
+
+  return [
+    dateString(new Date(end.getFullYear(), end.getMonth() - 1, 1)),
+    dateString(new Date(end.getFullYear(), end.getMonth(), 0)),
+  ];
+}
+
+function formatRange(from: string, to: string): string {
+  const format = (value: string) => {
+    const date = new Date(`${value}T00:00:00`);
+    return Number.isNaN(date.getTime())
+      ? value
+      : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  return `${format(from)} - ${format(to)}`;
 }
 
 function defaultTo(): string {
@@ -155,109 +170,140 @@ export default function ReportsPage() {
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
+  const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
 
-  const invalidRange = from > to;
+  const invalidRange = !from || !to || from > to;
+
+  function applyPreset(preset: Exclude<DatePreset, 'custom'>) {
+    const [presetFrom, presetTo] = presetRange(preset);
+    setDatePreset(preset);
+    setFrom(presetFrom);
+    setTo(presetTo);
+  }
+
+  const presetOptions: { value: Exclude<DatePreset, 'custom'>; label: string }[] = [
+    { value: 'today', label: 'Today' },
+    { value: 'this_week', label: 'This week' },
+    { value: 'this_month', label: 'This month' },
+    { value: 'last_month', label: 'Last month' },
+  ];
 
   return (
-    <div className="space-y-5">
+    <div className="reports-page space-y-5">
       <PageHeader
         title="Reports"
-        subtitle="Track sales, profitability, item performance and stock."
+        subtitle="Understand revenue, profitability, and product performance."
       />
 
+      <div className="reports-toolbar">
       {/* Report navigation */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="reports-tabs" role="tablist" aria-label="Report category">
         <TabBtn
           label="Sales"
-          description="By company"
           icon={<IconReceipt size={16} />}
           active={tab === 'sales'}
           onClick={() => setTab('sales')}
+          id="sales"
         />
         <TabBtn
           label="Profit"
-          description="Financial summary"
           icon={<IconTrendUp size={16} />}
           active={tab === 'profit'}
           onClick={() => setTab('profit')}
+          id="profit"
         />
         <TabBtn
           label="Items"
-          description="Performance"
           icon={<IconBox size={16} />}
           active={tab === 'items'}
           onClick={() => setTab('items')}
-        />
-        <TabBtn
-          label="Stock"
-          description="Inventory status"
-          icon={<IconWarning size={16} />}
-          active={tab === 'stock'}
-          onClick={() => setTab('stock')}
+          id="items"
         />
       </div>
 
       {/* Date range */}
-      {tab !== 'stock' && (
-        <div className="card card-pad">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Report period
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Choose the dates for this report.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:flex">
-              <div>
-                <label className="form-label" htmlFor="report-from">
-                  From
-                </label>
-                <input
-                  id="report-from"
-                  type="date"
-                  className="form-input sm:w-44"
-                  value={from}
-                  max={to}
-                  onChange={(event) => setFrom(event.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" htmlFor="report-to">
-                  To
-                </label>
-                <input
-                  id="report-to"
-                  type="date"
-                  className="form-input sm:w-44"
-                  value={to}
-                  min={from}
-                  onChange={(event) => setTo(event.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          {invalidRange && (
-            <p className="mt-3 text-xs font-medium text-red-600">
-              The end date must be on or after the start date.
-            </p>
-          )}
+      <section className="reports-date-panel" aria-label="Report date range">
+        <div className="reports-date-heading">
+          <span className="reports-date-icon"><IconCalendar size={17} /></span>
+          <span>
+            <span className="reports-date-label">Reporting period</span>
+            <strong>{formatRange(from, to)}</strong>
+          </span>
         </div>
-      )}
+        <div className="reports-date-controls">
+          <div className="reports-presets" aria-label="Quick date range">
+            {presetOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={datePreset === option.value}
+                className={`reports-preset ${datePreset === option.value ? 'is-active' : ''}`}
+                onClick={() => applyPreset(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-pressed={datePreset === 'custom'}
+              className={`reports-preset ${datePreset === 'custom' ? 'is-active' : ''}`}
+              onClick={() => setDatePreset('custom')}
+            >
+              Custom
+            </button>
+          </div>
+          <div className="reports-date-inputs">
+            <label>
+              <span>From</span>
+              <input
+                id="report-from"
+                type="date"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => {
+                  setDatePreset('custom');
+                  setFrom(event.target.value);
+                }}
+              />
+            </label>
+            <span className="reports-date-separator" aria-hidden="true">to</span>
+            <label>
+              <span>To</span>
+              <input
+                id="report-to"
+                type="date"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => {
+                  setDatePreset('custom');
+                  setTo(event.target.value);
+                }}
+              />
+            </label>
+          </div>
+        </div>
+        {invalidRange && (
+          <p className="reports-date-error" role="alert">
+            Choose a valid date range. The end date must be on or after the start date.
+          </p>
+        )}
+      </section>
+      </div>
 
-      {invalidRange && tab !== 'stock' ? (
+      {invalidRange ? (
         <ErrorBox message="Choose a valid date range to load this report." />
       ) : (
-        <>
+        <div
+          id="reports-panel"
+          className="reports-content"
+          key={`${tab}-${from}-${to}`}
+          role="tabpanel"
+          aria-labelledby={`report-tab-${tab}`}
+        >
           {tab === 'sales' && <SalesTab from={from} to={to} />}
           {tab === 'profit' && <ProfitTab from={from} to={to} />}
           {tab === 'items' && <ItemsTab from={from} to={to} />}
-          {tab === 'stock' && <StockTab />}
-        </>
+        </div>
       )}
     </div>
   );
@@ -270,6 +316,7 @@ function SalesTab({ from, to }: { from: string; to: string }) {
   const [data, setData] = useState<SalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -294,36 +341,33 @@ function SalesTab({ from, to }: { from: string; to: string }) {
     return () => {
       cancelled = true;
     };
-  }, [from, to]);
+  }, [from, to, retryKey]);
 
   if (loading) return <SkeletonTable cols={6} rows={5} />;
-  if (err) return <ErrorBox message={err} />;
+  if (err) return <ErrorBox message={err} onRetry={() => setRetryKey((key) => key + 1)} />;
+  if (!data) return null;
 
-  if (!data || data.rows.length === 0) {
-    return (
-      <div className="card">
-        <EmptyState
-          icon={<IconReceipt size={30} />}
-          title="No sales in this period"
-          description="Try selecting a different date range."
-        />
-      </div>
-    );
-  }
+  const revenueRows = [...data.rows].sort((a, b) => b.totalRevenue - a.totalRevenue);
+  const maxRevenue = Math.max(0, ...revenueRows.map((row) => row.totalRevenue));
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+    <div className="reports-section space-y-4">
+      <div className="reports-summary-grid reports-summary-four">
         <SummaryCard
           label="Completed sales"
           value={data.totals.salesCount.toLocaleString()}
-          accent="blue"
+          accent="slate"
           icon={<IconReceipt size={17} />}
         />
         <SummaryCard
           label="Items revenue"
           value={money(data.totals.itemsRevenue)}
-          accent="indigo"
+          accent="blue"
+        />
+        <SummaryCard
+          label="Packing revenue"
+          value={money(data.totals.packingRevenue)}
+          accent="amber"
         />
         <SummaryCard
           label="Total revenue"
@@ -333,14 +377,56 @@ function SalesTab({ from, to }: { from: string; to: string }) {
         />
       </div>
 
-      <div className="card overflow-hidden">
+      {data.rows.length === 0 ? (
+        <div className="card reports-empty-card">
+          <EmptyState
+            icon={<IconReceipt size={30} />}
+            title="No sales in this period"
+            description="Try a different report period to see company revenue."
+          />
+        </div>
+      ) : (
+      <>
+      <section className="card reports-chart-card" aria-labelledby="sales-revenue-chart-title">
+        <div className="reports-card-heading">
+          <div>
+            <h2 id="sales-revenue-chart-title">Revenue by company</h2>
+            <p>Companies ranked by total revenue in this period.</p>
+          </div>
+          <span className="reports-chart-total">{money(data.totals.totalRevenue)}</span>
+        </div>
+        <div className="company-revenue-chart" role="list" aria-label="Revenue by company, highest first">
+          {revenueRows.map((row, index) => {
+            const width = maxRevenue > 0
+              ? Math.max((row.totalRevenue / maxRevenue) * 100, row.totalRevenue > 0 ? 2 : 0)
+              : 0;
+            return (
+              <div className="company-revenue-row" role="listitem" key={row.companyId}>
+                <div className="company-revenue-label">
+                  <span className="company-rank">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="company-revenue-name">
+                    <strong>{row.companyName}</strong>
+                    <small>{row.companyCode}</small>
+                  </span>
+                </div>
+                <div className="company-revenue-track" aria-hidden="true">
+                  <span style={{ width: `${width}%` }} />
+                </div>
+                <strong className="company-revenue-value">{money(row.totalRevenue)}</strong>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="card reports-table-card overflow-hidden">
         <TableHeading
           title="Sales by company"
           subtitle={`${data.rows.length} compan${data.rows.length === 1 ? 'y' : 'ies'}`}
         />
 
         <div className="overflow-x-auto">
-          <table className="table-base">
+          <table className="table-base reports-table min-w-[820px]">
             <thead>
               <tr>
                 <th>Company</th>
@@ -383,7 +469,7 @@ function SalesTab({ from, to }: { from: string; to: string }) {
             </tbody>
 
             <tfoot>
-              <tr className="bg-slate-50 font-semibold">
+              <tr className="reports-total-row">
                 <td className="px-4 py-3 text-sm text-slate-900">Total</td>
                 <td className="table-num tabular-nums">
                   {data.totals.salesCount.toLocaleString()}
@@ -403,6 +489,8 @@ function SalesTab({ from, to }: { from: string; to: string }) {
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
@@ -414,6 +502,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
   const [data, setData] = useState<ProfitResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -436,17 +525,17 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
     return () => {
       cancelled = true;
     };
-  }, [from, to]);
+  }, [from, to, retryKey]);
 
   if (loading) return <SkeletonTable cols={4} rows={6} />;
-  if (err) return <ErrorBox message={err} />;
+  if (err) return <ErrorBox message={err} onRetry={() => setRetryKey((key) => key + 1)} />;
   if (!data) return null;
 
-  const financialRows = [
+  const flowRows = [
     {
       label: `Items revenue (${data.salesCount} sales)`,
       value: data.itemsRevenue,
-      kind: 'normal' as const,
+      kind: 'income' as const,
     },
     {
       label: 'Cost of goods sold',
@@ -456,15 +545,7 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
     {
       label: 'Gross profit',
       value: data.grossProfit,
-      kind: 'total' as const,
-    },
-  ];
-
-  const operatingRows = [
-    {
-      label: 'Gross profit',
-      value: data.grossProfit,
-      kind: 'normal' as const,
+      kind: 'subtotal' as const,
     },
     {
       label: 'Packing revenue',
@@ -487,14 +568,20 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
       kind: 'total' as const,
     },
   ];
+  const maxFlowValue = Math.max(0, ...flowRows.map((row) => Math.abs(row.value)));
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="reports-section space-y-4">
+      <div className="reports-summary-grid reports-summary-five">
         <SummaryCard
           label="Items revenue"
           value={money(data.itemsRevenue)}
           accent="blue"
+        />
+        <SummaryCard
+          label="Cost of goods sold"
+          value={money(data.cogs)}
+          accent="amber"
         />
         <SummaryCard
           label="Gross profit"
@@ -513,123 +600,52 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="card card-pad">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Revenue & cost
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Sales income less product costs
-              </p>
-            </div>
-            <span className="rounded-lg bg-blue-50 p-2 text-blue-700">
-              <IconReceipt size={18} />
-            </span>
+      <section className="card profit-flow-card" aria-labelledby="profit-flow-title">
+        <div className="reports-card-heading">
+          <div>
+            <h2 id="profit-flow-title">Financial breakdown</h2>
+            <p>How sales revenue moves through costs and operating expenses.</p>
           </div>
-
-          <div className="space-y-4">
-            {financialRows.map((row) => (
-              <FinancialRow
-                key={row.label}
-                label={row.label}
-                value={row.value}
-                kind={row.kind}
-              />
-            ))}
-          </div>
-
-          <MarginBar
-            label="Gross margin"
-            value={data.margins.grossMarginPct}
-          />
+          <span className="profit-flow-period">{data.salesCount.toLocaleString()} completed sales</span>
         </div>
 
-        <div className="card card-pad">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">
-                Operating result
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Profit after expenses
-              </p>
-            </div>
-            <span className="rounded-lg bg-emerald-50 p-2 text-emerald-700">
-              <IconTrendUp size={18} />
-            </span>
-          </div>
-
-          <div className="space-y-4">
-            {operatingRows.map((row) => (
-              <FinancialRow
+        <div className="profit-flow-list">
+          {flowRows.map((row, index) => {
+            const isTotal = row.kind === 'subtotal' || row.kind === 'total';
+            const width = maxFlowValue > 0
+              ? Math.max((Math.abs(row.value) / maxFlowValue) * 100, row.value !== 0 ? 2 : 0)
+              : 0;
+            return (
+              <div
                 key={row.label}
-                label={row.label}
-                value={row.value}
-                kind={row.kind}
-              />
-            ))}
-          </div>
-
-          <MarginBar
-            label="Operating margin"
-            value={data.margins.operatingMarginPct}
-          />
+                className={`profit-flow-row profit-flow-${row.kind} ${isTotal ? 'is-total' : ''} ${row.value < 0 ? 'is-negative' : ''}`}
+                style={{ animationDelay: `${index * 35}ms` }}
+              >
+                <span className="profit-flow-step">{String(index + 1).padStart(2, '0')}</span>
+                <span className="profit-flow-label">{row.label}</span>
+                <span className="profit-flow-track" aria-hidden="true">
+                  <span style={{ width: `${width}%` }} />
+                </span>
+                <strong className="profit-flow-value">
+                  {row.kind === 'expense' ? `− ${money(Math.abs(row.value))}` : money(row.value)}
+                </strong>
+              </div>
+            );
+          })}
         </div>
-      </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-        <p className="text-xs leading-5 text-slate-600">
-          <span className="font-semibold text-slate-800">Calculation notes:</span>{' '}
-          Profit uses completed sales only; voided sales are excluded. Product
-          costs use the cost snapshot recorded on each sale line. Salary
-          expenses include entries marked paid within the selected period.
+        <div className="profit-margin-grid">
+          <MarginBar label="Gross margin" value={data.margins.grossMarginPct} />
+          <MarginBar label="Operating margin" value={data.margins.operatingMarginPct} />
+        </div>
+      </section>
+
+      <div className="reports-calculation-note">
+        <IconWarning size={15} />
+        <p>
+          <strong>Calculation notes</strong> Profit uses completed sales only; voided sales are excluded. Product costs use the cost snapshot recorded on each sale line. Salary expenses include entries marked paid within the selected period.
         </p>
       </div>
-    </div>
-  );
-}
-
-function FinancialRow({
-  label,
-  value,
-  kind,
-}: {
-  label: string;
-  value: number;
-  kind: 'normal' | 'income' | 'expense' | 'total';
-}) {
-  const isTotal = kind === 'total';
-  const tone =
-    kind === 'expense'
-      ? 'text-red-700'
-      : kind === 'income' || (isTotal && value >= 0)
-        ? 'text-emerald-700'
-        : isTotal
-          ? 'text-red-700'
-          : 'text-slate-900';
-
-  return (
-    <div
-      className={`flex items-start justify-between gap-4 ${
-        isTotal ? 'border-t border-slate-200 pt-3' : ''
-      }`}
-    >
-      <span
-        className={`text-sm ${
-          isTotal ? 'font-semibold text-slate-900' : 'text-slate-600'
-        }`}
-      >
-        {label}
-      </span>
-      <span
-        className={`shrink-0 text-right tabular-nums ${
-          isTotal ? 'text-sm font-semibold' : 'text-sm'
-        } ${tone}`}
-      >
-        {money(value)}
-      </span>
     </div>
   );
 }
@@ -638,7 +654,7 @@ function MarginBar({ label, value }: { label: string; value: number }) {
   const width = Math.min(Math.max(Math.abs(value), 0), 100);
 
   return (
-    <div className="mt-5 border-t border-slate-100 pt-4">
+    <div className={`margin-indicator ${value < 0 ? 'is-negative' : ''}`}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="text-xs text-slate-500">{label}</span>
         <span
@@ -649,12 +665,10 @@ function MarginBar({ label, value }: { label: string; value: number }) {
           {value.toFixed(1)}%
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+      <div className="margin-track" aria-hidden="true">
         <div
-          className={`h-full rounded-full ${
-            value >= 0 ? 'bg-emerald-500' : 'bg-red-500'
-          }`}
-          style={{ width: `${width}%` }}
+          className="margin-fill"
+          style={{ width: `${width / 2}%` }}
         />
       </div>
     </div>
@@ -672,6 +686,8 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [sort, setSort] = useState<ItemSort>('revenue');
+  const [itemQuery, setItemQuery] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
   const [exporting, setExporting] = useState(false);
 
   const canExport =
@@ -698,17 +714,28 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
     return () => {
       cancelled = true;
     };
-  }, [from, to]);
+  }, [from, to, retryKey]);
 
   const sorted = useMemo(() => {
     if (!data) return [];
 
-    return [...data.rows].sort((a, b) => {
+    const query = itemQuery.trim().toLocaleLowerCase();
+
+    return [...data.rows].filter((row) =>
+      !query || [row.sku, row.nameEn, row.nameSi].some((value) =>
+        value.toLocaleLowerCase().includes(query),
+      ),
+    ).sort((a, b) => {
       if (sort === 'quantity') return b.quantity - a.quantity;
       if (sort === 'profit') return b.profit - a.profit;
       return b.revenue - a.revenue;
     });
-  }, [data, sort]);
+  }, [data, sort, itemQuery]);
+
+  const topItems = sorted.slice(0, 5);
+  const topMetric = (row: ItemRow) =>
+    sort === 'quantity' ? row.quantity : sort === 'profit' ? row.profit : row.revenue;
+  const topMax = Math.max(0, ...topItems.map((row) => Math.abs(topMetric(row))));
 
   async function handleExport() {
     setExporting(true);
@@ -729,33 +756,22 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
   }
 
   if (loading) return <SkeletonTable cols={7} rows={6} />;
-  if (err) return <ErrorBox message={err} />;
-
-  if (!data || data.rows.length === 0) {
-    return (
-      <div className="card">
-        <EmptyState
-          icon={<IconBox size={30} />}
-          title="No items sold in this period"
-          description="Items will appear here once completed sales are recorded."
-        />
-      </div>
-    );
-  }
+  if (err) return <ErrorBox message={err} onRetry={() => setRetryKey((key) => key + 1)} />;
+  if (!data) return null;
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="reports-section space-y-4">
+      <div className="reports-summary-grid reports-summary-four">
         <SummaryCard
           label="Items sold"
           value={data.totals.quantity.toLocaleString()}
-          accent="blue"
+          accent="slate"
           icon={<IconBox size={17} />}
         />
         <SummaryCard
           label="Revenue"
           value={money(data.totals.revenue)}
-          accent="indigo"
+          accent="blue"
         />
         <SummaryCard
           label="Total cost"
@@ -770,14 +786,60 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
         />
       </div>
 
-      <div className="card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <section className="card reports-chart-card" aria-labelledby="top-items-title">
+        <div className="reports-card-heading reports-items-chart-heading">
+          <div>
+            <h2 id="top-items-title">Top 5 items</h2>
+            <p>Highest performing products by the selected measure.</p>
+          </div>
+          <label className="reports-chart-select">
+            <span className="sr-only">Rank top items by</span>
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as ItemSort)}
+            >
+              <option value="revenue">Revenue</option>
+              <option value="quantity">Quantity sold</option>
+              <option value="profit">Profit</option>
+            </select>
+          </label>
+        </div>
+        {topItems.length === 0 ? (
+          <p className="reports-chart-empty">No items match this search.</p>
+        ) : (
+          <div className="top-items-chart" role="list" aria-label={`Top items by ${sort}`}>
+            {topItems.map((row, index) => {
+              const metric = topMetric(row);
+              const width = topMax > 0 ? Math.max((Math.abs(metric) / topMax) * 100, metric !== 0 ? 2 : 0) : 0;
+              const display = sort === 'quantity'
+                ? `${row.quantity.toLocaleString()} units`
+                : money(metric);
+              return (
+                <div className={`top-item-row ${sort === 'profit' && metric < 0 ? 'is-negative' : ''}`} role="listitem" key={row.itemId}>
+                  <span className="top-item-rank">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="top-item-name">
+                    <strong className="sinhala">{row.nameSi || row.nameEn}</strong>
+                    <small>{row.nameEn} · {row.sku}</small>
+                  </span>
+                  <span className="top-item-track" aria-hidden="true">
+                    <span style={{ width: `${width}%` }} />
+                  </span>
+                  <strong className="top-item-value">{display}</strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="card reports-table-card overflow-hidden">
+        <div className="reports-table-heading">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Item performance
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              {data.rows.length} items · sorted by{' '}
+              {sorted.length} of {data.rows.length} items · sorted by{' '}
               {sort === 'revenue'
                 ? 'revenue'
                 : sort === 'quantity'
@@ -786,7 +848,17 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="reports-table-actions">
+            <label className="reports-search">
+              <IconSearch size={15} aria-hidden="true" />
+              <span className="sr-only">Search items</span>
+              <input
+                type="search"
+                placeholder="Search name or SKU"
+                value={itemQuery}
+                onChange={(event) => setItemQuery(event.target.value)}
+              />
+            </label>
             <label htmlFor="item-sort" className="text-xs text-slate-500">
               Sort by
             </label>
@@ -804,22 +876,36 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             {canExport && (
               <button
                 type="button"
-                className="btn-primary btn-sm"
+                className="reports-export-button"
                 onClick={handleExport}
                 disabled={exporting}
               >
                 <IconDownload size={14} />
-                {exporting ? 'Exporting…' : 'Export Excel'}
+                {exporting ? 'Preparing file…' : 'Export Excel'}
               </button>
             )}
           </div>
         </div>
 
+        {data.rows.length === 0 ? (
+          <div className="reports-inline-empty">
+            <EmptyState
+              icon={<IconBox size={28} />}
+              title="No items sold in this period"
+              description="Try another date range to see item performance."
+            />
+          </div>
+        ) : sorted.length === 0 ? (
+          <div className="reports-inline-empty">
+            <EmptyState icon={<IconSearch size={26} />} title="No matching items" description="Try another item name or SKU." />
+          </div>
+        ) : (
         <div className="overflow-x-auto">
-          <table className="table-base">
+          <table className="table-base reports-table min-w-[980px]">
             <thead>
               <tr>
-                <th>Item</th>
+                <th>Sinhala name</th>
+                <th>English name</th>
                 <th>SKU</th>
                 <th className="table-num">Qty sold</th>
                 <th className="table-num">Revenue</th>
@@ -836,10 +922,8 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                     <div className="sinhala text-sm font-medium text-slate-900">
                       {row.nameSi || '—'}
                     </div>
-                    <div className="text-xs text-slate-500">
-                      {row.nameEn}
-                    </div>
                   </td>
+                  <td className="text-sm text-slate-600">{row.nameEn}</td>
                   <td className="table-mono text-slate-500">{row.sku}</td>
                   <td className="table-num tabular-nums">
                     {row.quantity.toLocaleString()}
@@ -869,9 +953,8 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             </tbody>
 
             <tfoot>
-              <tr className="bg-slate-50 font-semibold">
-                <td className="px-4 py-3 text-sm text-slate-900">Total</td>
-                <td />
+              <tr className="reports-total-row">
+                <td colSpan={3} className="px-4 py-3 text-sm text-slate-900">Total</td>
                 <td className="table-num tabular-nums">
                   {data.totals.quantity.toLocaleString()}
                 </td>
@@ -895,205 +978,8 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             </tfoot>
           </table>
         </div>
+        )}
       </div>
-    </div>
-  );
-}
-
-// ============================================================
-// Stock report
-// ============================================================
-function StockTab() {
-  const [data, setData] = useState<StockResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
-  const [filter, setFilter] = useState<StockFilter>('all');
-
-  useEffect(() => {
-    let cancelled = false;
-
-    setLoading(true);
-    setErr(null);
-
-    api
-      .get<StockResponse>(`/reports/stock?filter=${filter}`)
-      .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch((error) => {
-        if (!cancelled) setErr(error.message || 'Failed to load stock report');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filter]);
-
-  if (loading) return <SkeletonTable cols={6} rows={6} />;
-  if (err) return <ErrorBox message={err} />;
-  if (!data) return null;
-
-  const filters: {
-    value: StockFilter;
-    label: string;
-    activeClass: string;
-  }[] = [
-    {
-      value: 'all',
-      label: 'All stock',
-      activeClass: 'bg-slate-800 text-white border-slate-800',
-    },
-    {
-      value: 'ok',
-      label: 'In stock',
-      activeClass: 'bg-emerald-600 text-white border-emerald-600',
-    },
-    {
-      value: 'low',
-      label: 'Low stock',
-      activeClass: 'bg-amber-500 text-white border-amber-500',
-    },
-    {
-      value: 'out',
-      label: 'Out of stock',
-      activeClass: 'bg-red-600 text-white border-red-600',
-    },
-  ];
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Inventory overview
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Current quantities and stock valuation.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {filters.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => setFilter(item.value)}
-              aria-pressed={filter === item.value}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                filter === item.value
-                  ? item.activeClass
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryCard
-          label="Items"
-          value={data.totals.itemCount.toLocaleString()}
-          accent="blue"
-          icon={<IconBox size={17} />}
-        />
-        <SummaryCard
-          label="Total units"
-          value={data.totals.quantity.toLocaleString()}
-          accent="indigo"
-        />
-        <SummaryCard
-          label="Stock value at cost"
-          value={money(data.totals.stockValueAtCost)}
-          accent="green"
-        />
-      </div>
-
-      {data.rows.length === 0 ? (
-        <div className="card">
-          <EmptyState
-            icon={<IconBox size={30} />}
-            title="No items match this filter"
-            description="Try selecting another stock status."
-          />
-        </div>
-      ) : (
-        <div className="card overflow-hidden">
-          <TableHeading
-            title="Stock details"
-            subtitle={`${data.rows.length} items shown`}
-          />
-
-          <div className="overflow-x-auto">
-            <table className="table-base">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>SKU</th>
-                  <th className="table-num">Quantity</th>
-                  <th className="table-num">Low at</th>
-                  <th className="table-num">Value at cost</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {data.rows.map((row) => (
-                  <tr key={row.itemId}>
-                    <td>
-                      <div className="sinhala text-sm font-medium text-slate-900">
-                        {row.nameSi || '—'}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {row.nameEn}
-                      </div>
-                    </td>
-                    <td className="table-mono text-slate-500">{row.sku}</td>
-                    <td
-                      className={`table-num tabular-nums font-semibold ${
-                        row.status === 'out'
-                          ? 'text-red-700'
-                          : row.status === 'low'
-                            ? 'text-amber-700'
-                            : 'text-slate-900'
-                      }`}
-                    >
-                      {row.quantity.toLocaleString()}
-                    </td>
-                    <td className="table-num tabular-nums text-slate-500">
-                      {row.lowStockThreshold.toLocaleString()}
-                    </td>
-                    <td className="table-num tabular-nums text-slate-600">
-                      {money(row.stockValueAtCost)}
-                    </td>
-                    <td>
-                      <Badge
-                        tone={
-                          row.status === 'out'
-                            ? 'danger'
-                            : row.status === 'low'
-                              ? 'warning'
-                              : 'success'
-                        }
-                      >
-                        {row.status === 'out'
-                          ? 'Out of stock'
-                          : row.status === 'low'
-                            ? 'Low stock'
-                            : 'In stock'}
-                      </Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1103,50 +989,47 @@ function StockTab() {
 // ============================================================
 function TabBtn({
   label,
-  description,
   icon,
   active,
   onClick,
+  id,
 }: {
   label: string;
-  description: string;
   icon: ReactNode;
   active: boolean;
   onClick: () => void;
+  id: Tab;
 }) {
   return (
     <button
+      id={`report-tab-${id}`}
       type="button"
+      role="tab"
+      aria-selected={active}
+      aria-controls="reports-panel"
+      tabIndex={active ? 0 : -1}
       onClick={onClick}
-      aria-pressed={active}
-      className={`flex shrink-0 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition ${
-        active
-          ? 'border-brand-600 bg-brand-600 text-white shadow-sm'
-          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-      }`}
+      onKeyDown={(event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const tabs = Array.from(
+          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [],
+        );
+        const currentIndex = tabs.indexOf(event.currentTarget);
+        const nextIndex = event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? tabs.length - 1
+            : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[nextIndex]?.click();
+        tabs[nextIndex]?.focus();
+      }}
+      className={`reports-tab ${active ? 'is-active' : ''}`}
     >
-      <span
-        className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-          active
-            ? 'bg-white/15 text-white'
-            : 'bg-slate-100 text-slate-600'
-        }`}
-      >
+      <span className="reports-tab-icon">
         {icon}
       </span>
-
-      <span>
-        <span className="block whitespace-nowrap text-sm font-semibold">
-          {label}
-        </span>
-        <span
-          className={`mt-0.5 block whitespace-nowrap text-[11px] ${
-            active ? 'text-white/80' : 'text-slate-500'
-          }`}
-        >
-          {description}
-        </span>
-      </span>
+      <span>{label}</span>
     </button>
   );
 }
@@ -1159,10 +1042,15 @@ function SummaryCard({
 }: {
   label: string;
   value: string;
-  accent?: 'blue' | 'indigo' | 'green' | 'red' | 'amber';
+  accent?: 'slate' | 'blue' | 'indigo' | 'green' | 'red' | 'amber';
   icon?: ReactNode;
 }) {
   const accents = {
+    slate: {
+      icon: 'bg-slate-100 text-slate-600',
+      value: 'text-slate-900',
+      border: 'border-l-slate-400',
+    },
     blue: {
       icon: 'bg-blue-50 text-blue-700',
       value: 'text-slate-900',
@@ -1193,26 +1081,22 @@ function SummaryCard({
   const style = accents[accent];
 
   return (
-    <div
-      className={`card card-pad border-l-[3px] ${style.border}`}
-    >
-      <div className="flex items-start justify-between gap-3">
+    <article className={`reports-summary-card reports-accent-${accent}`}>
+      <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-slate-500">{label}</p>
-          <p
-            className={`mt-2 break-words text-xl font-semibold tracking-tight tabular-nums ${style.value}`}
-          >
+          <p className="reports-summary-label">{label}</p>
+          <p className={`reports-summary-value ${style.value}`}>
             {value}
           </p>
         </div>
 
         {icon && (
-          <span className={`rounded-lg p-2 ${style.icon}`}>
+          <span className={`reports-summary-icon ${style.icon}`}>
             {icon}
           </span>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -1224,9 +1108,9 @@ function TableHeading({
   subtitle: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <span className="text-xs text-slate-500">{subtitle}</span>
+    <div className="reports-table-titlebar">
+      <h3>{title}</h3>
+      <span>{subtitle}</span>
     </div>
   );
 }
@@ -1239,20 +1123,21 @@ function SkeletonTable({
   rows: number;
 }) {
   return (
-    <div className="card overflow-hidden">
-      <div className="divide-y divide-slate-100">
+    <div className="reports-loading" aria-label="Loading report" role="status">
+      <div className="reports-skeleton-summary">
+        {Array.from({ length: Math.min(cols, 5) }, (_, index) => (
+          <div className="reports-skeleton-card" key={index}>
+            <span />
+            <strong />
+            <small />
+          </div>
+        ))}
+      </div>
+      <div className="reports-skeleton-table">
         {Array.from({ length: rows }, (_, row) => (
-          <div
-            key={row}
-            className="flex animate-pulse items-center gap-4 p-4"
-          >
-            {Array.from({ length: cols }, (_, col) => (
-              <div
-                key={col}
-                className={`h-4 rounded bg-slate-100 ${
-                  col === 0 ? 'flex-1' : 'w-20 shrink-0'
-                }`}
-              />
+          <div className="reports-skeleton-row" key={row}>
+            {Array.from({ length: Math.min(cols, 7) }, (_, col) => (
+              <span className={col === 0 ? 'is-wide' : ''} key={col} />
             ))}
           </div>
         ))}
@@ -1261,20 +1146,25 @@ function SkeletonTable({
   );
 }
 
-function ErrorBox({ message }: { message: string }) {
+function ErrorBox({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="card card-pad border-red-200 bg-red-50">
+    <div className="reports-error">
       <div className="flex items-start gap-3">
-        <span className="rounded-lg bg-red-100 p-2 text-red-700">
+        <span className="reports-error-icon">
           <IconWarning size={17} />
         </span>
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-red-800">
+          <p className="text-sm font-semibold text-slate-900">
             Couldn't load report
           </p>
-          <p className="mt-1 break-words text-xs leading-5 text-red-700">
+          <p className="mt-1 break-words text-xs leading-5 text-slate-600">
             {message}
           </p>
+          {onRetry && (
+            <button type="button" className="reports-retry-button" onClick={onRetry}>
+              Try again
+            </button>
+          )}
         </div>
       </div>
     </div>
