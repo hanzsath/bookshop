@@ -18,6 +18,7 @@ import {
   IconBook,
   IconChevronRight,
   IconBuilding,
+  IconPackage,
 } from '../components/icons';
 
 interface Summary {
@@ -204,7 +205,7 @@ export default function DashboardPage() {
   const color = companyColor(active.code);
 
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="dashboard-enter min-w-0 space-y-6">
       <PageHeader
         title={
           <span className="flex min-w-0 items-center gap-2">
@@ -225,16 +226,19 @@ export default function DashboardPage() {
         }
       />
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {/* Overview */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {summaryLoading ? (
           <>
-            <StatCardSkeleton />
-            <StatCardSkeleton />
+            <div className="card dashboard-lead-metric p-5 sm:col-span-2">
+              <Skeleton className="h-3 w-36" />
+              <Skeleton className="mt-5 h-9 w-48" />
+              <Skeleton className="mt-3 h-3 w-28" />
+            </div>
             <StatCardSkeleton />
           </>
         ) : summaryError ? (
-          <div className="card p-5 sm:col-span-2 xl:col-span-3">
+          <div className="card p-5 sm:col-span-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600">
@@ -260,41 +264,47 @@ export default function DashboardPage() {
           </div>
         ) : (
           <>
+            <section className="dashboard-lead-metric relative isolate overflow-hidden rounded-card border border-emerald-200/80 bg-emerald-50/80 p-5 shadow-card sm:col-span-2 sm:p-6">
+              <div className="relative flex h-full flex-col justify-between gap-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800/75">
+                      Sales · last 30 days
+                    </p>
+                    <p className="mt-4 break-words text-3xl font-semibold leading-none tabular-nums text-emerald-950 sm:text-4xl">
+                      {formatCurrency(summary?.salesLast30d.total ?? 0)}
+                    </p>
+                  </div>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-emerald-200/80 bg-white/80 text-emerald-700 shadow-sm">
+                    <IconReceipt size={20} />
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-emerald-200/70 pt-3">
+                  <span className="text-xs text-emerald-900/70">Completed sales</span>
+                  <span className="text-sm font-semibold tabular-nums text-emerald-950">
+                    {(summary?.salesLast30d.count ?? 0).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </section>
             <StatCard
               label="Students"
-              value={summary?.students ?? '—'}
+              value={(summary?.students ?? 0).toLocaleString()}
               hint="Registered"
               icon={<IconUsers size={18} />}
               tone="brand"
-            />
-            <StatCard
-              label="Sales · 30d"
-              value={summary?.salesLast30d.count ?? '—'}
-              hint={formatCurrency(summary?.salesLast30d.total ?? 0)}
-              icon={<IconReceipt size={18} />}
-              tone="emerald"
-            />
-            <StatCard
-              label="Low stock"
-              value={summary?.lowStockAlerts ?? '—'}
-              hint={
-                summary && summary.lowStockAlerts > 0
-                  ? 'Needs attention'
-                  : 'All clear'
-              }
-              icon={<IconWarning size={18} />}
-              tone={summary && summary.lowStockAlerts > 0 ? 'red' : 'amber'}
             />
           </>
         )}
       </div>
 
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
       {/* Recent sales */}
-      <div className="card min-w-0 overflow-hidden">
+      <section className="card min-w-0 overflow-hidden border-slate-200/80 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Recent sales</h2>
-            <p className="mt-0.5 text-xs text-slate-500">{active.name}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Latest completed bills for {active.name}</p>
           </div>
           <Link
             to="/sales"
@@ -359,7 +369,7 @@ export default function DashboardPage() {
               </thead>
               <tbody>
                 {summary.recentSales.map((sale) => (
-                  <tr key={sale.id}>
+                  <tr key={sale.id} className="transition-colors hover:bg-slate-50/70">
                     <td className="whitespace-nowrap">
                       <Link
                         to={`/sales/${sale.id}`}
@@ -403,6 +413,53 @@ export default function DashboardPage() {
             </table>
           </div>
         )}
+      </section>
+
+      <aside className="space-y-3">
+        <section className="rounded-card border border-amber-200/80 bg-amber-50/70 p-5 shadow-card">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-amber-800/75">
+                Inventory attention
+              </p>
+              <p className="mt-3 text-3xl font-semibold leading-none tabular-nums text-amber-950">
+                {(summary?.lowStockAlerts ?? 0).toLocaleString()}
+              </p>
+              <p className="mt-2 text-xs leading-5 text-amber-900/70">
+                {summary && summary.lowStockAlerts > 0
+                  ? 'Items are at or below their alert level.'
+                  : 'No low-stock items need attention.'}
+              </p>
+            </div>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-amber-200 bg-white/80 text-amber-700">
+              <IconPackage size={18} />
+            </span>
+          </div>
+          <Link
+            to="/alerts"
+            className="mt-5 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-200 bg-white/80 px-3 text-xs font-semibold text-amber-900 transition-colors hover:border-amber-300 hover:bg-white"
+          >
+            Review alerts
+            <IconChevronRight size={14} />
+          </Link>
+        </section>
+
+        <Link
+          to="/sales/new"
+          className="group flex items-center justify-between gap-3 rounded-card border border-slate-200/80 bg-white p-4 shadow-card transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-soft motion-reduce:transform-none motion-reduce:transition-none"
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100/80">
+              <IconPlus size={18} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-slate-900">Create a sale</span>
+              <span className="mt-0.5 block text-xs text-slate-500">Start a new student bill</span>
+            </span>
+          </span>
+          <IconChevronRight size={16} className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700" />
+        </Link>
+      </aside>
       </div>
     </div>
   );

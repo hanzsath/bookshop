@@ -3,7 +3,13 @@ import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
-import { IconCalendar, IconCheck } from '../components/icons';
+import { initials } from '../lib/companyColor';
+import {
+  IconCalendar,
+  IconCheck,
+  IconChevronRight,
+  IconWarning,
+} from '../components/icons';
 import '../styles/AttendancePage.css';
 
 type AttendanceStatus = 'FULL_DAY' | 'HALF_DAY' | 'ABSENT';
@@ -58,6 +64,13 @@ function currentMonth(): string {
   ].join('-');
 }
 
+function shiftMonth(month: string, offset: number): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const date = new Date(year, monthNumber - 1 + offset, 1);
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
 function monthLabel(month: string): string {
   const [year, monthNumber] = month.split('-').map(Number);
 
@@ -90,9 +103,11 @@ export default function AttendancePage() {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   async function loadAttendance(showLoading = true) {
     if (showLoading) setLoading(true);
+    setLoadError(false);
 
     try {
       const result = await api.get<AttendanceResponse>(
@@ -102,6 +117,7 @@ export default function AttendancePage() {
       setData(result);
       setDrafts({});
     } catch (error: unknown) {
+      setLoadError(true);
       toast.error(getErrorMessage(error, 'Failed to load attendance'));
     } finally {
       setLoading(false);
@@ -169,10 +185,15 @@ export default function AttendancePage() {
   ) {
     const key = dateKey(employeeId, date);
 
-    setDrafts((previous) => ({
-      ...previous,
-      [key]: status,
-    }));
+    setDrafts((previous) => {
+      const next = { ...previous };
+      const savedStatus = savedAttendance.get(key) ?? null;
+
+      if (status === savedStatus) delete next[key];
+      else next[key] = status;
+
+      return next;
+    });
   }
 
   const totals = useMemo(() => {
@@ -244,11 +265,24 @@ export default function AttendancePage() {
     setDrafts({});
   }
 
+  function changeMonth(nextMonth: string) {
+    if (nextMonth === month) return;
+
+    if (
+      changesCount > 0 &&
+      !window.confirm('Discard unsaved attendance changes and switch months?')
+    ) {
+      return;
+    }
+
+    setMonth(nextMonth);
+  }
+
   return (
-    <div className="attendance-page space-y-5">
+    <div className="attendance-page space-y-6">
       <PageHeader
         title="Employee Attendance"
-        subtitle="Track daily attendance for all active employees. Attendance is independent of salary entries."
+        subtitle="Record daily attendance for active employees."
         actions={
           <button
             type="button"
@@ -263,37 +297,78 @@ export default function AttendancePage() {
       />
 
       {/* Month selector */}
-      <section className="card card-pad flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="w-full sm:max-w-xs">
-          <label htmlFor="attendance-month" className="form-label">
-            Attendance month
-          </label>
-          <input
-            id="attendance-month"
-            type="month"
-            className="form-input"
-            value={month}
-            onChange={(event) => setMonth(event.target.value)}
-            disabled={saving}
-          />
-          <p className="form-hint">
-            Showing {monthLabel(month)} · All calendar days are included.
-          </p>
+      <section className="attendance-toolbar rounded-2xl border border-slate-200/80 bg-white shadow-card">
+        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+              <IconCalendar size={20} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                Attendance register
+              </p>
+              <h2 className="mt-1 truncate text-lg font-semibold text-slate-900">
+                {monthLabel(month)}
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <button
+                type="button"
+                aria-label="Previous month"
+                title="Previous month"
+                className="grid h-8 w-8 place-items-center rounded-lg text-slate-600 transition hover:bg-white hover:text-slate-900 hover:shadow-sm disabled:opacity-50"
+                onClick={() => changeMonth(shiftMonth(month, -1))}
+                disabled={saving}
+              >
+                <IconChevronRight size={16} className="rotate-180" />
+              </button>
+              <button
+                type="button"
+                className="h-8 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-white hover:text-slate-900 hover:shadow-sm disabled:opacity-40"
+                onClick={() => changeMonth(currentMonth())}
+                disabled={saving || month === currentMonth()}
+              >
+                This month
+              </button>
+              <button
+                type="button"
+                aria-label="Next month"
+                title="Next month"
+                className="grid h-8 w-8 place-items-center rounded-lg text-slate-600 transition hover:bg-white hover:text-slate-900 hover:shadow-sm disabled:opacity-50"
+                onClick={() => changeMonth(shiftMonth(month, 1))}
+                disabled={saving}
+              >
+                <IconChevronRight size={16} />
+              </button>
+            </div>
+
+            <label className="sr-only" htmlFor="attendance-month">
+              Choose attendance month
+            </label>
+            <input
+              id="attendance-month"
+              type="month"
+              className="form-input h-10 w-[164px] bg-white text-sm font-medium"
+              value={month}
+              onChange={(event) => {
+                if (event.target.value) changeMonth(event.target.value);
+              }}
+              disabled={saving}
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="attendance-legend attendance-full">
-            Full day
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 px-5 py-3">
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+            Status
           </span>
-          <span className="attendance-legend attendance-half">
-            Half day
-          </span>
-          <span className="attendance-legend attendance-absent">
-            Absent
-          </span>
-          <span className="attendance-legend attendance-blank">
-            Not recorded
-          </span>
+          <span className="attendance-legend attendance-full">Full day</span>
+          <span className="attendance-legend attendance-half">Half day</span>
+          <span className="attendance-legend attendance-absent">Absent</span>
+          <span className="attendance-legend attendance-blank">Not recorded</span>
         </div>
       </section>
 
@@ -354,6 +429,25 @@ export default function AttendancePage() {
               </div>
             ))}
           </div>
+        ) : loadError ? (
+          <div className="flex flex-col items-center px-5 py-12 text-center">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+              <IconWarning size={20} />
+            </span>
+            <p className="mt-3 text-sm font-semibold text-slate-900">
+              Attendance could not be loaded
+            </p>
+            <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">
+              Check your connection, then try loading this month again.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary btn-sm mt-4"
+              onClick={() => void loadAttendance()}
+            >
+              Try again
+            </button>
+          </div>
         ) : !data || data.employees.length === 0 ? (
           <EmptyState
             icon={<IconCalendar size={32} />}
@@ -408,12 +502,19 @@ export default function AttendancePage() {
                   return (
                     <tr key={employee.id}>
                       <td className="attendance-employee-column">
-                        <div className="attendance-employee-name">
-                          {employee.fullName}
-                        </div>
-                        <div className="attendance-employee-meta">
-                          {employee.employeeNumber}
-                          {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="attendance-employee-avatar">
+                            {initials(employee.fullName)}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="attendance-employee-name block">
+                              {employee.fullName}
+                            </span>
+                            <span className="attendance-employee-meta block">
+                              {employee.employeeNumber}
+                              {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                            </span>
+                          </span>
                         </div>
                       </td>
 
