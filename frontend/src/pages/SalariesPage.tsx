@@ -2,479 +2,760 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
-import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import {
-  IconPlus,
-  IconReceipt,
   IconCheck,
-  IconX,
+  IconReceipt,
   IconTrash,
-  IconWarning,
+  IconX,
 } from '../components/icons';
+import '../styles/SalariesPage.css';
 
-interface Employee {
+type Status = 'unpaid' | 'paid' | 'cancelled';
+type StatusFilter = 'all' | 'not_saved' | 'unpaid' | 'paid' | 'cancelled';
+
+interface AttendanceEmployee {
   id: string;
   employeeNumber: string;
   fullName: string;
-  isActive: boolean;
+  jobTitle: string | null;
+  summary: {
+    fullDays: number;
+    halfDays: number;
+    absentDays: number;
+    recordedDays: number;
+    unrecordedDays: number;
+  };
 }
 
-type Status = 'unpaid' | 'paid' | 'cancelled';
+interface AttendanceResponse {
+  month: string;
+  daysInMonth: number;
+  employees: AttendanceEmployee[];
+}
 
 interface SalaryRow {
   id: string;
   employeeId: string;
   salaryPeriod: string;
-  daysWorked: number;
-  dailyRate: string;
+  fullDays: number;
+  halfDays: number;
+  fullDayRate: string;
+  halfDayRate: string;
+  bonus: string;
   amount: string;
   status: Status;
   paidAt: string | null;
   notes: string | null;
   createdAt: string;
-  employee: Employee;
-  enterer: { id: string; displayName: string };
+  employee: {
+    id: string;
+    employeeNumber: string;
+    fullName: string;
+    isActive: boolean;
+  };
+  enterer?: {
+    id: string;
+    displayName: string;
+  };
+}
+
+interface SalaryDraft {
+  fullDays: string;
+  halfDays: string;
+  fullDayRate: string;
+  halfDayRate: string;
+  bonus: string;
+  notes: string;
+}
+
+interface SalaryEmployee {
+  employee: AttendanceEmployee;
+  salary: SalaryRow | null;
+  draft: SalaryDraft;
 }
 
 function currentPeriod(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const date = new Date();
+
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+  ].join('-');
 }
 
-function periodLabel(p: string): string {
-  const [y, m] = p.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+function periodLabel(period: string): string {
+  const [year, month] = period.split('-').map(Number);
+
+  return new Date(year, month - 1, 1).toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'long',
   });
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function toDraft(salary: SalaryRow | null, employee: AttendanceEmployee): SalaryDraft {
+  if (salary) {
+    return {
+      fullDays: String(salary.fullDays),
+      halfDays: String(salary.halfDays),
+      fullDayRate: String(salary.fullDayRate),
+      halfDayRate: String(salary.halfDayRate),
+      bonus: String(salary.bonus),
+      notes: salary.notes ?? '',
+    };
+  }
+
+  return {
+    fullDays: String(employee.summary.fullDays),
+    halfDays: String(employee.summary.halfDays),
+    fullDayRate: '',
+    halfDayRate: '',
+    bonus: '0',
+    notes: '',
+  };
+}
+
+function moneyCents(value: string | number): number {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) return 0;
+
+  return Math.round(amount * 100);
+}
+
+function formatMoney(cents: number): string {
+  return `Rs. ${(cents / 100).toLocaleString('en-LK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function calculateCents(draft: SalaryDraft): number {
+  const fullDays = Math.max(0, Number(draft.fullDays) || 0);
+  const halfDays = Math.max(0, Number(draft.halfDays) || 0);
+
+  return (
+    fullDays * moneyCents(draft.fullDayRate) +
+    halfDays * moneyCents(draft.halfDayRate) +
+    moneyCents(draft.bonus)
+  );
+}
+
+function statusLabel(status: Status | null): string {
+  if (!status) return 'Not saved';
+
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
 export default function SalariesPage() {
   const toast = useToast();
+
   const [period, setPeriod] = useState(currentPeriod());
-  const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all');
-  const [rows, setRows] = useState<SalaryRow[]>([]);
-  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  const [employees, setEmployees] = useState<SalaryEmployee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // entry modal
-  const [entryOpen, setEntryOpen] = useState(false);
-  const [entryForm, setEntryForm] = useState({
-    employeeId: '',
-    daysWorked: 0,
-    dailyRate: 0,
-    notes: '',
-  });
-  const [saving, setSaving] = useState(false);
+  async function loadData(showLoading = true) {
+    if (showLoading) setLoading(true);
 
-  // delete confirm
-  const [delTarget, setDelTarget] = useState<SalaryRow | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  async function load() {
     try {
-      const params = new URLSearchParams();
-      params.set('period', period);
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      const [salaries, emps] = await Promise.all([
-        api.get<SalaryRow[]>(`/salaries?${params.toString()}`),
-        api.get<Employee[]>('/employees?filter=active'),
+      const [attendance, salaries] = await Promise.all([
+        api.get<AttendanceResponse>(
+          `/attendance?month=${encodeURIComponent(period)}`,
+        ),
+        api.get<SalaryRow[]>(
+          `/salaries?period=${encodeURIComponent(period)}`,
+        ),
       ]);
-      setRows(salaries);
-      setEmployees(emps);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to load salaries');
+
+      const salaryByEmployee = new Map(
+        salaries.map((salary) => [salary.employeeId, salary]),
+      );
+
+      setEmployees(
+        attendance.employees.map((employee) => {
+          const salary = salaryByEmployee.get(employee.id) ?? null;
+
+          return {
+            employee,
+            salary,
+            draft: toDraft(salary, employee),
+          };
+        }),
+      );
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to load salary data'));
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    load();
+    void loadData();
+
+    // Reload when the selected month changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, statusFilter]);
+  }, [period]);
 
-  const totals = useMemo(() => {
-    let paid = 0;
-    let unpaid = 0;
-    for (const r of rows) {
-      const amt = Number(r.amount);
-      if (r.status === 'paid') paid += amt;
-      else if (r.status === 'unpaid') unpaid += amt;
-    }
-    return { paid, unpaid };
-  }, [rows]);
-
-  function openEntry(prefill?: SalaryRow) {
-    if (prefill) {
-      setEntryForm({
-        employeeId: prefill.employeeId,
-        daysWorked: prefill.daysWorked,
-        dailyRate: Number(prefill.dailyRate),
-        notes: prefill.notes ?? '',
-      });
-    } else {
-      setEntryForm({ employeeId: '', daysWorked: 0, dailyRate: 0, notes: '' });
-    }
-    setEntryOpen(true);
+  function updateDraft(
+    employeeId: string,
+    field: keyof SalaryDraft,
+    value: string,
+  ) {
+    setEmployees((previous) =>
+      previous.map((item) =>
+        item.employee.id === employeeId
+          ? {
+              ...item,
+              draft: {
+                ...item.draft,
+                [field]: value,
+              },
+            }
+          : item,
+      ),
+    );
   }
 
-  async function submitEntry() {
-    if (!entryForm.employeeId) {
-      toast.error('Select an employee');
+  async function saveSalary(item: SalaryEmployee) {
+    const { employee, draft, salary } = item;
+
+    if (salary?.status === 'paid') {
+      toast.error('Paid salaries cannot be edited.');
       return;
     }
-    setSaving(true);
+
+    const fullDays = Number(draft.fullDays);
+    const halfDays = Number(draft.halfDays);
+    const fullDayRate = Number(draft.fullDayRate);
+    const halfDayRate = Number(draft.halfDayRate);
+    const bonus = Number(draft.bonus);
+
+    if (
+      !Number.isInteger(fullDays) ||
+      !Number.isInteger(halfDays) ||
+      fullDays < 0 ||
+      halfDays < 0 ||
+      fullDays > 31 ||
+      halfDays > 31
+    ) {
+      toast.error('Enter valid full-day and half-day counts.');
+      return;
+    }
+
+    if (fullDays + halfDays > 31) {
+      toast.error('Full days and half days cannot exceed 31 combined.');
+      return;
+    }
+
+    const monetaryValues = [fullDayRate, halfDayRate, bonus];
+
+    if (
+      monetaryValues.some(
+        (value) =>
+          !Number.isFinite(value) ||
+          value < 0 ||
+          value > 9999999999.99,
+      )
+    ) {
+      toast.error('Enter valid non-negative salary amounts.');
+      return;
+    }
+
+    if (
+      [draft.fullDayRate, draft.halfDayRate, draft.bonus].some(
+        (value) => value.trim() === '',
+      )
+    ) {
+      toast.error('Enter both day rates and the bonus amount.');
+      return;
+    }
+
+    setSavingId(employee.id);
+
     try {
       await api.post('/salaries', {
-        employeeId: entryForm.employeeId,
+        employeeId: employee.id,
         salaryPeriod: period,
-        daysWorked: entryForm.daysWorked,
-        dailyRate: entryForm.dailyRate,
-        notes: entryForm.notes.trim() || null,
+        fullDays,
+        halfDays,
+        fullDayRate,
+        halfDayRate,
+        bonus,
+        notes: draft.notes.trim() || null,
       });
-      toast.success('Salary entry saved');
-      setEntryOpen(false);
-      await load();
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to save salary');
+
+      toast.success(`Salary saved for ${employee.fullName}.`);
+      await loadData(false);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to save salary'));
     } finally {
-      setSaving(false);
+      setSavingId(null);
     }
   }
 
-  async function markStatus(row: SalaryRow, status: Status) {
-    try {
-      await api.patch(`/salaries/${row.id}/status`, { status });
-      toast.success(status === 'paid' ? 'Marked as paid' : status === 'unpaid' ? 'Marked as unpaid' : 'Cancelled');
-      await load();
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to update status');
-    }
-  }
+  async function updateStatus(item: SalaryEmployee, status: Status) {
+    if (!item.salary) return;
 
-  async function submitDelete() {
-    if (!delTarget) return;
-    setDeleting(true);
+    if (
+      status === 'cancelled' &&
+      !window.confirm(`Cancel the salary entry for ${item.employee.fullName}?`)
+    ) {
+      return;
+    }
+
+    setUpdatingId(item.employee.id);
+
     try {
-      await api.del(`/salaries/${delTarget.id}`);
-      toast.success('Salary entry deleted');
-      setDelTarget(null);
-      await load();
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to delete');
-      setDelTarget(null);
+      await api.patch(`/salaries/${item.salary.id}/status`, { status });
+
+      toast.success(
+        status === 'paid'
+          ? 'Salary marked as paid.'
+          : status === 'unpaid'
+            ? 'Salary marked as unpaid.'
+            : 'Salary cancelled.',
+      );
+
+      await loadData(false);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to update salary status'));
     } finally {
-      setDeleting(false);
+      setUpdatingId(null);
     }
   }
 
-  // Employees without a salary entry this month
-  const employeesWithoutEntry = employees.filter(
-    (e) => !rows.some((r) => r.employeeId === e.id)
-  );
+  async function deleteSalary(item: SalaryEmployee) {
+    if (!item.salary || item.salary.status === 'paid') return;
 
-  const canSaveEntry = entryForm.employeeId && entryForm.daysWorked >= 0 && entryForm.dailyRate > 0 && !saving;
-  const previewAmount = entryForm.daysWorked * entryForm.dailyRate;
+    const confirmed = window.confirm(
+      `Delete the salary entry for ${item.employee.fullName}? This cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(item.employee.id);
+
+    try {
+      await api.del(`/salaries/${item.salary.id}`);
+
+      toast.success('Salary entry deleted.');
+      await loadData(false);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to delete salary'));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const filteredEmployees = useMemo(() => {
+    return employees.filter(({ salary }) => {
+      if (statusFilter === 'all') return true;
+      if (statusFilter === 'not_saved') return !salary;
+      return salary?.status === statusFilter;
+    });
+  }, [employees, statusFilter]);
+
+  const totals = useMemo(() => {
+    const result = {
+      paid: 0,
+      unpaid: 0,
+      cancelled: 0,
+      saved: 0,
+      notSaved: 0,
+      projected: 0,
+    };
+
+    for (const item of employees) {
+      if (!item.salary) {
+        result.notSaved++;
+        result.projected += calculateCents(item.draft);
+        continue;
+      }
+
+      result.saved++;
+
+      const amount = moneyCents(item.salary.amount);
+
+      if (item.salary.status === 'paid') result.paid += amount;
+      else if (item.salary.status === 'unpaid') result.unpaid += amount;
+      else result.cancelled += amount;
+    }
+
+    return result;
+  }, [employees]);
 
   return (
-    <div className="space-y-6">
+    <div className="salary-page space-y-5">
       <PageHeader
         title="Salaries"
-        subtitle="Monthly salary entries — computed as days worked × daily rate."
-        actions={
-          <button className="btn-primary" onClick={() => openEntry()}>
-            <IconPlus size={16} /> Add salary entry
-          </button>
-        }
+        subtitle="Prepare monthly salaries using attendance, individual day rates and bonuses."
       />
 
-      {/* Month picker + status filter */}
-      <div className="card card-pad flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="sm:w-56">
-          <label className="form-label">Month</label>
+      <section className="salary-toolbar card card-pad">
+        <div className="salary-period-control">
+          <label htmlFor="salary-period" className="form-label">
+            Salary month
+          </label>
           <input
+            id="salary-period"
             type="month"
             className="form-input"
             value={period}
-            onChange={(e) => setPeriod(e.target.value)}
+            onChange={(event) => setPeriod(event.target.value)}
+            disabled={loading || !!savingId || !!updatingId}
           />
+          <p className="form-hint">{periodLabel(period)}</p>
         </div>
-        <div className="sm:w-56">
-          <label className="form-label">Status</label>
+
+        <div className="salary-filter-control">
+          <label htmlFor="salary-status-filter" className="form-label">
+            Show employees
+          </label>
           <select
+            id="salary-status-filter"
             className="form-input"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as Status | 'all')}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as StatusFilter)
+            }
           >
-            <option value="all">All</option>
+            <option value="all">All employees</option>
+            <option value="not_saved">Not saved</option>
             <option value="unpaid">Unpaid</option>
             <option value="paid">Paid</option>
             <option value="cancelled">Cancelled</option>
           </select>
         </div>
-        <div className="flex-1 flex flex-wrap gap-2 sm:justify-end">
-          <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm">
-            <span className="text-emerald-700">Paid:</span>{' '}
-            <strong className="text-emerald-800 tabular-nums">Rs {totals.paid.toFixed(2)}</strong>
-          </div>
-          <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm">
-            <span className="text-amber-700">Unpaid:</span>{' '}
-            <strong className="text-amber-800 tabular-nums">Rs {totals.unpaid.toFixed(2)}</strong>
-          </div>
-        </div>
-      </div>
 
-      {/* Table */}
-      <div className="card">
+        <div className="salary-month-info">
+          <span className="salary-info-label">Monthly progress</span>
+          <strong>
+            {totals.saved} / {employees.length}
+          </strong>
+          <span className="salary-info-caption">salary entries saved</span>
+        </div>
+      </section>
+
+      <section className="salary-summary-grid">
+        <article className="salary-summary-card salary-summary-paid">
+          <span className="salary-summary-label">Paid</span>
+          <strong>{formatMoney(totals.paid)}</strong>
+          <span className="salary-summary-caption">Completed payments</span>
+        </article>
+
+        <article className="salary-summary-card salary-summary-unpaid">
+          <span className="salary-summary-label">Unpaid</span>
+          <strong>{formatMoney(totals.unpaid)}</strong>
+          <span className="salary-summary-caption">Awaiting payment</span>
+        </article>
+
+        <article className="salary-summary-card salary-summary-pending">
+          <span className="salary-summary-label">Not saved</span>
+          <strong>{totals.notSaved}</strong>
+          <span className="salary-summary-caption">Employees without entries</span>
+        </article>
+
+        <article className="salary-summary-card salary-summary-projected">
+          <span className="salary-summary-label">Unsaved estimate</span>
+          <strong>{formatMoney(totals.projected)}</strong>
+          <span className="salary-summary-caption">Based on current draft values</span>
+        </article>
+      </section>
+
+      <section className="salary-sheet card">
+        <div className="salary-sheet-header">
+          <div>
+            <h2>Monthly salary sheet</h2>
+            <p>
+              Attendance counts are copied when a new salary is first saved.
+              Saved salary entries keep their own monthly snapshot.
+            </p>
+          </div>
+
+          <span className="salary-month-badge">{periodLabel(period)}</span>
+        </div>
+
         {loading ? (
-          <div className="space-y-3 p-6" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="flex animate-pulse items-center gap-4">
-                <div className="h-4 flex-1 rounded bg-slate-100" />
-                <div className="h-4 w-20 rounded bg-slate-100" />
+          <div className="salary-loading">
+            {[0, 1, 2, 3, 4].map((item) => (
+              <div className="salary-loading-row" key={item}>
+                <span />
+                <span />
+                <span />
+                <span />
               </div>
             ))}
           </div>
-        ) : rows.length === 0 ? (
+        ) : employees.length === 0 ? (
           <EmptyState
             icon={<IconReceipt size={32} />}
-            title={`No salary entries for ${periodLabel(period)}`}
-            description="Add a salary entry to get started."
-            action={
-              <button className="btn-secondary btn-sm" onClick={() => openEntry()}>
-                <IconPlus size={14} /> Add salary entry
-              </button>
-            }
+            title="No active employees"
+            description="Add active employees before preparing monthly salaries."
+          />
+        ) : filteredEmployees.length === 0 ? (
+          <EmptyState
+            icon={<IconReceipt size={32} />}
+            title="No matching employees"
+            description="Try another status filter to see salary entries."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table-base">
+          <div className="salary-table-scroll">
+            <table className="salary-table">
               <thead>
                 <tr>
-                  <th>Employee</th>
-                  <th className="table-num">Days</th>
-                  <th className="table-num">Rate</th>
-                  <th className="table-num">Amount</th>
+                  <th className="salary-employee-column">Employee</th>
+                  <th>Full days</th>
+                  <th>Half days</th>
+                  <th>Full-day rate</th>
+                  <th>Half-day rate</th>
+                  <th>Bonus</th>
+                  <th className="salary-total-column">Total</th>
                   <th>Status</th>
-                  <th>Notes</th>
-                  <th className="w-56 text-right">Actions</th>
+                  <th className="salary-actions-column">Actions</th>
                 </tr>
               </thead>
+
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <div className="text-sm font-medium text-slate-900">
-                        {r.employee.fullName}
-                      </div>
-                      <div className="font-mono text-xs text-slate-500">
-                        {r.employee.employeeNumber}
-                      </div>
-                    </td>
-                    <td className="table-num tabular-nums">{r.daysWorked}</td>
-                    <td className="table-num tabular-nums">Rs {Number(r.dailyRate).toFixed(2)}</td>
-                    <td className="table-num tabular-nums font-semibold">
-                      Rs {Number(r.amount).toFixed(2)}
-                    </td>
-                    <td>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${
-                          r.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : r.status === 'cancelled'
-                              ? 'bg-slate-100 text-slate-500'
-                              : 'bg-amber-50 text-amber-700'
-                        }`}
-                      >
-                        {r.status === 'paid' && <IconCheck size={12} />}
-                        {r.status === 'cancelled' && <IconX size={12} />}
-                        {r.status === 'paid' ? 'Paid' : r.status === 'cancelled' ? 'Cancelled' : 'Unpaid'}
-                      </span>
-                    </td>
-                    <td className="max-w-[200px] truncate text-xs text-slate-600">
-                      {r.notes || '—'}
-                    </td>
-                    <td className="text-right">
-                      <div className="flex justify-end gap-1">
-                        {r.status === 'unpaid' && (
-                          <button className="btn-primary btn-sm" onClick={() => markStatus(r, 'paid')}>
-                            <IconCheck size={12} /> Mark paid
-                          </button>
+                {filteredEmployees.map((item) => {
+                  const { employee, salary, draft } = item;
+                  const isPaid = salary?.status === 'paid';
+                  const isSaving = savingId === employee.id;
+                  const isUpdating = updatingId === employee.id;
+                  const isDeleting = deletingId === employee.id;
+                  const isBusy = isSaving || isUpdating || isDeleting;
+                  const totalCents = salary
+                    ? moneyCents(salary.amount)
+                    : calculateCents(draft);
+                  const invalidDayTotal =
+                    (Number(draft.fullDays) || 0) +
+                    (Number(draft.halfDays) || 0) >
+                    31;
+
+                  return (
+                    <tr
+                      key={employee.id}
+                      className={isPaid ? 'salary-row-paid' : ''}
+                    >
+                      <td className="salary-employee-column">
+                        <div className="salary-employee-name">
+                          {employee.fullName}
+                        </div>
+                        <div className="salary-employee-meta">
+                          {employee.employeeNumber}
+                          {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                        </div>
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} full days`}
+                          className="salary-number-input salary-day-input"
+                          type="number"
+                          min="0"
+                          max="31"
+                          step="1"
+                          value={draft.fullDays}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'fullDays', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} half days`}
+                          className="salary-number-input salary-day-input"
+                          type="number"
+                          min="0"
+                          max="31"
+                          step="1"
+                          value={draft.halfDays}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'halfDays', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} full-day rate`}
+                          className="salary-number-input salary-money-input"
+                          type="number"
+                          min="0"
+                          max="9999999999.99"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={draft.fullDayRate}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'fullDayRate', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} half-day rate`}
+                          className="salary-number-input salary-money-input"
+                          type="number"
+                          min="0"
+                          max="9999999999.99"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={draft.halfDayRate}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'halfDayRate', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} bonus`}
+                          className="salary-number-input salary-money-input"
+                          type="number"
+                          min="0"
+                          max="9999999999.99"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={draft.bonus}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'bonus', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td className="salary-total-column">
+                        <strong className="salary-total-value">
+                          {formatMoney(totalCents)}
+                        </strong>
+                        {salary && (
+                          <span className="salary-total-caption">Saved total</span>
                         )}
-                        {r.status === 'paid' && (
-                          <button className="btn-ghost btn-sm" onClick={() => markStatus(r, 'unpaid')}>
-                            Unmark
-                          </button>
+                        {!salary && (
+                          <span className="salary-total-caption">Preview</span>
                         )}
-                        {r.status !== 'cancelled' && (
-                          <button className="btn-ghost btn-sm" onClick={() => markStatus(r, 'cancelled')}>
-                            Cancel
-                          </button>
+                      </td>
+
+                      <td>
+                        <span
+                          className={`salary-status salary-status-${salary?.status ?? 'new'}`}
+                        >
+                          {salary?.status === 'paid' && <IconCheck size={12} />}
+                          {salary?.status === 'cancelled' && <IconX size={12} />}
+                          {statusLabel(salary?.status ?? null)}
+                        </span>
+                        {invalidDayTotal && (
+                          <span className="salary-validation-hint">
+                            Maximum 31 days
+                          </span>
                         )}
-                        {r.status !== 'paid' && (
-                          <>
-                            <button className="btn-ghost btn-sm" onClick={() => openEntry(r)}>
-                              Edit
-                            </button>
+                      </td>
+
+                      <td className="salary-actions-column">
+                        <div className="salary-row-actions">
+                          {!isPaid && (
                             <button
-                              className="btn-ghost btn-sm text-red-600 hover:bg-red-50"
-                              onClick={() => setDelTarget(r)}
+                              type="button"
+                              className="btn-primary btn-sm"
+                              disabled={isBusy || invalidDayTotal}
+                              onClick={() => void saveSalary(item)}
+                            >
+                              {isSaving ? 'Saving…' : salary ? 'Save' : 'Add salary'}
+                            </button>
+                          )}
+
+                          {salary?.status === 'unpaid' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              disabled={isBusy}
+                              onClick={() => void updateStatus(item, 'paid')}
+                            >
+                              <IconCheck size={13} />
+                              Pay
+                            </button>
+                          )}
+
+                          {salary?.status === 'paid' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              disabled={isBusy}
+                              onClick={() => void updateStatus(item, 'unpaid')}
+                            >
+                              Unmark
+                            </button>
+                          )}
+
+                          {salary?.status === 'cancelled' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              disabled={isBusy}
+                              onClick={() => void updateStatus(item, 'unpaid')}
+                            >
+                              Restore
+                            </button>
+                          )}
+
+                          {salary && salary.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm"
+                              disabled={isBusy || isPaid}
+                              onClick={() => void updateStatus(item, 'cancelled')}
+                              title="Cancel salary"
+                            >
+                              <IconX size={14} />
+                            </button>
+                          )}
+
+                          {salary && salary.status !== 'paid' && (
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm salary-delete-button"
+                              disabled={isBusy}
+                              onClick={() => void deleteSalary(item)}
+                              title="Delete salary entry"
                             >
                               <IconTrash size={14} />
                             </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-      </div>
 
-      {/* Employee quick-add helpers */}
-      {!loading && employeesWithoutEntry.length > 0 && (
-        <div className="card card-pad">
-          <h3 className="text-sm font-semibold text-slate-800">Employees without an entry this month</h3>
-          <p className="mt-1 text-xs text-slate-500">
-            {employeesWithoutEntry.length} employee(s) have no salary entry for {periodLabel(period)} yet.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {employeesWithoutEntry.map((e) => (
-              <button
-                key={e.id}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-brand-300 hover:bg-brand-50/30"
-                onClick={() => {
-                  setEntryForm({
-                    employeeId: e.id,
-                    daysWorked: 0,
-                    dailyRate: 0,
-                    notes: '',
-                  });
-                  setEntryOpen(true);
-                }}
-              >
-                <IconPlus size={12} className="mr-1 inline" />
-                {e.fullName}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Entry modal */}
-      <Modal
-        open={entryOpen}
-        onClose={() => !saving && setEntryOpen(false)}
-        title="Salary entry"
-        footer={
-          <>
-            <button className="btn-secondary" onClick={() => setEntryOpen(false)} disabled={saving}>Cancel</button>
-            <button className="btn-primary" onClick={submitEntry} disabled={!canSaveEntry}>
-              {saving ? 'Saving…' : 'Save entry'}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <div>
-            <label className="form-label">Month</label>
-            <input className="form-input" value={periodLabel(period)} disabled />
-          </div>
-          <div>
-            <label className="form-label">Employee <span className="text-red-500">*</span></label>
-            <select
-              className="form-input"
-              value={entryForm.employeeId}
-              onChange={(e) => setEntryForm({ ...entryForm, employeeId: e.target.value })}
-            >
-              <option value="">— Select employee —</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.fullName} ({e.employeeNumber})
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="form-label">Days worked <span className="text-red-500">*</span></label>
-              <input
-                type="number"
-                min={0}
-                max={31}
-                className="form-input"
-                value={entryForm.daysWorked}
-                onChange={(e) => setEntryForm({ ...entryForm, daysWorked: parseInt(e.target.value || '0', 10) })}
-              />
-            </div>
-            <div>
-              <label className="form-label">Daily rate (LKR) <span className="text-red-500">*</span></label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                className="form-input"
-                value={entryForm.dailyRate}
-                onChange={(e) => setEntryForm({ ...entryForm, dailyRate: parseFloat(e.target.value || '0') })}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="form-label">Notes (optional)</label>
-            <input
-              className="form-input"
-              value={entryForm.notes}
-              onChange={(e) => setEntryForm({ ...entryForm, notes: e.target.value })}
-              maxLength={500}
-            />
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-600">Amount (auto-calculated)</span>
-              <strong className="tabular-nums text-slate-900">Rs {previewAmount.toFixed(2)}</strong>
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {entryForm.daysWorked} days × Rs {entryForm.dailyRate.toFixed(2)}
-            </div>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Delete confirm */}
-      <Modal
-        open={!!delTarget}
-        onClose={() => !deleting && setDelTarget(null)}
-        title="Delete salary entry?"
-        footer={
-          <>
-            <button className="btn-secondary" onClick={() => setDelTarget(null)} disabled={deleting}>Cancel</button>
-            <button className="btn-danger" onClick={submitDelete} disabled={deleting}>
-              {deleting ? 'Deleting…' : 'Delete'}
-            </button>
-          </>
-        }
-      >
-        {delTarget && (
-          <div className="space-y-3 text-sm">
-            <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800">
-              <IconWarning size={18} className="mt-0.5 shrink-0" />
-              <div>Only unpaid entries can be deleted. Paid salaries are permanent for record-keeping.</div>
-            </div>
-            <div>
-              <div className="text-slate-500">Employee</div>
-              <div className="mt-0.5 font-medium text-slate-900">{delTarget.employee.fullName}</div>
-              <div className="mt-1 text-xs text-slate-500">
-                {periodLabel(delTarget.salaryPeriod)} — Rs {Number(delTarget.amount).toFixed(2)} ({delTarget.status})
-              </div>
-            </div>
+        {!loading && employees.length > 0 && (
+          <div className="salary-sheet-footer">
+            <span>
+              Showing {filteredEmployees.length} of {employees.length} active employees
+            </span>
+            <span>
+              Saved entries use their stored attendance and rate values.
+            </span>
           </div>
         )}
-      </Modal>
+      </section>
     </div>
   );
 }

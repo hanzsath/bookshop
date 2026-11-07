@@ -236,17 +236,22 @@ model Employee {
 }
 
 model SalaryEntry {
-  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employeeId   String    @map("employee_id") @db.Uuid
-  salaryPeriod DateTime  @map("salary_period") @db.Date
-  daysWorked   Int       @map("days_worked") @db.SmallInt
-  dailyRate    Decimal   @map("daily_rate") @db.Decimal(12, 2)
-  amount       Decimal   @db.Decimal(12, 2) // computed by DB
-  status       String    @default("unpaid") @db.VarChar(20)
-  paidAt       DateTime? @map("paid_at") @db.Timestamptz
-  enteredBy    String    @map("entered_by") @db.Uuid
-  notes        String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId   String   @map("employee_id") @db.Uuid
+  salaryPeriod DateTime @map("salary_period") @db.Date
+
+  fullDays    Int      @default(0) @map("full_days") @db.SmallInt
+  halfDays    Int      @default(0) @map("half_days") @db.SmallInt
+  fullDayRate Decimal  @default(0) @map("full_day_rate") @db.Decimal(12, 2)
+  halfDayRate Decimal  @default(0) @map("half_day_rate") @db.Decimal(12, 2)
+  bonus       Decimal  @default(0) @db.Decimal(12, 2)
+  amount      Decimal? @default(dbgenerated("((((full_days)::numeric * full_day_rate) + ((half_days)::numeric * half_day_rate)) + bonus)")) @db.Decimal(12, 2)
+
+  status    String    @default("unpaid") @db.VarChar(20)
+  paidAt    DateTime? @map("paid_at") @db.Timestamptz
+  enteredBy String    @map("entered_by") @db.Uuid
+  notes     String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   employee Employee @relation(fields: [employeeId], references: [id])
   enterer  User     @relation(fields: [enteredBy], references: [id])

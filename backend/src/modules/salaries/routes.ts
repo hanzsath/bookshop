@@ -6,27 +6,45 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
+
 router.use(authenticate);
+router.use(authorize('salaries:enter'));
+
+const MonthSchema = z.string().regex(
+  /^\d{4}-(0[1-9]|1[0-2])$/,
+  'Expected YYYY-MM',
+);
 
 // ---- GET /api/salaries?period=YYYY-MM&status=...&employeeId=... ----
-router.get('/', authorize('salaries:enter'), async (req, res) => {
-  const period = req.query.period as string | undefined; // "2026-10"
+router.get('/', async (req, res) => {
+  const period = req.query.period as string | undefined;
   const status = req.query.status as string | undefined;
   const employeeId = req.query.employeeId as string | undefined;
 
   const where: any = {};
+
   if (employeeId) where.employeeId = employeeId;
   if (status && status !== 'all') where.status = status;
+
   if (period) {
-    const [y, m] = period.split('-').map(Number);
-    if (y && m) {
-      where.salaryPeriod = new Date(Date.UTC(y, m - 1, 1));
+    const parsed = MonthSchema.safeParse(period);
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Invalid period. Expected YYYY-MM.',
+      });
     }
+
+    const [year, month] = period.split('-').map(Number);
+    where.salaryPeriod = new Date(Date.UTC(year, month - 1, 1));
   }
 
   const salaries = await prisma.salaryEntry.findMany({
     where,
-    orderBy: [{ salaryPeriod: 'desc' }, { employee: { fullName: 'asc' } }],
+    orderBy: [
+      { salaryPeriod: 'desc' },
+      { employee: { fullName: 'asc' } },
+    ],
     include: {
       employee: {
         select: {
@@ -36,127 +54,213 @@ router.get('/', authorize('salaries:enter'), async (req, res) => {
           isActive: true,
         },
       },
-      enterer: { select: { id: true, displayName: true } },
+      enterer: {
+        select: {
+          id: true,
+          displayName: true,
+        },
+      },
     },
   });
 
   res.json(salaries);
 });
 
-// ---- POST /api/salaries — create or update an entry ----
+// ---- POST /api/salaries — create or update monthly salary ----
+
 const UpsertSchema = z.object({
   employeeId: z.string().uuid(),
-  salaryPeriod: z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM'),
-  daysWorked: z.coerce.number().int().min(0).max(31),
-  dailyRate: z.coerce.number().min(0),
+  salaryPeriod: MonthSchema,
+
+  fullDays: z.coerce.number().int().min(0).max(31),
+  halfDays: z.coerce.number().int().min(0).max(31),
+
+  fullDayRate: z.coerce.number().finite().min(0).max(9999999999.99),
+  halfDayRate: z.coerce.number().finite().min(0).max(9999999999.99),
+
+  bonus: z.coerce.number().finite().min(0).max(9999999999.99),
+
   notes: z.string().max(500).optional().nullable(),
-});
+}).refine(
+  (data) => data.fullDays + data.halfDays <= 31,
+  {
+    message: 'Full days and half days cannot exceed 31 combined.',
+    path: ['halfDays'],
+  },
+);
 
-router.post('/', authorize('salaries:enter'), validate(UpsertSchema), async (req: AuthRequest, res) => {
-  const { employeeId, salaryPeriod, daysWorked, dailyRate, notes } = req.body;
+router.post(
+  '/',
+  validate(UpsertSchema),
+  async (req: AuthRequest, res) => {
+    const {
+      employeeId,
+      salaryPeriod,
+      fullDays,
+      halfDays,
+      fullDayRate,
+      halfDayRate,
+      bonus,
+      notes,
+    } = req.body;
 
-  const [y, m] = salaryPeriod.split('-').map(Number);
-  const periodDate = new Date(Date.UTC(y, m - 1, 1));
+    const [year, month] = salaryPeriod.split('-').map(Number);
+    const periodDate = new Date(Date.UTC(year, month - 1, 1));
 
-  const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
-  if (!employee) return res.status(404).json({ error: 'Employee not found' });
-  if (!employee.isActive) return res.status(400).json({ error: 'Cannot add salary for inactive employee' });
-
-  const existing = await prisma.salaryEntry.findFirst({
-    where: { employeeId, salaryPeriod: periodDate },
-  });
-  if (existing && existing.status === 'paid') {
-    return res.status(409).json({ error: 'Salary for this month is already paid and cannot be edited' });
-  }
-
-  let entry;
-  if (existing) {
-    entry = await prisma.salaryEntry.update({
-      where: { id: existing.id },
-      data: {
-        daysWorked,
-        dailyRate: String(dailyRate),
-        notes: notes || null,
-        enteredBy: req.user!.id,
+    const employee = await prisma.employee.findUnique({
+      where: { id: employeeId },
+      select: {
+        id: true,
+        isActive: true,
       },
-      include: { employee: true },
     });
-  } else {
-    entry = await prisma.salaryEntry.create({
-      data: {
-        employeeId,
-        salaryPeriod: periodDate,
-        daysWorked,
-        dailyRate: String(dailyRate),
-        amount: String(daysWorked * dailyRate),
-        notes: notes || null,
-        enteredBy: req.user!.id,
+
+    if (!employee) {
+      return res.status(404).json({
+        error: 'Employee not found.',
+      });
+    }
+
+    if (!employee.isActive) {
+      return res.status(400).json({
+        error: 'Cannot add salary for an inactive employee.',
+      });
+    }
+
+    const existing = await prisma.salaryEntry.findUnique({
+      where: {
+        employeeId_salaryPeriod: {
+          employeeId,
+          salaryPeriod: periodDate,
+        },
       },
-      include: { employee: true },
     });
-  }
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.id,
-      action: 'salary.upserted',
-      entityType: 'salary_entry',
-      entityId: entry.id,
-      details: {
-        employeeId,
-        salaryPeriod,
-        daysWorked,
-        dailyRate,
-        amount: Number(entry.amount),
+    if (existing?.status === 'paid') {
+      return res.status(409).json({
+        error: 'Salary for this month is already paid and cannot be edited.',
+      });
+    }
+
+    const salaryData = {
+      fullDays,
+      halfDays,
+      fullDayRate: String(fullDayRate),
+      halfDayRate: String(halfDayRate),
+      bonus: String(bonus),
+      notes: notes || null,
+      enteredBy: req.user!.id,
+    };
+
+    const entry = existing
+      ? await prisma.salaryEntry.update({
+          where: { id: existing.id },
+          data: salaryData,
+          include: { employee: true },
+        })
+      : await prisma.salaryEntry.create({
+          data: {
+            employeeId,
+            salaryPeriod: periodDate,
+            ...salaryData,
+          },
+          include: { employee: true },
+        });
+
+    // amount is generated by PostgreSQL; never write it manually.
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'salary.upserted',
+        entityType: 'salary_entry',
+        entityId: entry.id,
+        details: {
+          employeeId,
+          salaryPeriod,
+          fullDays,
+          halfDays,
+          fullDayRate,
+          halfDayRate,
+          bonus,
+          amount: entry.amount?.toString() ?? null,
+        },
       },
-    },
-  });
+    });
 
-  res.status(201).json(entry);
-});
+    res.status(existing ? 200 : 201).json(entry);
+  },
+);
 
 // ---- PATCH /api/salaries/:id/status ----
+
 const StatusSchema = z.object({
   status: z.enum(['unpaid', 'paid', 'cancelled']),
 });
 
-router.patch('/:id/status', authorize('salaries:enter'), validate(StatusSchema), async (req: AuthRequest, res) => {
-  const { status } = req.body;
+router.patch(
+  '/:id/status',
+  validate(StatusSchema),
+  async (req: AuthRequest, res) => {
+    const { status } = req.body;
 
-  const existing = await prisma.salaryEntry.findUnique({ where: { id: req.params.id } });
-  if (!existing) return res.status(404).json({ error: 'Not found' });
+    const existing = await prisma.salaryEntry.findUnique({
+      where: { id: req.params.id },
+    });
 
-  const entry = await prisma.salaryEntry.update({
+    if (!existing) {
+      return res.status(404).json({
+        error: 'Salary entry not found.',
+      });
+    }
+
+    const entry = await prisma.salaryEntry.update({
+      where: { id: req.params.id },
+      data: {
+        status,
+        paidAt: status === 'paid' ? new Date() : null,
+      },
+      include: { employee: true },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: `salary.${status}`,
+        entityType: 'salary_entry',
+        entityId: entry.id,
+        details: {
+          previousStatus: existing.status,
+          newStatus: status,
+        },
+      },
+    });
+
+    res.json(entry);
+  },
+);
+
+// ---- DELETE /api/salaries/:id (only if not paid) ----
+
+router.delete('/:id', async (req: AuthRequest, res) => {
+  const entry = await prisma.salaryEntry.findUnique({
     where: { id: req.params.id },
-    data: {
-      status,
-      paidAt: status === 'paid' ? new Date() : null,
-    },
-    include: { employee: true },
   });
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.id,
-      action: `salary.${status}`,
-      entityType: 'salary_entry',
-      entityId: entry.id,
-      details: { previousStatus: existing.status, newStatus: status },
-    },
-  });
-
-  res.json(entry);
-});
-
-// ---- DELETE /api/salaries/:id (only if unpaid) ----
-router.delete('/:id', authorize('salaries:enter'), async (req: AuthRequest, res) => {
-  const entry = await prisma.salaryEntry.findUnique({ where: { id: req.params.id } });
-  if (!entry) return res.status(404).json({ error: 'Not found' });
-  if (entry.status === 'paid') {
-    return res.status(409).json({ error: 'Cannot delete a paid salary' });
+  if (!entry) {
+    return res.status(404).json({
+      error: 'Salary entry not found.',
+    });
   }
 
-  await prisma.salaryEntry.delete({ where: { id: req.params.id } });
+  if (entry.status === 'paid') {
+    return res.status(409).json({
+      error: 'Cannot delete a paid salary.',
+    });
+  }
+
+  await prisma.salaryEntry.delete({
+    where: { id: entry.id },
+  });
 
   await prisma.auditLog.create({
     data: {

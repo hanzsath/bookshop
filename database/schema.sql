@@ -221,15 +221,32 @@ CREATE TABLE employee_attendance (
 CREATE INDEX idx_employee_attendance_date
     ON employee_attendance(attendance_date);
 
--- Salary: days_worked × daily_rate → amount (auto-computed)
+-- Salary: full days × full-day rate + half days × half-day rate + bonus
 CREATE TABLE salary_entries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     employee_id UUID NOT NULL REFERENCES employees(id),
     salary_period DATE NOT NULL,
-    days_worked SMALLINT NOT NULL CHECK (days_worked BETWEEN 0 AND 31),
-    daily_rate NUMERIC(12,2) NOT NULL CHECK (daily_rate >= 0),
-    amount NUMERIC(12,2) GENERATED ALWAYS AS (days_worked * daily_rate) STORED,
-    status VARCHAR(20) NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid', 'paid', 'cancelled')),
+
+    full_days SMALLINT NOT NULL DEFAULT 0
+        CHECK (full_days BETWEEN 0 AND 31),
+    half_days SMALLINT NOT NULL DEFAULT 0
+        CHECK (half_days BETWEEN 0 AND 31),
+
+    full_day_rate NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (full_day_rate >= 0),
+    half_day_rate NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (half_day_rate >= 0),
+    bonus NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (bonus >= 0),
+
+    amount NUMERIC(12,2) GENERATED ALWAYS AS (
+        (full_days * full_day_rate)
+        + (half_days * half_day_rate)
+        + bonus
+    ) STORED,
+
+    status VARCHAR(20) NOT NULL DEFAULT 'unpaid'
+        CHECK (status IN ('unpaid', 'paid', 'cancelled')),
     paid_at TIMESTAMPTZ,
     entered_by UUID NOT NULL REFERENCES users(id),
     notes TEXT,
@@ -237,6 +254,7 @@ CREATE TABLE salary_entries (
 
     CONSTRAINT uq_employee_salary_period UNIQUE (employee_id, salary_period),
     CONSTRAINT chk_salary_period_start CHECK (EXTRACT(DAY FROM salary_period) = 1),
+    CONSTRAINT chk_salary_attendance_days CHECK (full_days + half_days <= 31),
     CONSTRAINT chk_salary_paid_date CHECK (
         (status = 'paid' AND paid_at IS NOT NULL)
         OR (status <> 'paid' AND paid_at IS NULL)
