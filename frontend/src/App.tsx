@@ -19,6 +19,7 @@ import ReportsPage from './pages/ReportsPage';
 import AuditPage from './pages/AuditPage';
 import SettingsPage from './pages/SettingsPage';
 import SalariesPage from './pages/SalariesPage';
+import AttendancePage from './pages/AttendancePage';
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -78,6 +79,15 @@ export default function App() {
               element={
                 <AdminOnly>
                   <SalariesPage />
+                </AdminOnly>
+              }
+            />
+
+            <Route
+              path="/attendance"
+              element={
+                <AdminOnly>
+                  <AttendancePage />
                 </AdminOnly>
               }
             />

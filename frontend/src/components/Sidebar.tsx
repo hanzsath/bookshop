@@ -13,6 +13,7 @@ import {
   IconUser,
   IconWarning,
   IconSettings,
+  IconCalendar,
 } from './icons';
 
 interface NavItem {
@@ -97,6 +98,11 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
             to: '/salaries',
             label: 'Salaries',
             icon: <IconReceipt size={19} />,
+          },
+          {
+            to: '/attendance',
+            label: 'Attendance',
+            icon: <IconCalendar size={19} />,
           },
           {
             to: '/audit',
