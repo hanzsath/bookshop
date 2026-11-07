@@ -188,7 +188,6 @@ export default function NewSalePage() {
   // --------------------------------------------------
   // Derived values
   // --------------------------------------------------
-
   const filteredItems = useMemo(() => {
     const query = itemQuery.trim().toLocaleLowerCase();
 
@@ -201,7 +200,14 @@ export default function NewSalePage() {
             item.nameEn.toLocaleLowerCase().includes(query),
         );
 
-    return matches.slice(0, 12);
+    return [...matches]
+      .sort((a, b) =>
+        a.sku.localeCompare(b.sku, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        }),
+      )
+      .slice(0, 12);
   }, [items, itemQuery]);
 
   const selectedLines = useMemo(
