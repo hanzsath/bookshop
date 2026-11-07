@@ -98,6 +98,11 @@ const OtherInvoiceIdSchema = z.object({
   id: z.string().uuid(),
 });
 
+
+const VoidOtherInvoiceSchema = z.object({
+  reason: z.string().trim().min(1).max(1000),
+});
+
 function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -717,6 +722,156 @@ router.post(
     return res.status(503).json({
       error: 'Invoice creation could not complete because of concurrent database activity. Please retry.',
     });
+  },
+);
+
+// POST /api/other-invoices/:id/void
+// Restore stock and void the invoice atomically.
+router.post(
+  '/:id/void',
+  authorize('other-invoices:void'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  validate(VoidOtherInvoiceSchema),
+  async (req: AuthRequest, res) => {
+    const { id } = req.params;
+    const { reason } = req.body as z.infer<typeof VoidOtherInvoiceSchema>;
+    const userId = req.user!.id;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        // Serialize concurrent void requests for this invoice.
+        const lockedInvoices = await tx.$queryRaw<
+          Array<{ id: string; status: string; invoiceNumber: string }>
+        >`
+          SELECT id, status, invoice_number AS "invoiceNumber"
+          FROM public.other_invoices
+          WHERE id = ${id}::uuid
+          FOR UPDATE
+        `;
+
+        const invoice = lockedInvoices[0];
+
+        if (!invoice) {
+          throw new InvoiceError('Others invoice not found', 404);
+        }
+
+        if (invoice.status === 'void') {
+          throw new InvoiceError('This invoice has already been voided', 409);
+        }
+
+        if (invoice.status !== 'completed') {
+          throw new InvoiceError('Only completed invoices can be voided', 409);
+        }
+
+        const lines = await tx.otherInvoiceItem.findMany({
+          where: { invoiceId: id },
+          select: {
+            itemId: true,
+            quantity: true,
+          },
+          orderBy: { itemId: 'asc' },
+        });
+
+        if (lines.length === 0) {
+          throw new InvoiceError('Invoice has no items to restore', 409);
+        }
+
+        const itemIds = lines.map((line) => line.itemId);
+
+        // Lock inventory rows in stable order to avoid lock-order conflicts.
+        const lockedInventory = await tx.$queryRaw<
+          Array<{ itemId: string }>
+        >`
+          SELECT item_id AS "itemId"
+          FROM public.inventory
+          WHERE item_id IN (${Prisma.join(itemIds)})
+          ORDER BY item_id
+          FOR UPDATE
+        `;
+
+        const existingInventory = new Set(
+          lockedInventory.map((row) => row.itemId),
+        );
+
+        const missingInventory = itemIds.filter(
+          (itemId) => !existingInventory.has(itemId),
+        );
+
+        if (missingInventory.length > 0) {
+          throw new InvoiceError(
+            'Stock restoration failed because inventory records are missing. No changes were committed.',
+            409,
+          );
+        }
+
+        for (const line of lines) {
+          const restored = await tx.inventory.updateMany({
+            where: { itemId: line.itemId },
+            data: {
+              quantity: { increment: line.quantity },
+            },
+          });
+
+          if (restored.count !== 1) {
+            throw new InvoiceError(
+              'Stock restoration failed. No changes were committed.',
+              409,
+            );
+          }
+
+          await tx.stockMovement.create({
+            data: {
+              itemId: line.itemId,
+              quantityDelta: line.quantity,
+              reason: 'void_reversal',
+              referenceId: id,
+              createdBy: userId,
+              note: `Others invoice void: ${reason}`,
+            },
+          });
+        }
+
+        await tx.otherInvoice.update({
+          where: { id },
+          data: {
+            status: 'void',
+            voidedAt: new Date(),
+            voidedBy: userId,
+            voidReason: reason,
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: 'other_invoice.voided',
+            entityType: 'other_invoice',
+            entityId: id,
+            details: {
+              reason,
+              invoiceNumber: invoice.invoiceNumber,
+              restoredLineCount: lines.length,
+              restoredQuantity: lines.reduce(
+                (total, line) => total + line.quantity,
+                0,
+              ),
+            },
+          },
+        });
+      });
+
+      return res.json({ ok: true });
+    } catch (error) {
+      if (error instanceof InvoiceError) {
+        return res.status(error.status).json({ error: error.message });
+      }
+
+      console.error('Failed to void Others invoice:', error);
+
+      return res.status(500).json({
+        error: 'Failed to void invoice. No invoice or stock changes were committed.',
+      });
+    }
   },
 );
 
