@@ -15,6 +15,10 @@ const PERMISSIONS: Record<string, string[]> = {
   'students:edit':    ['superadmin', 'admin', 'user'],
   'companies:edit':   ['superadmin', 'admin'],
   'settings:edit':    ['superadmin', 'admin'],
+  'other-invoices:view':     ['superadmin', 'admin', 'user', 'viewer'],
+  'other-invoices:create':   ['superadmin', 'admin', 'user'],
+  'other-invoices:void':     ['superadmin', 'admin'],
+  'other-invoices:settings': ['superadmin', 'admin'],
 };
 
 export function authorize(permission: string) {
