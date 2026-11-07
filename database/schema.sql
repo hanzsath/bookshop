@@ -48,6 +48,7 @@ CREATE TABLE items (
     market_price NUMERIC(12,2) CHECK (market_price IS NULL OR market_price >= 0),
     selling_price NUMERIC(12,2) NOT NULL CHECK (selling_price >= 0),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    student_billing_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -273,6 +274,143 @@ CREATE TABLE expenses (
 );
 
 -- ============================================================================
+-- OTHERS BILLING
+-- ============================================================================
+
+-- Invoice number sequence, separated by configurable prefix.
+CREATE TABLE other_invoice_counters (
+    prefix VARCHAR(10) PRIMARY KEY
+        CHECK (prefix ~ '^[A-Z0-9]{1,10}$'),
+    last_number BIGINT NOT NULL DEFAULT 0
+        CHECK (last_number >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Independent invoices for non-student customers.
+CREATE TABLE other_invoices (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    invoice_number VARCHAR(40) NOT NULL UNIQUE
+        CHECK (invoice_number ~ '^INV-[A-Z0-9]{1,10}-[0-9]{4,}$'),
+
+    customer_name VARCHAR(200),
+    outlet_address TEXT,
+    customer_phone VARCHAR(30),
+
+    invoice_date DATE NOT NULL,
+
+    subtotal NUMERIC(12,2) NOT NULL CHECK (subtotal >= 0),
+
+    discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0
+        CHECK (discount_percent BETWEEN 0 AND 100),
+
+    discount_amount NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (
+            discount_amount >= 0
+            AND discount_amount <= subtotal
+        ),
+
+    packing_charge NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (packing_charge >= 0),
+
+    grand_total NUMERIC(12,2) NOT NULL CHECK (grand_total >= 0),
+
+    status VARCHAR(20) NOT NULL DEFAULT 'completed'
+        CHECK (status IN ('completed', 'void')),
+
+    -- Historical business details snapshot.
+    business_name VARCHAR(120) NOT NULL,
+    business_address TEXT,
+    business_sales_person_name VARCHAR(150),
+    business_email VARCHAR(254),
+    business_bank_account_details VARCHAR(300),
+    business_bank_branch VARCHAR(150),
+    business_phone VARCHAR(50),
+
+    created_by UUID NOT NULL
+        REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    voided_at TIMESTAMPTZ,
+    voided_by UUID REFERENCES users(id) ON DELETE RESTRICT,
+    void_reason TEXT,
+
+    CONSTRAINT chk_other_invoice_totals
+        CHECK (
+            grand_total = subtotal - discount_amount + packing_charge
+        ),
+
+    CONSTRAINT chk_other_invoice_discount
+        CHECK (
+            discount_amount =
+                ROUND(subtotal * discount_percent / 100, 2)
+        ),
+
+    CONSTRAINT chk_other_invoice_void_state
+        CHECK (
+            (
+                status = 'completed'
+                AND voided_at IS NULL
+                AND voided_by IS NULL
+                AND void_reason IS NULL
+            )
+            OR
+            (
+                status = 'void'
+                AND voided_at IS NOT NULL
+                AND voided_by IS NOT NULL
+                AND NULLIF(BTRIM(void_reason), '') IS NOT NULL
+            )
+        )
+);
+
+-- Immutable item details captured when an invoice is created.
+CREATE TABLE other_invoice_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    invoice_id UUID NOT NULL
+        REFERENCES other_invoices(id) ON DELETE RESTRICT,
+
+    item_id UUID NOT NULL
+        REFERENCES items(id) ON DELETE RESTRICT,
+
+    sku_snapshot VARCHAR(60) NOT NULL,
+    name_en_snapshot VARCHAR(200) NOT NULL,
+    name_si_snapshot VARCHAR(200) NOT NULL,
+
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+
+    unit_cost_snapshot NUMERIC(12,2) NOT NULL
+        CHECK (unit_cost_snapshot >= 0),
+
+    unit_selling_price NUMERIC(12,2) NOT NULL
+        CHECK (unit_selling_price >= 0),
+
+    line_total NUMERIC(12,2) NOT NULL CHECK (line_total >= 0),
+
+    CONSTRAINT uq_other_invoice_item
+        UNIQUE (invoice_id, item_id),
+
+    CONSTRAINT chk_other_invoice_item_total
+        CHECK (
+            line_total =
+                ROUND(unit_selling_price * quantity, 2)
+        )
+);
+
+CREATE INDEX idx_other_invoices_date
+    ON other_invoices (invoice_date DESC, created_at DESC);
+
+CREATE INDEX idx_other_invoices_status_date
+    ON other_invoices (status, invoice_date DESC);
+
+CREATE INDEX idx_other_invoices_customer_name
+    ON other_invoices (customer_name);
+
+CREATE INDEX idx_other_invoice_items_item
+    ON other_invoice_items (item_id);
+
+-- ============================================================================
 -- SETTINGS & AUDIT
 -- ============================================================================
 
@@ -312,5 +450,16 @@ INSERT INTO app_settings (key, value)
 VALUES
     ('default_packing_charge', '50.00'::jsonb),
     ('currency', '"LKR"'::jsonb),
-    ('low_stock_notifications_enabled', 'true'::jsonb)
+    ('low_stock_notifications_enabled', 'true'::jsonb),
+    (
+        'other_invoice_settings',
+        jsonb_build_object(
+            'prefix', 'KE',
+            'salesPersonName', NULL,
+            'businessEmail', NULL,
+            'bankAccountDetails', NULL,
+            'bankBranch', NULL,
+            'businessPhone', NULL
+        )
+    )
 ON CONFLICT (key) DO NOTHING;
