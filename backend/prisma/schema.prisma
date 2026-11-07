@@ -112,16 +112,17 @@ model User {
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  role            Role            @relation(fields: [roleId], references: [id])
-  sessions        Session[]
-  salesCreated    Sale[]          @relation("SaleCreator")
-  salesVoided     Sale[]          @relation("SaleVoider")
-  payments        Payment[]
-  stockMovements  StockMovement[]
-  salariesEntered SalaryEntry[]
-  expensesEntered Expense[]
-  auditLogs       AuditLog[]
-  settingsUpdated AppSetting[]
+  role             Role                 @relation(fields: [roleId], references: [id])
+  sessions         Session[]
+  salesCreated     Sale[]               @relation("SaleCreator")
+  salesVoided      Sale[]               @relation("SaleVoider")
+  payments         Payment[]
+  stockMovements   StockMovement[]
+  salariesEntered  SalaryEntry[]
+  expensesEntered  Expense[]
+  auditLogs        AuditLog[]
+  settingsUpdated  AppSetting[]
+  attendanceMarked EmployeeAttendance[]
 
   @@map("users")
 }
@@ -228,7 +229,8 @@ model Employee {
   isActive       Boolean   @default(true) @map("is_active")
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  salaries SalaryEntry[]
+  salaries   SalaryEntry[]
+  attendance EmployeeAttendance[]
 
   @@map("employees")
 }
@@ -292,4 +294,21 @@ model AuditLog {
 
   @@index([createdAt(sort: Desc)])
   @@map("audit_logs")
+}
+
+model EmployeeAttendance {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  attendanceDate DateTime @map("attendance_date") @db.Date
+  status         String   @db.VarChar(20)
+  markedBy       String?  @map("marked_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  marker   User?    @relation(fields: [markedBy], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate])
+  @@map("employee_attendance")
 }

@@ -124,13 +124,20 @@ router.patch('/:id', authorize('salaries:enter'), validate(UpdateSchema), async 
 router.delete('/:id', authorize('salaries:enter'), async (req: AuthRequest, res) => {
   const employee = await prisma.employee.findUnique({
     where: { id: req.params.id },
-    include: { _count: { select: { salaries: true } } },
+    include: {
+      _count: {
+        select: {
+          salaries: true,
+          attendance: true,
+        },
+      },
+    },
   });
   if (!employee) return res.status(404).json({ error: 'Employee not found' });
 
-  if (employee._count.salaries > 0) {
+  if (employee._count.salaries > 0 || employee._count.attendance > 0) {
     return res.status(409).json({
-      error: `Cannot delete — this employee has ${employee._count.salaries} salary record(s). Deactivate instead.`,
+      error: `Cannot delete — this employee has ${employee._count.salaries} salary record(s) and ${employee._count.attendance} attendance record(s). Deactivate instead.`,
     });
   }
 

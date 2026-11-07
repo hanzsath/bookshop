@@ -201,6 +201,26 @@ CREATE TABLE employees (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Global employee attendance tracking.
+-- No record means attendance has not been recorded.
+
+CREATE TABLE employee_attendance (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    employee_id UUID NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,
+    attendance_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL
+        CHECK (status IN ('FULL_DAY', 'HALF_DAY', 'ABSENT')),
+    marked_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_employee_attendance_employee_date
+        UNIQUE (employee_id, attendance_date)
+);
+
+CREATE INDEX idx_employee_attendance_date
+    ON employee_attendance(attendance_date);
+
 -- Salary: days_worked × daily_rate → amount (auto-computed)
 CREATE TABLE salary_entries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
