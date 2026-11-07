@@ -64,6 +64,40 @@ const CreateOtherInvoiceSchema = z.object({
 
 type CreateOtherInvoiceInput = z.infer<typeof CreateOtherInvoiceSchema>;
 
+
+const OtherInvoiceSearchSchema = z.object({
+  q: z.string().trim().max(100).optional(),
+  status: z.enum(['all', 'completed', 'void']).default('all'),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+}).refine((value) => {
+  const validDate = (input?: string) => {
+    if (!input) return true;
+
+    const [year, month, day] = input.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    return (
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day
+    );
+  };
+
+  if (!validDate(value.from) || !validDate(value.to)) return false;
+  if (value.from && value.to && value.from > value.to) return false;
+
+  return true;
+}, {
+  message: 'Invalid invoice date range',
+});
+
+const OtherInvoiceIdSchema = z.object({
+  id: z.string().uuid(),
+});
+
 function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     return value as Record<string, unknown>;
@@ -521,6 +555,129 @@ router.get(
         message: 'Failed to load items for Others Billing',
       });
     }
+  },
+);
+
+// GET /api/other-invoices
+// Paginated invoice history, independent of student/company billing.
+router.get(
+  '/',
+  authorize('other-invoices:view'),
+  validate(OtherInvoiceSearchSchema, 'query'),
+  async (req, res) => {
+    const { q, status, from, to, limit, offset } = req.query as any;
+
+    const where: Prisma.OtherInvoiceWhereInput = {};
+
+    if (status !== 'all') {
+      where.status = status;
+    }
+
+    if (from || to) {
+      where.invoiceDate = {
+        ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
+        ...(to ? { lte: new Date(`${to}T00:00:00.000Z`) } : {}),
+      };
+    }
+
+    if (q) {
+      where.OR = [
+        { invoiceNumber: { contains: q, mode: 'insensitive' } },
+        { customerName: { contains: q, mode: 'insensitive' } },
+        { customerPhone: { contains: q } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.otherInvoice.findMany({
+        where,
+        select: {
+          id: true,
+          invoiceNumber: true,
+          customerName: true,
+          customerPhone: true,
+          invoiceDate: true,
+          subtotal: true,
+          discountPercent: true,
+          discountAmount: true,
+          packingCharge: true,
+          grandTotal: true,
+          status: true,
+          createdAt: true,
+        },
+        orderBy: [
+          { invoiceDate: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        take: limit,
+        skip: offset,
+      }),
+      prisma.otherInvoice.count({ where }),
+    ]);
+
+    res.json({ items, total, limit, offset });
+  },
+);
+
+// GET /api/other-invoices/:id
+// Historical invoice data comes exclusively from stored snapshots.
+router.get(
+  '/:id',
+  authorize('other-invoices:view'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  async (req, res) => {
+    const invoice = await prisma.otherInvoice.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        customerName: true,
+        outletAddress: true,
+        customerPhone: true,
+        invoiceDate: true,
+        subtotal: true,
+        discountPercent: true,
+        discountAmount: true,
+        packingCharge: true,
+        grandTotal: true,
+        status: true,
+        businessName: true,
+        businessAddress: true,
+        businessSalesPersonName: true,
+        businessEmail: true,
+        businessBankAccountDetails: true,
+        businessBankBranch: true,
+        businessPhone: true,
+        createdAt: true,
+        voidedAt: true,
+        voidReason: true,
+        creator: {
+          select: { displayName: true },
+        },
+        voider: {
+          select: { displayName: true },
+        },
+        items: {
+          select: {
+            id: true,
+            itemId: true,
+            skuSnapshot: true,
+            nameEnSnapshot: true,
+            nameSiSnapshot: true,
+            quantity: true,
+            unitSellingPrice: true,
+            lineTotal: true,
+          },
+          orderBy: { skuSnapshot: 'asc' },
+        },
+      },
+    });
+
+    if (!invoice) {
+      return res.status(404).json({ error: 'Others invoice not found' });
+    }
+
+    return res.json(invoice);
   },
 );
 
