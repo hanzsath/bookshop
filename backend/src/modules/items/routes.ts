@@ -12,27 +12,60 @@ router.use(authenticate);
 // ----------------------------------------------------------------
 // Schemas
 // ----------------------------------------------------------------
+const MAX_PRICE = 9999999999.99;
+const MAX_INVENTORY_INTEGER = 2147483647;
+
+function hasAtMostTwoDecimalPlaces(value: number): boolean {
+  const [coefficient, exponentText] = value.toString().toLowerCase().split('e');
+  const fractionalDigits = coefficient.split('.')[1]?.length ?? 0;
+  const exponent = exponentText ? Number(exponentText) : 0;
+
+  return fractionalDigits - exponent <= 2;
+}
+
+function rejectEmptyNumericInput(value: unknown): unknown {
+  return value === null || (typeof value === 'string' && value.trim() === '')
+    ? Number.NaN
+    : value;
+}
+
+const PriceSchema = z.preprocess(rejectEmptyNumericInput, z.coerce.number()
+  .finite()
+  .min(0)
+  .max(MAX_PRICE)
+  .refine(hasAtMostTwoDecimalPlaces, {
+    message: 'Price must have no more than two decimal places',
+  }));
+
+const InventoryIntegerSchema = z.preprocess(
+  rejectEmptyNumericInput,
+  z.coerce.number().int().min(0).max(MAX_INVENTORY_INTEGER),
+);
+
 const CreateSchema = z.object({
-  sku: z.string().min(1).max(60),
-  nameEn: z.string().min(1).max(200),
-  nameSi: z.string().min(1).max(200),
+  sku: z.string().trim().min(1).max(60),
+  nameEn: z.string().trim().min(1).max(200),
+  nameSi: z.string().trim().min(1).max(200),
   description: z.string().optional().nullable(),
-  costPrice: z.coerce.number().min(0),
-  marketPrice: z.coerce.number().min(0).optional().nullable(),   // NEW
-  sellingPrice: z.coerce.number().min(0),
-  openingStock: z.coerce.number().int().min(0).default(0),
-  lowStockThreshold: z.coerce.number().int().min(0).default(10),
+  costPrice: PriceSchema,
+  marketPrice: PriceSchema.optional().nullable(),
+  sellingPrice: PriceSchema,
+  openingStock: InventoryIntegerSchema.default(0),
+  lowStockThreshold: InventoryIntegerSchema.default(10),
+  isActive: z.boolean().default(true),
+  studentBillingEnabled: z.boolean().default(true),
 });
 
 const UpdateSchema = z.object({
-  nameEn: z.string().min(1).max(200).optional(),
-  nameSi: z.string().min(1).max(200).optional(),
+  nameEn: z.string().trim().min(1).max(200).optional(),
+  nameSi: z.string().trim().min(1).max(200).optional(),
   description: z.string().optional().nullable(),
-  costPrice: z.coerce.number().min(0).optional(),
-  marketPrice: z.coerce.number().min(0).optional().nullable(),   // NEW
-  sellingPrice: z.coerce.number().min(0).optional(),
-  lowStockThreshold: z.coerce.number().int().min(0).optional(),
+  costPrice: PriceSchema.optional(),
+  marketPrice: PriceSchema.optional().nullable(),
+  sellingPrice: PriceSchema.optional(),
+  lowStockThreshold: InventoryIntegerSchema.optional(),
   isActive: z.boolean().optional(),
+  studentBillingEnabled: z.boolean().optional(),
   // NOTE: SKU is not editable — sale_items references may depend on it.
   // NOTE: opening stock / quantity is not editable here — use the Stock page.
 });
@@ -123,9 +156,12 @@ router.post(
               sku: created.sku,
               nameEn: created.nameEn,
               costPrice: Number(created.costPrice),
-              marketPrice: created.marketPrice == null ? null : Number(created.marketPrice), // NEW
+              marketPrice: created.marketPrice == null ? null : Number(created.marketPrice),
               sellingPrice: Number(created.sellingPrice),
               openingStock,
+              lowStockThreshold,
+              isActive: created.isActive,
+              studentBillingEnabled: created.studentBillingEnabled,
             },
           },
         });
@@ -153,9 +189,6 @@ router.patch(
   async (req: AuthRequest, res) => {
     const { id } = req.params;
 
-    const existing = await prisma.item.findUnique({ where: { id } });
-    if (!existing) return res.status(404).json({ error: 'Item not found' });
-
     // Build the update payload explicitly so that "field not sent" means
     // "don't touch it" — but sending null for marketPrice clears it.
     const data: Prisma.ItemUpdateInput = {
@@ -165,6 +198,9 @@ router.patch(
       ...(req.body.costPrice !== undefined && { costPrice: req.body.costPrice }),
       ...(req.body.sellingPrice !== undefined && { sellingPrice: req.body.sellingPrice }),
       ...(req.body.isActive !== undefined && { isActive: req.body.isActive }),
+      ...(req.body.studentBillingEnabled !== undefined && {
+        studentBillingEnabled: req.body.studentBillingEnabled,
+      }),
       // NEW: allow explicit null to clear, or a number to set
       ...(req.body.marketPrice !== undefined && {
         marketPrice: toNullableDecimal(req.body.marketPrice),
@@ -172,31 +208,34 @@ router.patch(
     };
 
     try {
-      const item = await prisma.item.update({
-        where: { id },
-        data,
-      });
-
-      // Update inventory threshold separately (different table)
-      if (req.body.lowStockThreshold !== undefined) {
-        await prisma.inventory.update({
-          where: { itemId: id },
-          data: { lowStockThreshold: req.body.lowStockThreshold },
+      const item = await prisma.$transaction(async (tx) => {
+        const updated = await tx.item.update({
+          where: { id },
+          data,
         });
-      }
 
-      await prisma.auditLog.create({
-        data: {
-          userId: req.user!.id,
-          action: req.body.isActive === false
-            ? 'item.deactivated'
-            : req.body.isActive === true
-              ? 'item.reactivated'
-              : 'item.updated',
-          entityType: 'item',
-          entityId: id,
-          details: req.body,
-        },
+        if (req.body.lowStockThreshold !== undefined) {
+          await tx.inventory.update({
+            where: { itemId: id },
+            data: { lowStockThreshold: req.body.lowStockThreshold },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: req.body.isActive === false
+              ? 'item.deactivated'
+              : req.body.isActive === true
+                ? 'item.reactivated'
+                : 'item.updated',
+            entityType: 'item',
+            entityId: id,
+            details: req.body,
+          },
+        });
+
+        return updated;
       });
 
       res.json(item);
@@ -231,23 +270,27 @@ router.delete(
     // Warn if there's still stock — but do not block, because a user may
     // want to retire an item regardless of remaining stock. The stock stays
     // in the inventory table for reporting purposes.
-    const updated = await prisma.item.update({
-      where: { id },
-      data: { isActive: false },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const item = await tx.item.update({
+        where: { id },
+        data: { isActive: false },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        action: 'item.deleted',
-        entityType: 'item',
-        entityId: id,
-        details: {
-          sku: updated.sku,
-          nameEn: updated.nameEn,
-          remainingStock: existing.inventory?.quantity ?? 0,
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'item.deleted',
+          entityType: 'item',
+          entityId: id,
+          details: {
+            sku: item.sku,
+            nameEn: item.nameEn,
+            remainingStock: existing.inventory?.quantity ?? 0,
+          },
         },
-      },
+      });
+
+      return item;
     });
 
     res.json({

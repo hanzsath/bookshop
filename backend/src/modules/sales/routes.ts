@@ -147,6 +147,17 @@ async function runSale(args: RunSaleArgs) {
     throw Object.assign(new Error('One or more items are invalid or inactive'), { status: 400 });
   }
 
+  const studentBillingDisabled = itemRecords.filter(
+    (item) => !item.studentBillingEnabled,
+  );
+  if (studentBillingDisabled.length > 0) {
+    const skus = studentBillingDisabled.map((item) => item.sku).join(', ');
+    throw Object.assign(
+      new Error(`Items are disabled for Student Billing: ${skus}`),
+      { status: 400 },
+    );
+  }
+
   // Stock check
   const shortages = itemRecords.filter(
     (it) => (it.inventory?.quantity ?? 0) < (merged.get(it.id)?.quantity ?? 0)

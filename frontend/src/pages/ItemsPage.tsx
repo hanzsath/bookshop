@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -20,7 +21,8 @@ interface Item {
   costPrice: string;
   marketPrice: string | null;   // NEW (nullable per DB)
   sellingPrice: string;
-  isActive?: boolean;
+  isActive: boolean;
+  studentBillingEnabled: boolean;
   inventory?: {
     quantity: number;
     lowStockThreshold: number;
@@ -36,6 +38,8 @@ type ItemForm = {
   sellingPrice: string;
   openingStock: string;
   lowStockThreshold: string;
+  isActive: boolean;
+  studentBillingEnabled: boolean;
 };
 
 type EditForm = {
@@ -45,7 +49,12 @@ type EditForm = {
   marketPrice: string;          // NEW
   sellingPrice: string;
   lowStockThreshold: string;
+  isActive: boolean;
+  studentBillingEnabled: boolean;
 };
+
+const MAX_PRICE = 9999999999.99;
+const MAX_INVENTORY_INTEGER = 2147483647;
 
 const initialForm: ItemForm = {
   sku: '',
@@ -56,6 +65,8 @@ const initialForm: ItemForm = {
   sellingPrice: '',
   openingStock: '0',
   lowStockThreshold: '10',
+  isActive: true,
+  studentBillingEnabled: true,
 };
 
 const skuCollator = new Intl.Collator(undefined, {
@@ -78,6 +89,14 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
+function parsePrice(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(trimmed)) return null;
+
+  const amount = Number(trimmed);
+  return Number.isFinite(amount) && amount <= MAX_PRICE ? amount : null;
+}
+
 // NEW: discount % vs MRP, or null if no MRP / not discounted
 function discountPercent(item: Item): number | null {
   if (item.marketPrice == null || item.marketPrice === '') return null;
@@ -91,6 +110,8 @@ function discountPercent(item: Item): number | null {
 
 export default function ItemsPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const canEditItems = user?.role === 'admin' || user?.role === 'superadmin';
 
   const [items, setItems] = useState<Item[]>([]);
   const [form, setForm] = useState<ItemForm>({ ...initialForm });
@@ -109,6 +130,8 @@ export default function ItemsPage() {
     marketPrice: '',            // NEW
     sellingPrice: '',
     lowStockThreshold: '10',
+    isActive: true,
+    studentBillingEnabled: true,
   });
   const [editSaving, setEditSaving] = useState(false);
   const [editErr, setEditErr] = useState<string | null>(null);
@@ -147,8 +170,8 @@ export default function ItemsPage() {
 
     setErr(null);
 
-    const cost = Number(form.costPrice);
-    const selling = Number(form.sellingPrice);
+    const cost = parsePrice(form.costPrice);
+    const selling = parsePrice(form.sellingPrice);
     const openingStock = Number(form.openingStock);
     const threshold = Number(form.lowStockThreshold);
 
@@ -158,23 +181,19 @@ export default function ItemsPage() {
     }
 
     if (
-      form.costPrice.trim() === '' ||
-      form.sellingPrice.trim() === '' ||
-      !Number.isFinite(cost) ||
-      !Number.isFinite(selling) ||
-      cost < 0 ||
-      selling < 0
+      cost === null ||
+      selling === null
     ) {
-      setErr('Enter valid cost and selling prices.');
+      setErr('Enter cost and selling prices from 0 to 9,999,999,999.99 with up to two decimal places.');
       return;
     }
 
     // NEW: validate market price if entered
     let marketPrice: number | null = null;
     if (form.marketPrice.trim() !== '') {
-      const mp = Number(form.marketPrice);
-      if (!Number.isFinite(mp) || mp < 0) {
-        setErr('Enter a valid market price or leave it empty.');
+      const mp = parsePrice(form.marketPrice);
+      if (mp === null) {
+        setErr('Enter a market price from 0 to 9,999,999,999.99 with up to two decimal places, or leave it empty.');
         return;
       }
       marketPrice = mp;
@@ -184,11 +203,13 @@ export default function ItemsPage() {
       form.openingStock.trim() === '' ||
       !Number.isInteger(openingStock) ||
       openingStock < 0 ||
+      openingStock > MAX_INVENTORY_INTEGER ||
       form.lowStockThreshold.trim() === '' ||
       !Number.isInteger(threshold) ||
-      threshold < 0
+      threshold < 0 ||
+      threshold > MAX_INVENTORY_INTEGER
     ) {
-      setErr('Stock values must be whole numbers of zero or more.');
+      setErr('Stock values must be whole numbers from 0 to 2,147,483,647.');
       return;
     }
 
@@ -196,19 +217,25 @@ export default function ItemsPage() {
 
     try {
       await api.post('/items', {
-        ...form,
         sku: form.sku.trim(),
         nameEn: form.nameEn.trim(),
         nameSi: form.nameSi.trim(),
         costPrice: cost,
-        marketPrice,                 // NEW (null clears)
+        marketPrice,
         sellingPrice: selling,
         openingStock,
         lowStockThreshold: threshold,
+        isActive: form.isActive,
+        studentBillingEnabled: form.studentBillingEnabled,
       });
 
+      const createdInactive = !form.isActive;
       setForm({ ...initialForm });
-      await loadItems();
+      if (createdInactive && !showInactive) {
+        setShowInactive(true);
+      } else {
+        await loadItems();
+      }
       toast.success('Item added successfully.');
     } catch (error: unknown) {
       const message = errorMessage(error, 'Failed to add item.');
@@ -230,6 +257,8 @@ export default function ItemsPage() {
         item.marketPrice == null ? '' : String(item.marketPrice),  // NEW
       sellingPrice: String(item.sellingPrice),
       lowStockThreshold: String(item.inventory?.lowStockThreshold ?? 10),
+      isActive: item.isActive,
+      studentBillingEnabled: item.studentBillingEnabled,
     });
     setEditErr(null);
   }
@@ -260,33 +289,33 @@ export default function ItemsPage() {
       return;
     }
 
-    const cost = Number(editForm.costPrice);
-    const selling = Number(editForm.sellingPrice);
+    const cost = parsePrice(editForm.costPrice);
+    const selling = parsePrice(editForm.sellingPrice);
     const threshold = Number(editForm.lowStockThreshold);
 
-    if (!Number.isFinite(cost) || cost < 0) {
-      setEditErr('Enter a valid cost price.');
+    if (cost === null) {
+      setEditErr('Enter a cost price from 0 to 9,999,999,999.99 with up to two decimal places.');
       return;
     }
 
-    if (!Number.isFinite(selling) || selling < 0) {
-      setEditErr('Enter a valid selling price.');
+    if (selling === null) {
+      setEditErr('Enter a selling price from 0 to 9,999,999,999.99 with up to two decimal places.');
       return;
     }
 
     // NEW: validate market price if entered
     let marketPrice: number | null = null;
     if (editForm.marketPrice.trim() !== '') {
-      const mp = Number(editForm.marketPrice);
-      if (!Number.isFinite(mp) || mp < 0) {
-        setEditErr('Enter a valid market price or leave it empty.');
+      const mp = parsePrice(editForm.marketPrice);
+      if (mp === null) {
+        setEditErr('Enter a market price from 0 to 9,999,999,999.99 with up to two decimal places, or leave it empty.');
         return;
       }
       marketPrice = mp;
     }
 
-    if (!Number.isInteger(threshold) || threshold < 0) {
-      setEditErr('Low-stock threshold must be a whole number of zero or more.');
+    if (!Number.isInteger(threshold) || threshold < 0 || threshold > MAX_INVENTORY_INTEGER) {
+      setEditErr('Low-stock threshold must be a whole number from 0 to 2,147,483,647.');
       return;
     }
 
@@ -300,6 +329,8 @@ export default function ItemsPage() {
         marketPrice,               // NEW (null clears)
         sellingPrice: selling,
         lowStockThreshold: threshold,
+        isActive: editForm.isActive,
+        studentBillingEnabled: editForm.studentBillingEnabled,
       });
 
       toast.success('Item updated.');
@@ -444,7 +475,7 @@ export default function ItemsPage() {
         </div>
       </section>
 
-      {/* Add item form */}
+      {canEditItems && (
       <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
         <div className="flex items-center gap-3 border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
           <div className="rounded-xl bg-brand-50 p-2.5 text-brand-600 ring-1 ring-brand-100/80">
@@ -466,7 +497,7 @@ export default function ItemsPage() {
               Item details
             </h3>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label htmlFor="item-sku" className="form-label">
                   SKU <span className="text-rose-500">*</span>
@@ -479,7 +510,7 @@ export default function ItemsPage() {
                   placeholder="e.g. PEN-001"
                   autoComplete="off"
                   required
-                  maxLength={100}
+                  maxLength={60}
                 />
               </div>
 
@@ -513,31 +544,15 @@ export default function ItemsPage() {
                 />
               </div>
 
-              <div>
-                <label htmlFor="item-opening-stock" className="form-label">
-                  Opening stock
-                </label>
-                <input
-                  id="item-opening-stock"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={form.openingStock}
-                  onChange={(e) => updateField('openingStock', e.target.value)}
-                  required
-                />
-              </div>
             </div>
           </div>
 
           <div className="border-t border-slate-100 pt-5">
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Pricing & stock alerts
+              Pricing
             </h3>
 
-            {/* NEW: 4-column grid now (cost / market / selling / threshold) */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label htmlFor="item-cost" className="form-label">
                   Cost price (LKR) <span className="text-rose-500">*</span>
@@ -547,6 +562,7 @@ export default function ItemsPage() {
                   className="form-input"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   value={form.costPrice}
                   onChange={(e) => updateField('costPrice', e.target.value)}
@@ -565,6 +581,7 @@ export default function ItemsPage() {
                   className="form-input"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   value={form.marketPrice}
                   onChange={(e) => updateField('marketPrice', e.target.value)}
@@ -581,6 +598,7 @@ export default function ItemsPage() {
                   className="form-input"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   value={form.sellingPrice}
                   onChange={(e) => updateField('sellingPrice', e.target.value)}
@@ -589,23 +607,83 @@ export default function ItemsPage() {
                 />
               </div>
 
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-5">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Inventory
+            </h3>
+            <p className="mb-3 text-sm text-slate-500">
+              Opening stock sets the starting inventory quantity and records an opening stock movement when above zero.
+            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="item-opening-stock" className="form-label">
+                  Opening stock quantity
+                </label>
+                <input
+                  id="item-opening-stock"
+                  className="form-input"
+                  type="number"
+                  min="0"
+                  max={MAX_INVENTORY_INTEGER}
+                  step="1"
+                  value={form.openingStock}
+                  onChange={(e) => updateField('openingStock', e.target.value)}
+                  required
+                />
+              </div>
               <div>
                 <label htmlFor="item-threshold" className="form-label">
-                  Low-stock alert at
+                  Low-stock threshold
                 </label>
                 <input
                   id="item-threshold"
                   className="form-input"
                   type="number"
                   min="0"
+                  max={MAX_INVENTORY_INTEGER}
                   step="1"
                   value={form.lowStockThreshold}
-                  onChange={(e) =>
-                    updateField('lowStockThreshold', e.target.value)
-                  }
+                  onChange={(e) => updateField('lowStockThreshold', e.target.value)}
                   required
                 />
               </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-5">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Availability
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label htmlFor="item-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+                <input
+                  id="item-active"
+                  type="checkbox"
+                  checked={form.isActive}
+                  onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">Active item</span>
+                  <span className="mt-1 block text-xs leading-5 text-slate-500">Inactive items are unavailable in new sales and can be reactivated later.</span>
+                </span>
+              </label>
+              <label htmlFor="item-student-billing" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+                <input
+                  id="item-student-billing"
+                  type="checkbox"
+                  checked={form.studentBillingEnabled}
+                  onChange={(event) => setForm((current) => ({ ...current, studentBillingEnabled: event.target.checked }))}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
+                  <span className="mt-1 block text-xs leading-5 text-slate-500">Turning this off does not deactivate the item or remove it from Others Billing.</span>
+                </span>
+              </label>
             </div>
           </div>
 
@@ -631,6 +709,7 @@ export default function ItemsPage() {
           </div>
         </form>
       </section>
+      )}
 
       {/* Catalogue table */}
       <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
@@ -707,7 +786,7 @@ export default function ItemsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base min-w-[900px]">
+            <table className="table-base min-w-[1040px]">
               <thead>
                 <tr>
                   <th>SKU</th>
@@ -717,7 +796,8 @@ export default function ItemsPage() {
                   <th className="table-num">Selling</th>
                   <th className="table-num">Stock</th>
                   <th>Status</th>
-                  <th className="w-36 text-right">Actions</th>
+                  <th>Student Billing</th>
+                  {canEditItems && <th className="w-36 text-right">Actions</th>}
                 </tr>
               </thead>
 
@@ -816,6 +896,9 @@ export default function ItemsPage() {
                         >
                           {stock.toLocaleString()}
                         </span>
+                        <div className="mt-0.5 text-left text-[11px] text-slate-400">
+                          Alert at {threshold}
+                        </div>
                       </td>
 
                       <td>
@@ -826,38 +909,45 @@ export default function ItemsPage() {
                         </span>
                       </td>
 
-                      <td className="text-right">
-                        <div className="flex justify-end gap-1">
-                          {inactive ? (
+                      <td>
+                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                          {item.studentBillingEnabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </td>
+
+                      {canEditItems && (
+                        <td className="text-right">
+                          <div className="flex justify-end gap-1">
+                            {inactive && (
+                              <button
+                                type="button"
+                                className="btn-ghost btn-sm whitespace-nowrap text-emerald-700 hover:bg-emerald-50"
+                                onClick={() => void reactivate(item)}
+                              >
+                                Reactivate
+                              </button>
+                            )}
                             <button
                               type="button"
-                              className="btn-ghost btn-sm whitespace-nowrap text-emerald-700 hover:bg-emerald-50"
-                              onClick={() => void reactivate(item)}
+                              className="btn-ghost btn-sm"
+                              onClick={() => openEdit(item)}
                             >
-                              Reactivate
+                              Edit
                             </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="btn-ghost btn-sm"
-                                onClick={() => openEdit(item)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-ghost btn-sm text-rose-600 hover:bg-rose-50"
-                                onClick={() => setDeleteTarget(item)}
-                                title="Deactivate item"
-                                aria-label={`Deactivate ${item.nameEn}`}
-                              >
-                                <IconTrash size={14} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
+                            {!inactive && (
+                                <button
+                                  type="button"
+                                  className="btn-ghost btn-sm text-rose-600 hover:bg-rose-50"
+                                  onClick={() => setDeleteTarget(item)}
+                                  title="Deactivate item"
+                                  aria-label={`Deactivate ${item.nameEn}`}
+                                >
+                                  <IconTrash size={14} />
+                                </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -954,6 +1044,7 @@ export default function ItemsPage() {
                   id="edit-cost"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   className="form-input"
                   value={editForm.costPrice}
@@ -976,6 +1067,7 @@ export default function ItemsPage() {
                   id="edit-market"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   className="form-input"
                   value={editForm.marketPrice}
@@ -997,6 +1089,7 @@ export default function ItemsPage() {
                   id="edit-selling"
                   type="number"
                   min="0"
+                  max={MAX_PRICE}
                   step="0.01"
                   className="form-input"
                   value={editForm.sellingPrice}
@@ -1018,6 +1111,7 @@ export default function ItemsPage() {
                   id="edit-threshold"
                   type="number"
                   min="0"
+                  max={MAX_INVENTORY_INTEGER}
                   step="1"
                   className="form-input"
                   value={editForm.lowStockThreshold}
@@ -1030,6 +1124,35 @@ export default function ItemsPage() {
                   required
                 />
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label htmlFor="edit-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+                <input
+                  id="edit-active"
+                  type="checkbox"
+                  checked={editForm.isActive}
+                  onChange={(event) => setEditForm((current) => ({ ...current, isActive: event.target.checked }))}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">Active item</span>
+                  <span className="mt-1 block text-xs text-slate-500">Inactive items are unavailable in new sales.</span>
+                </span>
+              </label>
+              <label htmlFor="edit-student-billing" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+                <input
+                  id="edit-student-billing"
+                  type="checkbox"
+                  checked={editForm.studentBillingEnabled}
+                  onChange={(event) => setEditForm((current) => ({ ...current, studentBillingEnabled: event.target.checked }))}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
+                  <span className="mt-1 block text-xs text-slate-500">This does not affect Others Billing.</span>
+                </span>
+              </label>
             </div>
 
             <p className="text-xs text-slate-500">

@@ -30,6 +30,7 @@ interface Item {
   nameSi: string;
   nameEn: string;
   sellingPrice: string;
+  studentBillingEnabled: boolean;
   inventory?: {
     quantity: number;
     lowStockThreshold: number;
@@ -191,9 +192,10 @@ export default function NewSalePage() {
   const filteredItems = useMemo(() => {
     const query = itemQuery.trim().toLocaleLowerCase();
 
+    const eligibleItems = items.filter((item) => item.studentBillingEnabled);
     const matches = !query
-      ? items
-      : items.filter(
+      ? eligibleItems
+      : eligibleItems.filter(
           (item) =>
             item.sku.toLocaleLowerCase().includes(query) ||
             item.nameSi.toLocaleLowerCase().includes(query) ||
