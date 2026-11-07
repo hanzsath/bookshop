@@ -23,6 +23,14 @@ class InvoiceError extends Error {
 const optionalText = (max: number) =>
   z.string().trim().max(max).nullish().transform((value) => value || null);
 
+function hasAtMostTwoDecimalPlaces(value: number): boolean {
+  const [coefficient, exponentText] = value.toString().toLowerCase().split('e');
+  const fractionalDigits = coefficient.split('.')[1]?.length ?? 0;
+  const exponent = exponentText ? Number(exponentText) : 0;
+
+  return fractionalDigits - exponent <= 2;
+}
+
 const CreateOtherInvoiceSchema = z.object({
   customerName: optionalText(200),
   outletAddress: optionalText(1000),
@@ -43,13 +51,13 @@ const CreateOtherInvoiceSchema = z.object({
   }, 'Invalid invoice date'),
 
   discountPercent: z.number().finite().min(0).max(100)
-    .refine((value) => Number.isInteger(value * 100), {
+    .refine(hasAtMostTwoDecimalPlaces, {
       message: 'Discount percentage supports up to two decimal places',
     })
     .default(0),
 
   packingCharge: z.number().finite().min(0)
-    .refine((value) => Number.isInteger(value * 100), {
+    .refine(hasAtMostTwoDecimalPlaces, {
       message: 'Packing charge supports up to two decimal places',
     })
     .default(0),
@@ -499,6 +507,30 @@ async function createInvoiceTransaction(
     },
   );
 }
+
+// GET /api/other-invoices/config
+// Exposes only the business identity needed for invoice creation previews.
+router.get(
+  '/config',
+  authorize('other-invoices:create'),
+  async (_req, res) => {
+    const [businessSetting, invoiceSetting] = await Promise.all([
+      prisma.appSetting.findUnique({ where: { key: 'business_info' } }),
+      prisma.appSetting.findUnique({ where: { key: 'other_invoice_settings' } }),
+    ]);
+
+    const business = asRecord(businessSetting?.value);
+    const invoiceConfig = asRecord(invoiceSetting?.value);
+
+    res.json({
+      businessName: settingText(business, 'name') || 'Kumari Enterprise',
+      businessAddress: settingText(business, 'address'),
+      salesPersonName: settingText(invoiceConfig, 'salesPersonName'),
+      businessEmail: settingText(invoiceConfig, 'businessEmail'),
+      businessPhone: settingText(invoiceConfig, 'businessPhone'),
+    });
+  },
+);
 
 // GET /api/other-invoices/items
 // Returns active items regardless of student billing eligibility.

@@ -1,6 +1,9 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { CompanyProvider } from './lib/company';
+import { hasPermission } from './lib/permissions';
+import type { Permission } from './lib/permissions';
 import { ToastProvider } from './components/ui/Toast';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
@@ -21,6 +24,10 @@ import SettingsPage from './pages/SettingsPage';
 import SalariesPage from './pages/SalariesPage';
 import AttendancePage from './pages/AttendancePage';
 
+const OtherInvoicesPage = lazy(() => import('./pages/OtherInvoicesPage'));
+const OtherInvoiceCreatePage = lazy(() => import('./pages/OtherInvoiceCreatePage'));
+const OtherInvoiceDetailPage = lazy(() => import('./pages/OtherInvoiceDetailPage'));
+
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
@@ -39,6 +46,18 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
 function SuperadminOnly({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (user?.role !== 'superadmin') return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function PermissionOnly({
+  permission,
+  children,
+}: {
+  permission: Permission;
+  children: React.ReactNode;
+}) {
+  const { user } = useAuth();
+  if (!hasPermission(user, permission)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -64,6 +83,36 @@ export default function App() {
             <Route path="/sales" element={<SalesPage />} />
             <Route path="/sales/new" element={<NewSalePage />} />
             <Route path="/sales/:id" element={<BillPage />} />
+            <Route
+              path="/other-invoices"
+              element={
+                <PermissionOnly permission="other-invoices:view">
+                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoices...</div>}>
+                    <OtherInvoicesPage />
+                  </Suspense>
+                </PermissionOnly>
+              }
+            />
+            <Route
+              path="/other-invoices/new"
+              element={
+                <PermissionOnly permission="other-invoices:create">
+                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice editor...</div>}>
+                    <OtherInvoiceCreatePage />
+                  </Suspense>
+                </PermissionOnly>
+              }
+            />
+            <Route
+              path="/other-invoices/:id"
+              element={
+                <PermissionOnly permission="other-invoices:view">
+                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice...</div>}>
+                    <OtherInvoiceDetailPage />
+                  </Suspense>
+                </PermissionOnly>
+              }
+            />
             <Route path="/reports" element={<ReportsPage />} />
 
             <Route

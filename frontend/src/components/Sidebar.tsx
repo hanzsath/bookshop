@@ -2,6 +2,8 @@ import { NavLink } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Logo from './Logo';
 import { useAuth } from '../lib/auth';
+import { hasPermission } from '../lib/permissions';
+import type { Permission } from '../lib/permissions';
 import {
   IconDashboard,
   IconUsers,
@@ -24,6 +26,7 @@ interface NavItem {
   icon: ReactNode;
   end?: boolean;
   featured?: boolean;
+  permission?: Permission;
 }
 
 const PRIMARY: NavItem[] = [
@@ -43,6 +46,12 @@ const PRIMARY: NavItem[] = [
     to: '/sales',
     label: 'Sales',
     icon: <IconReceipt size={19} />,
+  },
+  {
+    to: '/other-invoices',
+    label: 'Others Billing',
+    icon: <IconReceipt size={19} />,
+    permission: 'other-invoices:view',
   },
   {
     to: '/students',
@@ -85,6 +94,9 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
   const isSuperadmin = user?.role === 'superadmin';
   const isAdmin = user?.role === 'admin';
   const canManageStaff = isSuperadmin || isAdmin;
+  const primary = PRIMARY.filter(
+    (item) => !item.permission || hasPermission(user, item.permission),
+  );
 
   const secondary: NavItem[] = [
     ...SECONDARY_BASE,
@@ -202,7 +214,7 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
         className="min-h-0 flex-1 space-y-7 overflow-x-hidden
           overflow-y-auto px-3 py-5"
       >
-        <NavSection title="Workspace" open={open} items={PRIMARY} />
+        <NavSection title="Workspace" open={open} items={primary} />
         <NavSection title="Management" open={open} items={secondary} />
       </nav>
 
