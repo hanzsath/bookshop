@@ -130,4 +130,108 @@ router.patch(
   }
 );
 
+// ----------------------------------------------------------------
+// Others Billing settings
+// ----------------------------------------------------------------
+
+const DEFAULT_OTHER_INVOICE_SETTINGS = {
+  prefix: 'KE',
+  salesPersonName: null,
+  businessEmail: null,
+  bankAccountDetails: null,
+  bankBranch: null,
+  businessPhone: null,
+};
+
+const OtherInvoiceSettingsSchema = z.object({
+  prefix: z
+    .string()
+    .trim()
+    .min(2)
+    .max(10)
+    .regex(/^[A-Z0-9]+$/, 'Prefix must contain uppercase letters and numbers only'),
+
+  salesPersonName: z.string().trim().max(120).nullable(),
+
+  businessEmail: z
+    .string()
+    .trim()
+    .max(254)
+    .email()
+    .nullable()
+    .or(z.literal('')),
+
+  bankAccountDetails: z.string().trim().max(300).nullable(),
+  bankBranch: z.string().trim().max(150).nullable(),
+  businessPhone: z.string().trim().max(50).nullable(),
+});
+
+// GET /api/settings/other-invoices
+router.get(
+  '/other-invoices',
+  authorize('other-invoices:settings'),
+  async (_req, res) => {
+    const setting = await prisma.appSetting.findUnique({
+      where: { key: 'other_invoice_settings' },
+    });
+
+    const stored = (setting?.value as Record<string, unknown>) ?? {};
+
+    res.json({
+      ...DEFAULT_OTHER_INVOICE_SETTINGS,
+      ...stored,
+    });
+  }
+);
+
+// PATCH /api/settings/other-invoices
+router.patch(
+  '/other-invoices',
+  authorize('other-invoices:settings'),
+  validate(OtherInvoiceSettingsSchema),
+  async (req: AuthRequest, res) => {
+    const payload = {
+      prefix: req.body.prefix,
+      salesPersonName: req.body.salesPersonName || null,
+      businessEmail: req.body.businessEmail || null,
+      bankAccountDetails: req.body.bankAccountDetails || null,
+      bankBranch: req.body.bankBranch || null,
+      businessPhone: req.body.businessPhone || null,
+    };
+
+    const [setting] = await prisma.$transaction([
+      prisma.appSetting.upsert({
+        where: { key: 'other_invoice_settings' },
+        create: {
+          key: 'other_invoice_settings',
+          value: payload,
+          updatedBy: req.user!.id,
+        },
+        update: {
+          value: payload,
+          updatedBy: req.user!.id,
+        },
+      }),
+
+      prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'settings.other_invoice_updated',
+          entityType: 'app_setting',
+          details: {
+            prefix: payload.prefix,
+            salesPersonName: payload.salesPersonName,
+            businessEmail: payload.businessEmail,
+            bankAccountDetailsIncluded: true,
+            bankBranch: payload.bankBranch,
+            businessPhone: payload.businessPhone,
+          },
+        },
+      }),
+    ]);
+
+    res.json(setting.value);
+  }
+);
+
 export default router;
