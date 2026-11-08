@@ -90,6 +90,8 @@ const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
   ]),
 });
 
+const SaleIdSchema = z.object({ id: z.string().uuid() });
+
 // ---- internal: run sale in transaction ----
 
 interface RunSaleArgs {
@@ -293,7 +295,7 @@ async function runSale(args: RunSaleArgs) {
   // inside the same database transaction.
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${student.company.code}))
+      SELECT pg_advisory_xact_lock(hashtext(${student.company.code}))::text
     `;
 
     const saleNumber = await nextSaleNumber(
@@ -617,6 +619,7 @@ router.get(
 router.get(
   '/:id',
   authorize('students:view'),
+  validate(SaleIdSchema, 'params'),
   async (req, res) => {
     const sale = await prisma.sale.findUnique({
       where: { id: req.params.id },
@@ -638,6 +641,7 @@ router.get(
 router.post(
   '/:id/void',
   authorize('sales:void'),
+  validate(SaleIdSchema, 'params'),
   async (req: AuthRequest, res) => {
     const reason = (req.body?.reason as string | undefined)?.trim();
 
@@ -718,6 +722,7 @@ router.post(
 router.get(
   '/:id/pdf',
   authorize('students:view'),
+  validate(SaleIdSchema, 'params'),
   async (req, res, next) => {
     try {
       const { buildBillPdf } = await import('./bill-pdf.js');
