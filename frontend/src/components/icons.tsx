@@ -88,6 +88,12 @@ export const IconCalendar = (p: IconProps) => (
   </svg>
 );
 
+export const IconMenu = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </svg>
+);
+
 /* ---------------- Actions ---------------- */
 
 export const IconPlus = (p: IconProps) => (

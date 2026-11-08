@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, forwardRef } from 'react';
+import { InputHTMLAttributes, forwardRef, useId } from 'react';
 
 interface Props extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -8,10 +8,27 @@ interface Props extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 const Input = forwardRef<HTMLInputElement, Props>(function Input(
-  { label, hint, error, required, className = '', id, ...rest },
+  {
+    label,
+    hint,
+    error,
+    required,
+    className = '',
+    id,
+    'aria-describedby': ariaDescribedBy,
+    'aria-invalid': ariaInvalid,
+    ...rest
+  },
   ref
 ) {
-  const inputId = id ?? rest.name;
+  const generatedId = useId();
+  const inputId = id ?? rest.name ?? generatedId;
+  const hintId = hint && !error ? `${inputId}-hint` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [ariaDescribedBy, errorId ?? hintId]
+    .filter(Boolean)
+    .join(' ') || undefined;
+
   return (
     <div>
       {label && (
@@ -24,9 +41,15 @@ const Input = forwardRef<HTMLInputElement, Props>(function Input(
         ref={ref}
         id={inputId}
         className={`form-input ${error ? 'error' : ''} ${className}`}
+        aria-invalid={error ? true : ariaInvalid}
+        aria-describedby={describedBy}
         {...rest}
       />
-      {error ? <div className="form-error">{error}</div> : hint ? <div className="form-hint">{hint}</div> : null}
+      {error ? (
+        <div id={errorId} className="form-error">{error}</div>
+      ) : hint ? (
+        <div id={hintId} className="form-hint">{hint}</div>
+      ) : null}
     </div>
   );
 });

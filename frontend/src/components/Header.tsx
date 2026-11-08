@@ -10,11 +10,20 @@ import {
   IconBell,
   IconSearch,
   IconX,
+  IconMenu,
 } from './icons';
 import GlobalSearch from './GlobalSearch';
 import Calculator from './Calculator';
 
-export default function Header() {
+interface HeaderProps {
+  mobileNavigationOpen?: boolean;
+  onToggleMobileNavigation?: () => void;
+}
+
+export default function Header({
+  mobileNavigationOpen = false,
+  onToggleMobileNavigation,
+}: HeaderProps = {}) {
   const { user, logout } = useAuth();
   const { companies, active, setActive } = useCompany();
   const navigate = useNavigate();
@@ -152,10 +161,29 @@ export default function Header() {
       className="app-header no-print relative z-30 flex h-16 shrink-0
         items-center justify-between gap-3 border-b px-4
         backdrop-blur-xl transition-colors duration-200
-        sm:gap-4 sm:px-6 lg:px-8"
+        sm:gap-4 sm:px-6 lg:px-8
+        max-sm:h-auto max-sm:min-h-16 max-sm:flex-wrap max-sm:py-2"
     >
       {/* Company switcher */}
-      <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-none">
+      <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:w-full sm:flex-none">
+        {onToggleMobileNavigation && (
+          <button
+            id="mobile-navigation-toggle"
+            type="button"
+            aria-label={mobileNavigationOpen ? 'Close navigation' : 'Open navigation'}
+            aria-controls="main-sidebar-navigation"
+            aria-expanded={mobileNavigationOpen}
+            onClick={() => {
+              setMenuOpen(false);
+              setCompanyMenuOpen(false);
+              setMobileSearchOpen(false);
+              onToggleMobileNavigation();
+            }}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:hidden"
+          >
+            <IconMenu size={18} aria-hidden="true" />
+          </button>
+        )}
         <div className="hidden shrink-0 flex-col gap-0.5 lg:flex">
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
             Workspace
@@ -326,7 +354,7 @@ export default function Header() {
       </div>
 
       {/* Search, calculator, alerts and account */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+      <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:justify-end sm:gap-2.5">
         <div className="hidden min-w-0 sm:block sm:w-48 lg:w-64 xl:w-72">
           <GlobalSearch />
         </div>

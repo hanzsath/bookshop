@@ -1,18 +1,78 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 
 export default function Layout() {
   const [open, setOpen] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const mobileWasOpen = useRef(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 639px)');
+    const updateViewport = () => {
+      setIsMobile(mediaQuery.matches);
+      if (!mediaQuery.matches) setMobileOpen(false);
+    };
+
+    updateViewport();
+    mediaQuery.addEventListener('change', updateViewport);
+    return () => mediaQuery.removeEventListener('change', updateViewport);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) {
+      if (mobileWasOpen.current && isMobile) {
+        document.getElementById('mobile-navigation-toggle')?.focus();
+      }
+      mobileWasOpen.current = false;
+      return;
+    }
+
+    mobileWasOpen.current = true;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.getElementById('mobile-navigation-close')?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMobileOpen(false);
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [mobileOpen, isMobile]);
 
   return (
     <div className="app-shell flex h-screen overflow-hidden bg-slate-50 text-slate-900">
-      <Sidebar open={open} setOpen={setOpen} />
+      {isMobile && mobileOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-950/35 sm:hidden"
+        />
+      )}
+      <Sidebar
+        open={open}
+        setOpen={setOpen}
+        isMobile={isMobile}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
 
-      <div className="app-workspace flex min-w-0 flex-1 flex-col">
+      <div
+        className="app-workspace flex min-w-0 flex-1 flex-col"
+        hidden={mobileOpen}
+      >
         <div className="shrink-0">
-          <Header />
+          <Header
+            mobileNavigationOpen={mobileOpen}
+            onToggleMobileNavigation={() => setMobileOpen((current) => !current)}
+          />
         </div>
 
         <main className="app-main min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">

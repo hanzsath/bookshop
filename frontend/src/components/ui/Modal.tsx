@@ -100,7 +100,7 @@ export default function Modal({
   const width = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-2xl' : 'max-w-md';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
         onClick={onClose}
@@ -112,9 +112,9 @@ export default function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative w-full ${width} rounded-card bg-white shadow-pop`}
+        className={`relative flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden ${width} rounded-card bg-white shadow-pop sm:max-h-[calc(100dvh-2rem)]`}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4">
           <div id={titleId} className="text-sm font-semibold text-slate-900">{title}</div>
           <button
             type="button"
@@ -125,8 +125,12 @@ export default function Modal({
             <IconX size={16} />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
+        <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
+        {footer && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 px-5 py-3">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

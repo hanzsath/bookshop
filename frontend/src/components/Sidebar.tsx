@@ -18,6 +18,7 @@ import {
   IconSettings,
   IconCalendar,
   IconChevronRight,
+  IconX,
 } from './icons';
 
 interface NavItem {
@@ -86,9 +87,18 @@ const SECONDARY_BASE: NavItem[] = [
 interface SidebarProps {
   open: boolean;
   setOpen: (value: boolean) => void;
+  isMobile: boolean;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
 }
 
-export default function Sidebar({ open, setOpen }: SidebarProps) {
+export default function Sidebar({
+  open,
+  setOpen,
+  isMobile,
+  mobileOpen,
+  onCloseMobile,
+}: SidebarProps) {
   const { user } = useAuth();
 
   const isSuperadmin = user?.role === 'superadmin';
@@ -142,18 +152,25 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
       : []),
   ];
 
+  const expanded = open || mobileOpen;
+
   return (
     <aside
+      aria-hidden={isMobile && !mobileOpen}
+      hidden={isMobile && !mobileOpen}
       className={`app-sidebar relative z-40 flex h-screen shrink-0 flex-col
-        overflow-visible border-r transition-[width,background-color,border-color]
+        overflow-visible border-r transition-[width,background-color,border-color,transform]
         duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]
-        ${open ? 'w-60' : 'w-[72px]'}`}
+        ${isMobile
+          ? `fixed inset-y-0 left-0 z-[60] h-dvh w-[min(18rem,calc(100vw-3rem))] shadow-pop ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`
+          : open ? 'w-60' : 'w-[72px]'
+        }`}
     >
       {/* Brand */}
       <div
         className={`relative flex h-16 shrink-0 items-center
           border-b border-slate-300/50
-          ${open ? 'gap-3 px-4' : 'justify-center px-2'}`}
+          ${expanded ? 'gap-3 px-4' : 'justify-center px-2'}`}
       >
         <div
           className="grid h-10 w-10 shrink-0 place-items-center
@@ -166,7 +183,7 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
           <Logo size={28} />
         </div>
 
-        {open && (
+        {expanded && (
           <div className="sidebar-content-in min-w-0 flex-1">
             <p className="truncate text-sm font-bold tracking-tight text-slate-900">
               Bookshop
@@ -192,6 +209,7 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
             transition-[background-color,color,box-shadow,transform]
             duration-200 hover:bg-white/80 hover:text-slate-800
             focus-visible:ring-2 focus-visible:ring-brand-500/50
+            max-sm:hidden
             active:scale-95
             ${
               open
@@ -205,6 +223,16 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
             className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
           />
         </button>
+
+        <button
+          id="mobile-navigation-close"
+          type="button"
+          aria-label="Close navigation"
+          onClick={onCloseMobile}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-white/80 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-brand-500/50 sm:hidden"
+        >
+          <IconX size={17} aria-hidden="true" />
+        </button>
       </div>
 
       {/* Navigation */}
@@ -214,8 +242,8 @@ export default function Sidebar({ open, setOpen }: SidebarProps) {
         className="min-h-0 flex-1 space-y-7 overflow-x-hidden
           overflow-y-auto px-3 py-5"
       >
-        <NavSection title="Workspace" open={open} items={primary} />
-        <NavSection title="Management" open={open} items={secondary} />
+        <NavSection title="Workspace" open={expanded} items={primary} onNavigate={isMobile ? onCloseMobile : undefined} />
+        <NavSection title="Management" open={expanded} items={secondary} onNavigate={isMobile ? onCloseMobile : undefined} />
       </nav>
 
     </aside>
@@ -226,10 +254,12 @@ function NavSection({
   title,
   open,
   items,
+  onNavigate,
 }: {
   title: string;
   open: boolean;
   items: NavItem[];
+  onNavigate?: () => void;
 }) {
   return (
     <div className="space-y-1">
@@ -245,7 +275,7 @@ function NavSection({
       )}
 
       {items.map((item) => (
-        <NavItem key={item.to} item={item} open={open} />
+        <NavItem key={item.to} item={item} open={open} onNavigate={onNavigate} />
       ))}
     </div>
   );
@@ -254,14 +284,17 @@ function NavSection({
 function NavItem({
   item,
   open,
+  onNavigate,
 }: {
   item: NavItem;
   open: boolean;
+  onNavigate?: () => void;
 }) {
   return (
     <NavLink
       to={item.to}
       end={item.end}
+      onClick={onNavigate}
       title={!open ? item.label : undefined}
       aria-label={!open ? item.label : undefined}
       className={({ isActive }) => {

@@ -38,11 +38,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           return (
             <div
               key={t.id}
+              role={t.tone === 'error' ? 'alert' : 'status'}
+              aria-atomic="true"
               className={`pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-lg border ${tone} px-3 py-2 shadow-pop`}
             >
               <Icon size={16} className="mt-0.5 shrink-0" />
               <div className="flex-1 text-sm">{t.message}</div>
-              <button onClick={() => remove(t.id)} className="text-current/60 hover:text-current">
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => remove(t.id)}
+                className="text-current/60 hover:text-current"
+              >
                 <IconX size={14} />
               </button>
             </div>
