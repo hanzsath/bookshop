@@ -7,6 +7,7 @@ import type { Permission } from '../lib/permissions';
 import {
   IconDashboard,
   IconUsers,
+  IconLock,
   IconBox,
   IconPackage,
   IconReceipt,
@@ -147,6 +148,11 @@ export default function Sidebar({
             to: '/users',
             label: 'Users',
             icon: <IconUsers size={19} />,
+          },
+          {
+            to: '/permissions',
+            label: 'Permission manager',
+            icon: <IconLock size={19} />,
           },
         ]
       : []),

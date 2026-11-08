@@ -17,6 +17,7 @@ import SalesPage from './pages/SalesPage';
 import NewSalePage from './pages/NewSalePage';
 import BillPage from './pages/BillPage';
 import UsersPage from './pages/UsersPage';
+import PermissionsPage from './pages/PermissionsPage';
 import EmployeesPage from './pages/EmployeesPage';
 import ReportsPage from './pages/ReportsPage';
 import AuditPage from './pages/AuditPage';
@@ -161,6 +162,14 @@ export default function App() {
               element={
                 <SuperadminOnly>
                   <UsersPage />
+                </SuperadminOnly>
+              }
+            />
+            <Route
+              path="/permissions"
+              element={
+                <SuperadminOnly>
+                  <PermissionsPage />
                 </SuperadminOnly>
               }
             />
