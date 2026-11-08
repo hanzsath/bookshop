@@ -1,12 +1,15 @@
 import { Router } from 'express';
 import { prisma } from '../../config/database.js';
-import { authenticate } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { authorizeCompany } from '../../middleware/authorize-company.js';
 
 const router = Router();
 router.use(authenticate);
 
-router.get('/summary', authorize('students:view'), async (req, res) => {
+router.get(
+  '/summary',
+  authorizeCompany('students:view', (req) => req.query.companyId as string | undefined),
+  async (req: AuthRequest, res) => {
   const companyId = req.query.companyId as string | undefined;
   if (!companyId) return res.status(400).json({ error: 'companyId required' });
 
@@ -40,6 +43,7 @@ router.get('/summary', authorize('students:view'), async (req, res) => {
     lowStockAlerts: lowStock,
     recentSales,
   });
-});
+  },
+);
 
 export default router;

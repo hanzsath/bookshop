@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
-import { authenticate } from '../../middleware/authenticate.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
+import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
@@ -21,6 +22,38 @@ function parseRange(from: string, to: string) {
   return { fromDate, toDate };
 }
 
+async function getAccessibleCompanyIds(
+  req: AuthRequest
+): Promise<string[] | undefined> {
+  if (req.user!.role === 'superadmin') return undefined;
+
+  const memberships = await prisma.userCompany.findMany({
+    where: {
+      userId: req.user!.id,
+      company: { isActive: true },
+    },
+    select: { companyId: true },
+  });
+
+  // Apply effective company permissions, including explicit deny overrides.
+  const accessibleCompanyIds = await Promise.all(
+    memberships.map(async ({ companyId }) => {
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId,
+        permission: 'students:view',
+      });
+
+      return allowed ? companyId : null;
+    })
+  );
+
+  return accessibleCompanyIds.filter(
+    (companyId): companyId is string => companyId !== null
+  );
+}
+
 // ============================================================
 // 1. Sales by company
 // ============================================================
@@ -28,10 +61,12 @@ router.get(
   '/sales-by-company',
   authorize('reports:view'),
   validate(RangeSchema, 'query'),
-  async (req, res) => {
+  async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
+    const companyIds = await getAccessibleCompanyIds(req);
 
     const companies = await prisma.company.findMany({
+      where: companyIds ? { id: { in: companyIds } } : undefined,
       orderBy: { name: 'asc' },
       include: {
         sales: {
@@ -85,15 +120,17 @@ router.get(
 // ============================================================
 router.get(
   '/profit',
-  authorize('reports:view'),
+  authorize('finance:view'),
   validate(RangeSchema, 'query'),
-  async (req, res) => {
+  async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
+    const companyIds = await getAccessibleCompanyIds(req);
 
-    // Revenue & COGS from sale items in completed sales
+    // Revenue & COGS from completed sales in assigned companies
     const saleItems = await prisma.saleItem.findMany({
       where: {
         sale: {
+          companyId: companyIds ? { in: companyIds } : undefined,
           status: 'completed',
           completedAt: { gte: fromDate, lte: toDate },
         },
@@ -180,12 +217,14 @@ router.get(
   '/items',
   authorize('reports:view'),
   validate(RangeSchema, 'query'),
-  async (req, res) => {
+  async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
+    const companyIds = await getAccessibleCompanyIds(req);
 
     const saleItems = await prisma.saleItem.findMany({
       where: {
         sale: {
+          companyId: companyIds ? { in: companyIds } : undefined,
           status: 'completed',
           completedAt: { gte: fromDate, lte: toDate },
         },
@@ -317,12 +356,30 @@ const ExportRangeSchema = z.object({
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
+const ExportCompanyParamsSchema = z.object({
+  companyId: z.string().uuid(),
+});
+
 router.get(
   '/export/company/:companyId',
   authorize('reports:view'),
+  validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
-  async (req, res, next) => {
+  async (req: AuthRequest, res, next) => {
     try {
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: req.params.companyId,
+        permission: 'students:view',
+      });
+
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'You do not have permission to export this company',
+        });
+      }
+
       const { buildCompanyMatrixWorkbook } = await import('./exports.js');
       const result = await buildCompanyMatrixWorkbook(
         req.params.companyId,
@@ -359,12 +416,14 @@ router.get(
   '/export/items',
   authorize('reports:view'),
   validate(ExportRangeSchema, 'query'),
-  async (req, res, next) => {
+  async (req: AuthRequest, res, next) => {
     try {
+      const companyIds = await getAccessibleCompanyIds(req);
       const { buildItemsPerformanceWorkbook } = await import('./exports.js');
       const result = await buildItemsPerformanceWorkbook(
         req.query.from as string,
-        req.query.to as string
+        req.query.to as string,
+        companyIds
       );
 
       res.setHeader(
@@ -389,9 +448,23 @@ router.get(
 router.get(
   '/export/sales/:companyId',
   authorize('reports:view'),
+  validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
-  async (req, res, next) => {
+  async (req: AuthRequest, res, next) => {
     try {
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: req.params.companyId,
+        permission: 'students:view',
+      });
+
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'You do not have permission to export this company',
+        });
+      }
+
       const { buildSalesPdf } = await import('./sales-pdf.js');
       const result = await buildSalesPdf(
         req.params.companyId,

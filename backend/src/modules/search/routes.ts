@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
@@ -10,18 +10,20 @@ router.use(authenticate);
 
 const QuerySchema = z.object({
   q: z.string().min(1).max(100),
-  companyId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
   limit: z.coerce.number().min(1).max(30).default(10),
 });
 
 router.get(
   '/',
-  authorize('students:view'),
   validate(QuerySchema, 'query'),
+  authorizeCompany('students:view', (req) =>
+    (req.query as any).companyId
+  ),
   async (req, res) => {
     const { q, companyId, limit } = req.query as any;
 
-    // Student search — scoped to company when provided
+    // Both searches are restricted to the authorized company.
     const studentWhere: any = {
       isActive: true,
       OR: [
@@ -31,7 +33,7 @@ router.get(
         { email: { contains: q, mode: 'insensitive' } },
       ],
     };
-    if (companyId) studentWhere.companyId = companyId;
+    studentWhere.companyId = companyId;
 
     // Sale search — by invoice number OR by the student's name/number
     const saleWhere: any = {
@@ -41,7 +43,7 @@ router.get(
         { student: { fullName: { contains: q, mode: 'insensitive' } } },
       ],
     };
-    if (companyId) saleWhere.companyId = companyId;
+    saleWhere.companyId = companyId;
 
     const [students, sales] = await Promise.all([
       prisma.student.findMany({

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorizeCompany } from '../../middleware/authorize-company.js';
+import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 import {
   calculateSaleTotals,
@@ -91,6 +92,11 @@ const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
 });
 
 const SaleIdSchema = z.object({ id: z.string().uuid() });
+
+const SalesSearchSchema = z.object({
+  companyId: z.string().uuid(),
+  studentId: z.string().uuid().optional(),
+});
 
 // ---- internal: run sale in transaction ----
 
@@ -436,8 +442,10 @@ async function runSale(args: RunSaleArgs) {
 
 router.post(
   '/',
-  authorize('sales:create'),
   validate(CreateSaleSchema),
+  authorizeCompany('sales:create', (req) =>
+    (req.body as any).companyId
+  ),
   async (req: AuthRequest, res, next) => {
     try {
       const {
@@ -484,8 +492,10 @@ router.post(
 
 router.post(
   '/with-student',
-  authorize('sales:create'),
   validate(CreateSaleWithStudentSchema),
+  authorizeCompany('sales:create', (req) =>
+    (req.body as any).companyId
+  ),
   async (req: AuthRequest, res, next) => {
     try {
       const {
@@ -503,6 +513,21 @@ router.post(
       if (student.mode === 'existing') {
         studentId = student.studentId;
       } else {
+        // Creating a sale does not automatically grant permission
+        // to create a new student in that company.
+        const canCreateStudent = await hasCompanyPermission({
+          userId: req.user!.id,
+          role: req.user!.role,
+          companyId,
+          permission: 'students:edit',
+        });
+
+        if (!canCreateStudent) {
+          return res.status(403).json({
+            error: 'You do not have permission to create students in this company',
+          });
+        }
+
         const company = await prisma.company.findUnique({
           where: { id: companyId },
         });
@@ -594,14 +619,19 @@ router.post(
 
 router.get(
   '/',
-  authorize('students:view'),
+  validate(SalesSearchSchema, 'query'),
+  authorizeCompany('students:view', (req) =>
+    (req.query as any).companyId
+  ),
   async (req, res) => {
-    const companyId = req.query.companyId as string | undefined;
-    const studentId = req.query.studentId as string | undefined;
+    const { companyId, studentId } = req.query as {
+      companyId: string;
+      studentId?: string;
+    };
 
     const sales = await prisma.sale.findMany({
       where: {
-        ...(companyId ? { companyId } : {}),
+        companyId,
         ...(studentId ? { studentId } : {}),
       },
       include: {
@@ -618,9 +648,8 @@ router.get(
 
 router.get(
   '/:id',
-  authorize('students:view'),
   validate(SaleIdSchema, 'params'),
-  async (req, res) => {
+  async (req: AuthRequest, res) => {
     const sale = await prisma.sale.findUnique({
       where: { id: req.params.id },
       include: {
@@ -634,13 +663,25 @@ router.get(
       return res.status(404).json({ error: 'Not found' });
     }
 
+    const allowed = await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId: sale.companyId,
+      permission: 'students:view',
+    });
+
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to access this sale',
+      });
+    }
+
     res.json(sale);
   },
 );
 
 router.post(
   '/:id/void',
-  authorize('sales:void'),
   validate(SaleIdSchema, 'params'),
   async (req: AuthRequest, res) => {
     const reason = (req.body?.reason as string | undefined)?.trim();
@@ -660,6 +701,19 @@ router.post(
 
     if (!sale) {
       return res.status(404).json({ error: 'Not found' });
+    }
+
+    const allowed = await hasCompanyPermission({
+      userId,
+      role: req.user!.role,
+      companyId: sale.companyId,
+      permission: 'sales:void',
+    });
+
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to void this sale',
+      });
     }
 
     if (sale.status === 'void') {
@@ -721,10 +775,33 @@ router.post(
 
 router.get(
   '/:id/pdf',
-  authorize('students:view'),
   validate(SaleIdSchema, 'params'),
-  async (req, res, next) => {
+  async (req: AuthRequest, res, next) => {
     try {
+      const sale = await prisma.sale.findUnique({
+        where: { id: req.params.id },
+        select: { companyId: true },
+      });
+
+      if (!sale) {
+        return res.status(404).json({
+          error: 'Sale not found',
+        });
+      }
+
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: sale.companyId,
+        permission: 'students:view',
+      });
+
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'You do not have permission to access this bill',
+        });
+      }
+
       const { buildBillPdf } = await import('./bill-pdf.js');
       const result = await buildBillPdf(req.params.id);
 

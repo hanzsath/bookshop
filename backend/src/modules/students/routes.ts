@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { hasCompanyPermission } from '../../lib/company-permissions.js';
+import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
@@ -48,7 +49,7 @@ const UpdateSchema = z.object({
 
 const SearchSchema = z.object({
   q: z.string().optional(),
-  companyId: z.string().uuid().optional(),
+  companyId: z.string().uuid(),
   includeInactive: z
     .union([z.boolean(), z.enum(['true', 'false'])])
     .optional()
@@ -63,8 +64,10 @@ const SearchSchema = z.object({
 
 router.get(
   '/',
-  authorize('students:view'),
   validate(SearchSchema, 'query'),
+  authorizeCompany('students:view', (req) =>
+    (req.query as any).companyId
+  ),
   async (req, res) => {
     const { q, companyId, includeInactive, limit, offset } = req.query as any;
 
@@ -100,8 +103,10 @@ router.get(
 
 router.post(
   '/',
-  authorize('students:edit'),
   validate(CreateSchema),
+  authorizeCompany('students:edit', (req) =>
+    (req.body as any).companyId
+  ),
   async (req: AuthRequest, res) => {
     const { companyId, studentNumber, fullName, phone, email, address, notes } = req.body;
 
@@ -160,12 +165,27 @@ router.post(
 // GET /:id — single student
 // ----------------------------------------------------------------
 
-router.get('/:id', authorize('students:view'), async (req, res) => {
+router.get('/:id', async (req: AuthRequest, res) => {
   const student = await prisma.student.findUnique({
     where: { id: req.params.id },
     include: { company: true },
   });
+
   if (!student) return res.status(404).json({ error: 'Not found' });
+
+  const allowed = await hasCompanyPermission({
+    userId: req.user!.id,
+    role: req.user!.role,
+    companyId: student.companyId,
+    permission: 'students:view',
+  });
+
+  if (!allowed) {
+    return res.status(403).json({
+      error: 'You do not have permission to access this student',
+    });
+  }
+
   res.json(student);
 });
 
@@ -175,7 +195,6 @@ router.get('/:id', authorize('students:view'), async (req, res) => {
 
 router.patch(
   '/:id',
-  authorize('students:edit'),
   validate(UpdateSchema),
   async (req: AuthRequest, res) => {
     const { id } = req.params;
@@ -185,6 +204,19 @@ router.patch(
       include: { company: true },
     });
     if (!existing) return res.status(404).json({ error: 'Not found' });
+
+    const allowed = await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId: existing.companyId,
+      permission: 'students:edit',
+    });
+
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to edit this student',
+      });
+    }
 
     // If changing studentNumber, verify uniqueness within the same company
     if (req.body.studentNumber && req.body.studentNumber.trim() !== existing.studentNumber) {

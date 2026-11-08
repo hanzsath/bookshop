@@ -331,7 +331,8 @@ export async function buildCompanyMatrixWorkbook(
 // ----------------------------------------------------------------
 export async function buildItemsPerformanceWorkbook(
   from: string,
-  to: string
+  to: string,
+  companyIds?: string[]
 ): Promise<{ buffer: Buffer; filename: string; rowCount: number }> {
   const fromDate = new Date(`${from}T00:00:00.000Z`);
   const toDate = new Date(`${to}T23:59:59.999Z`);
@@ -339,6 +340,7 @@ export async function buildItemsPerformanceWorkbook(
   const saleItems = await prisma.saleItem.findMany({
     where: {
       sale: {
+        companyId: companyIds ? { in: companyIds } : undefined,
         status: 'completed',
         completedAt: { gte: fromDate, lte: toDate },
       },
@@ -400,7 +402,7 @@ export async function buildItemsPerformanceWorkbook(
   const dataStartRow = writeHeadBlock(
     ws,
     business,
-    'Item Performance Report — All Companies',
+    companyIds ? 'Item Performance Report — Assigned Companies' : 'Item Performance Report — All Companies',
     from,
     to,
     totalColumns,

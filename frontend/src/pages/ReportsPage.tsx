@@ -167,6 +167,8 @@ async function downloadFile(
 }
 
 export default function ReportsPage() {
+  const { user } = useAuth();
+  const canViewProfit = user?.role === 'superadmin' || user?.role === 'admin';
   const [tab, setTab] = useState<Tab>('sales');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
@@ -205,13 +207,15 @@ export default function ReportsPage() {
           onClick={() => setTab('sales')}
           id="sales"
         />
-        <TabBtn
-          label="Profit"
-          icon={<IconTrendUp size={16} />}
-          active={tab === 'profit'}
-          onClick={() => setTab('profit')}
-          id="profit"
-        />
+        {canViewProfit && (
+          <TabBtn
+            label="Profit"
+            icon={<IconTrendUp size={16} />}
+            active={tab === 'profit'}
+            onClick={() => setTab('profit')}
+            id="profit"
+          />
+        )}
         <TabBtn
           label="Items"
           icon={<IconBox size={16} />}
@@ -301,7 +305,7 @@ export default function ReportsPage() {
           aria-labelledby={`report-tab-${tab}`}
         >
           {tab === 'sales' && <SalesTab from={from} to={to} />}
-          {tab === 'profit' && <ProfitTab from={from} to={to} />}
+          {tab === 'profit' && canViewProfit && <ProfitTab from={from} to={to} />}
           {tab === 'items' && <ItemsTab from={from} to={to} />}
         </div>
       )}

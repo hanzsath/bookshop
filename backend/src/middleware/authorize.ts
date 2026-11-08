@@ -10,6 +10,8 @@ export const PERMISSIONS: Record<string, string[]> = {
   'items:edit': ['superadmin', 'admin'],
   'salaries:enter': ['superadmin', 'admin'],
   'reports:view': ['superadmin', 'admin', 'user', 'viewer'],
+  'finance:view': ['superadmin', 'admin'],
+
   'exports:create': ['superadmin', 'admin', 'user'],
   'students:view': ['superadmin', 'admin', 'user', 'viewer'],
   'students:edit': ['superadmin', 'admin', 'user'],

@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
-import { authenticate } from '../../middleware/authenticate.js';
+import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
+import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
@@ -35,12 +36,27 @@ const UpdateSchema = z.object({
   packingCharge: packingChargeSchema.optional(),
 });
 
-router.get('/', authorize('students:view'), async (req, res) => {
+router.get('/', authorize('students:view'), async (req: AuthRequest, res) => {
   const filter = (req.query.filter as string) || 'all';
 
   const where: any = {};
   if (filter === 'active') where.isActive = true;
   else if (filter === 'inactive') where.isActive = false;
+
+  // Non-superadmins only see companies assigned to their account.
+  if (req.user!.role !== 'superadmin') {
+    where.userAccess = {
+      some: {
+        userId: req.user!.id,
+        permissions: {
+          none: {
+            permission: 'students:view',
+            effect: 'deny',
+          },
+        },
+      },
+    };
+  }
 
   const companies = await prisma.company.findMany({
     where,
@@ -74,12 +90,26 @@ router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req
   }
 });
 
-router.get('/:id', authorize('students:view'), async (req, res) => {
+router.get('/:id', authorize('students:view'), async (req: AuthRequest, res) => {
   const company = await prisma.company.findUnique({
     where: { id: req.params.id },
     include: { _count: { select: { students: true, sales: true } } },
   });
   if (!company) return res.status(404).json({ error: 'Not found' });
+
+  const allowed = await hasCompanyPermission({
+    userId: req.user!.id,
+    role: req.user!.role,
+    companyId: company.id,
+    permission: 'students:view',
+  });
+
+  if (!allowed) {
+    return res.status(403).json({
+      error: 'You do not have permission to access this company',
+    });
+  }
+
   res.json(company);
 });
 
