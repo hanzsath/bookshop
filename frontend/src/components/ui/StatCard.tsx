@@ -20,9 +20,9 @@ const toneMap: Record<
   }
 > = {
   brand: {
-    icon: 'bg-indigo-50 text-indigo-600 ring-indigo-100/80',
-    accent: 'bg-indigo-500',
-    glow: 'group-hover:bg-indigo-50/60',
+    icon: 'bg-brand-50 text-brand-700 ring-brand-100/80',
+    accent: 'bg-brand-500',
+    glow: 'group-hover:bg-brand-50/60',
   },
   emerald: {
     icon: 'bg-emerald-50 text-emerald-600 ring-emerald-100/80',

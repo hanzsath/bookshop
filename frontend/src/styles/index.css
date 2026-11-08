@@ -218,15 +218,20 @@
   }
 
   .app-sidebar {
-    background: rgb(255 255 255 / 96%);
-    border-right-color: #e9edf5;
-    box-shadow: 4px 0 24px rgb(30 41 59 / 2%);
+    background: linear-gradient(
+      180deg,
+      #e9eef7 0%,
+      #e5ebf5 48%,
+      #e9eef7 100%
+    );
+    border-right-color: #d6deeb;
+    box-shadow: 5px 0 24px rgb(30 41 59 / 4%);
   }
 
   .app-header {
-    background: rgb(255 255 255 / 92%);
-    border-bottom-color: #e9edf5;
-    box-shadow: 0 2px 12px rgb(30 41 59 / 2%);
+    background: rgb(255 255 255 / 94%);
+    border-bottom-color: #e4eaf3;
+    box-shadow: 0 2px 14px rgb(30 41 59 / 3%);
   }
 
   .app-main {
@@ -264,25 +269,17 @@
 
   /* Respect reduced-motion preferences */
   @media (prefers-reduced-motion: reduce) {
-    .app-sidebar nav a {
-      transition: none;
+    .app-sidebar,
+    .app-sidebar a,
+    .app-sidebar button,
+    .app-sidebar a span {
+      transition: none !important;
     }
   }
 }
 
-/* Soft desktop sidebar theme */
+/* Sidebar navigation scrollbar */
 @layer components {
-  .app-sidebar {
-    background: linear-gradient(
-      180deg,
-      #e9eef7 0%,
-      #e5ebf5 48%,
-      #e9eef7 100%
-    );
-    border-right-color: #d6deeb;
-    box-shadow: 5px 0 24px rgb(30 41 59 / 4%);
-  }
-
   .app-sidebar nav {
     scrollbar-width: thin;
     scrollbar-color: #c3cede transparent;
@@ -309,14 +306,6 @@
     outline-offset: 2px;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .app-sidebar,
-    .app-sidebar a,
-    .app-sidebar button,
-    .app-sidebar a span {
-      transition: none !important;
-    }
-  }
 }
 
 @layer components {
@@ -363,12 +352,6 @@
 
 /* Header dropdown polish */
 @layer components {
-  .app-header {
-    background: rgb(255 255 255 / 94%);
-    border-bottom-color: #e4eaf3;
-    box-shadow: 0 2px 14px rgb(30 41 59 / 3%);
-  }
-
   .header-dropdown {
     animation: header-dropdown-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
     transform-origin: top;
