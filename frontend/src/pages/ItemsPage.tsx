@@ -380,7 +380,7 @@ export default function ItemsPage() {
     }
   }
 
-  // Inventory summary and search
+  // Catalogue search
   const filtered = useMemo(() => {
     const query = q.trim().toLocaleLowerCase();
     const base = showInactive
@@ -404,100 +404,36 @@ export default function ItemsPage() {
     );
   }, [items, q, showInactive]);
 
-  const inventorySummary = useMemo(() => {
-    const activeItems = items.filter((item) => item.isActive !== false);
-
-    return activeItems.reduce(
-      (summary, item) => {
-        const stock = item.inventory?.quantity ?? 0;
-        const threshold = item.inventory?.lowStockThreshold ?? 10;
-
-        summary.total += 1;
-        if (stock <= 0) summary.outOfStock += 1;
-        else if (stock <= threshold) summary.lowStock += 1;
-        return summary;
-      },
-      { total: 0, lowStock: 0, outOfStock: 0 },
-    );
-  }, [items]);
-
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <div className="items-page space-y-5 sm:space-y-6">
       <PageHeader
-        title="Items & Inventory"
-        subtitle="Manage your shared catalogue, prices and stock levels."
+        title="Item catalogue"
+        subtitle="Manage item names, pricing and billing availability."
       />
 
-      <section aria-label="Inventory overview" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-brand-100 bg-brand-50/60 px-4 py-4 sm:px-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-600">Active items</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
-                {loading ? '—' : inventorySummary.total.toLocaleString()}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-brand-600 shadow-sm ring-1 ring-brand-100">
-              <IconBox size={19} />
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">In your shared catalogue</p>
-        </div>
-
-        <div className="rounded-2xl border border-amber-100 bg-amber-50/60 px-4 py-4 sm:px-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-600">Low stock</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
-                {loading ? '—' : inventorySummary.lowStock.toLocaleString()}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-amber-600 shadow-sm ring-1 ring-amber-100">
-              <IconWarning size={19} />
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">At or below their alert level</p>
-        </div>
-
-        <div className="rounded-2xl border border-rose-100 bg-rose-50/60 px-4 py-4 sm:px-5">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-slate-600">Out of stock</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">
-                {loading ? '—' : inventorySummary.outOfStock.toLocaleString()}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-white text-rose-600 shadow-sm ring-1 ring-rose-100">
-              <IconBox size={19} />
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">Items that need replenishing</p>
-        </div>
-      </section>
-
       {canEditItems && (
-      <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
-        <div className="flex items-center gap-3 border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
-          <div className="rounded-xl bg-brand-50 p-2.5 text-brand-600 ring-1 ring-brand-100/80">
+      <section className="card overflow-hidden border-emerald-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.045)]">
+        <div className="flex items-center gap-3 border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 sm:px-5">
+          <div className="rounded-lg bg-emerald-700 p-2 text-white shadow-sm">
             <IconPlus size={18} />
           </div>
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               Add new item
             </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              Add an item, its prices and opening stock.
+            <p className="mt-0.5 text-xs text-slate-600">
+              Add an item and set its names and prices.
             </p>
           </div>
         </div>
 
-        <form onSubmit={submit} className="space-y-5 bg-white/70 p-5 sm:p-6">
+        <form onSubmit={submit} className="space-y-3 bg-white p-4 sm:p-5">
           <div>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
               Item details
             </h3>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label htmlFor="item-sku" className="form-label">
                   SKU <span className="text-rose-500">*</span>
@@ -547,12 +483,12 @@ export default function ItemsPage() {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-5">
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="border-t border-slate-100 pt-3">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
               Pricing
             </h3>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label htmlFor="item-cost" className="form-label">
                   Cost price (LKR) <span className="text-rose-500">*</span>
@@ -610,14 +546,14 @@ export default function ItemsPage() {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-5">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="border-t border-slate-100 pt-3">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
               Inventory
             </h3>
-            <p className="mb-3 text-sm text-slate-500">
-              Opening stock sets the starting inventory quantity and records an opening stock movement when above zero.
+            <p className="mb-2 text-xs text-slate-500">
+              Set the starting quantity and low-stock alert.
             </p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="item-opening-stock" className="form-label">
                   Opening stock quantity
@@ -653,35 +589,35 @@ export default function ItemsPage() {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-5">
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="border-t border-slate-100 pt-3">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
               Availability
             </h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label htmlFor="item-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+              <label htmlFor="item-active" className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5">
                 <input
                   id="item-active"
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                 />
                 <span>
                   <span className="block text-sm font-medium text-slate-800">Active item</span>
-                  <span className="mt-1 block text-xs leading-5 text-slate-500">Inactive items are unavailable in new sales and can be reactivated later.</span>
+                  <span className="mt-0.5 block text-xs leading-4 text-slate-500">Unavailable in new sales until reactivated.</span>
                 </span>
               </label>
-              <label htmlFor="item-student-billing" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
+              <label htmlFor="item-student-billing" className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5">
                 <input
                   id="item-student-billing"
                   type="checkbox"
                   checked={form.studentBillingEnabled}
                   onChange={(event) => setForm((current) => ({ ...current, studentBillingEnabled: event.target.checked }))}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                 />
                 <span>
                   <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
-                  <span className="mt-1 block text-xs leading-5 text-slate-500">Turning this off does not deactivate the item or remove it from Others Billing.</span>
+                  <span className="mt-0.5 block text-xs leading-4 text-slate-500">Controls availability in student billing only.</span>
                 </span>
               </label>
             </div>
@@ -697,11 +633,11 @@ export default function ItemsPage() {
             </div>
           )}
 
-          <div className="flex justify-end border-t border-slate-100 pt-4">
+          <div className="flex justify-end border-t border-slate-100 pt-3">
             <button
               type="submit"
               disabled={saving}
-              className="btn-primary min-w-36 justify-center disabled:cursor-not-allowed disabled:opacity-60"
+              className="btn-primary min-h-10 min-w-36 justify-center bg-emerald-700 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <IconPlus size={16} />
               {saving ? 'Adding…' : 'Add item'}
@@ -712,10 +648,10 @@ export default function ItemsPage() {
       )}
 
       {/* Catalogue table */}
-      <section className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
-        <div className="flex flex-col gap-4 border-b border-slate-100 bg-white/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section className="card overflow-hidden border-slate-200/80 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
-            <h2 className="font-semibold text-slate-900">Item catalogue</h2>
+            <h2 className="font-semibold text-slate-900">Catalogue</h2>
             <p className="mt-1 text-sm text-slate-500">
               {filtered.length} of {items.length} items
             </p>
@@ -727,7 +663,7 @@ export default function ItemsPage() {
                 type="checkbox"
                 checked={showInactive}
                 onChange={(e) => setShowInactive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
               />
               Show inactive
             </label>
@@ -786,7 +722,7 @@ export default function ItemsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base min-w-[1040px]">
+            <table className="table-base min-w-[800px]">
               <thead>
                 <tr>
                   <th>SKU</th>
@@ -794,47 +730,20 @@ export default function ItemsPage() {
                   <th className="table-num">Cost</th>
                   <th className="table-num">Market</th>   {/* NEW */}
                   <th className="table-num">Selling</th>
-                  <th className="table-num">Stock</th>
-                  <th>Status</th>
-                  <th>Student Billing</th>
+                  <th>Student billing</th>
                   {canEditItems && <th className="w-36 text-right">Actions</th>}
                 </tr>
               </thead>
 
               <tbody>
                 {filtered.map((item) => {
-                  const stock = item.inventory?.quantity ?? 0;
-                  const threshold = item.inventory?.lowStockThreshold ?? 10;
                   const inactive = item.isActive === false;
-                  const discount = discountPercent(item);          // NEW
-
-                  const status = inactive
-                    ? 'inactive'
-                    : stock <= 0
-                      ? 'out'
-                      : stock <= threshold
-                        ? 'low'
-                        : 'healthy';
-
-                  const statusClasses: Record<string, string> = {
-                    inactive: 'bg-slate-100 text-slate-500 ring-slate-300/30',
-                    out: 'bg-rose-50 text-rose-700 ring-rose-600/10',
-                    low: 'bg-amber-50 text-amber-700 ring-amber-600/10',
-                    healthy:
-                      'bg-emerald-50 text-emerald-700 ring-emerald-600/10',
-                  };
-
-                  const statusLabel: Record<string, string> = {
-                    inactive: 'Inactive',
-                    out: 'Out of stock',
-                    low: 'Low stock',
-                    healthy: 'In stock',
-                  };
+                  const discount = discountPercent(item);
 
                   return (
                     <tr
                       key={item.id}
-                      className={`transition-colors hover:bg-slate-50/80 ${
+                      className={`transition-colors hover:bg-emerald-50/30 ${
                         inactive ? 'opacity-60' : ''
                       }`}
                     >
@@ -856,7 +765,6 @@ export default function ItemsPage() {
                         {formatMoney(item.costPrice)}
                       </td>
 
-                      {/* NEW: market price column with discount badge */}
                       <td className="table-num whitespace-nowrap text-slate-600">
                         {item.marketPrice == null || item.marketPrice === '' ? (
                           <span className="text-xs text-slate-400">—</span>
@@ -867,7 +775,7 @@ export default function ItemsPage() {
                               {formatMoney(item.marketPrice)}
                             </span>
                             {discount !== null && (
-                              <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/10">
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                                 -{discount}%
                               </span>
                             )}
@@ -882,35 +790,8 @@ export default function ItemsPage() {
                         </span>
                       </td>
 
-                      <td className="table-num whitespace-nowrap">
-                        <span
-                          className={`font-semibold tabular-nums ${
-                            inactive
-                              ? 'text-slate-500'
-                              : stock <= 0
-                                ? 'text-rose-600'
-                                : stock <= threshold
-                                  ? 'text-amber-700'
-                                  : 'text-slate-700'
-                          }`}
-                        >
-                          {stock.toLocaleString()}
-                        </span>
-                        <div className="mt-0.5 text-left text-[11px] text-slate-400">
-                          Alert at {threshold}
-                        </div>
-                      </td>
-
                       <td>
-                        <span
-                          className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${statusClasses[status]}`}
-                        >
-                          {statusLabel[status]}
-                        </span>
-                      </td>
-
-                      <td>
-                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                        <span className={`inline-flex whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
                           {item.studentBillingEnabled ? 'Enabled' : 'Disabled'}
                         </span>
                       </td>
@@ -1155,10 +1036,6 @@ export default function ItemsPage() {
               </label>
             </div>
 
-            <p className="text-xs text-slate-500">
-              Current stock: {editTarget.inventory?.quantity ?? 0} units
-            </p>
-
             {editErr && (
               <div
                 role="alert"
@@ -1214,12 +1091,6 @@ export default function ItemsPage() {
               <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
                 <span className="font-mono text-slate-500">
                   {deleteTarget.sku}
-                </span>
-                <span className="text-slate-600">
-                  Stock:{' '}
-                  <strong>
-                    {deleteTarget.inventory?.quantity ?? 0}
-                  </strong>
                 </span>
               </div>
             </div>

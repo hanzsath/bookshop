@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE public.items
+ADD COLUMN student_billing_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+
+COMMIT;
