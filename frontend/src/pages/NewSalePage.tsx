@@ -47,6 +47,26 @@ interface StockShortage {
 
 type StudentMode = 'new' | 'existing';
 
+function parseMoneyToCents(value: string | number): number {
+  const normalized = String(value).trim();
+
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
+    return Number.NaN;
+  }
+
+  const [whole, fraction = ''] = normalized.split('.');
+  const cents =
+    Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
+
+  return Number.isSafeInteger(cents) ? cents : Number.NaN;
+}
+
+function formatCents(cents: number): string {
+  return Number.isSafeInteger(cents)
+    ? (cents / 100).toFixed(2)
+    : '—';
+}
+
 export default function NewSalePage() {
   const { active, loading } = useCompany();
   const { user } = useAuth();
@@ -140,7 +160,7 @@ export default function NewSalePage() {
 
     const defaultPacking =
       active?.packingChargeEnabled && active.packingCharge != null
-        ? Number(active.packingCharge).toFixed(2)
+        ? formatCents(parseMoneyToCents(active.packingCharge))
         : '0.00';
 
     setPackingCharge(defaultPacking);
@@ -261,13 +281,13 @@ export default function NewSalePage() {
     .filter((issue): issue is string => issue !== null);
   const hasInvalidSelectedItems = invalidSelectedItemMessages.length > 0;
 
-  const subtotal = useMemo(
+  const subtotalCents = useMemo(
     () =>
-      selectedLines.reduce(
-        (sum, line) =>
-          sum + Number(line.item.sellingPrice) * line.quantity,
-        0,
-      ),
+      selectedLines.reduce((sum, line) => {
+        const unitPriceCents = parseMoneyToCents(line.item.sellingPrice);
+
+        return sum + unitPriceCents * line.quantity;
+      }, 0),
     [selectedLines],
   );
 
@@ -276,11 +296,11 @@ export default function NewSalePage() {
     0,
   );
 
-  const packing = active?.packingChargeEnabled
-    ? Number(packingCharge) || 0
+  const packingCents = active?.packingChargeEnabled
+    ? parseMoneyToCents(packingCharge)
     : 0;
 
-  const grand = subtotal + packing;
+  const grandCents = subtotalCents + packingCents;
   const hasItems = selectedLines.length > 0;
 
   // --------------------------------------------------
@@ -360,7 +380,7 @@ export default function NewSalePage() {
 
     setPackingCharge(
       active?.packingChargeEnabled && active.packingCharge != null
-        ? Number(active.packingCharge).toFixed(2)
+        ? formatCents(parseMoneyToCents(active.packingCharge))
         : '0.00',
     );
 
@@ -491,14 +511,21 @@ export default function NewSalePage() {
     }
 
     if (
-      !Number.isFinite(subtotal) ||
-      selectedLines.some(
-        ({ item, quantity }) =>
-          !Number.isFinite(Number(item.sellingPrice)) ||
-          Number(item.sellingPrice) < 0 ||
+      !Number.isSafeInteger(subtotalCents) ||
+      subtotalCents < 0 ||
+      !Number.isSafeInteger(grandCents) ||
+      grandCents < 0 ||
+      selectedLines.some(({ item, quantity }) => {
+        const unitPriceCents = parseMoneyToCents(item.sellingPrice);
+
+        return (
+          !Number.isSafeInteger(unitPriceCents) ||
+          unitPriceCents < 0 ||
           !Number.isInteger(quantity) ||
-          quantity < 1,
-      )
+          quantity < 1 ||
+          !Number.isSafeInteger(unitPriceCents * quantity)
+        );
+      })
     ) {
       setErr('Please check the item prices and quantities.');
       return;
@@ -506,11 +533,13 @@ export default function NewSalePage() {
 
     if (
       active.packingChargeEnabled &&
-      (packingCharge.trim() === '' ||
-        !Number.isFinite(Number(packingCharge)) ||
-        Number(packingCharge) < 0 ||
-        Number(packingCharge) > 100000 ||
-        !/^\d+(\.\d{1,2})?$/.test(packingCharge.trim()))
+      (
+        packingCharge.trim() === '' ||
+        !/^\d+(\.\d{1,2})?$/.test(packingCharge.trim()) ||
+        !Number.isSafeInteger(packingCents) ||
+        packingCents < 0 ||
+        packingCents > 10_000_000
+      )
     ) {
       setErr('Enter a valid packing charge with up to 2 decimal places.');
       return;
@@ -545,7 +574,7 @@ export default function NewSalePage() {
         quantity,
       })),
       packingCharge: active.packingChargeEnabled
-        ? Number(packingCharge)
+        ? packingCents / 100
         : 0,
       overrideStock: override,
       overrideReason: override
@@ -1119,7 +1148,7 @@ export default function NewSalePage() {
                         <div className="mt-1.5 border-t border-slate-100 pt-1.5">
 
                           <p className="truncate text-sm font-bold tabular-nums text-indigo-700">
-                            Rs {Number(item.sellingPrice).toFixed(2)}
+                            Rs {formatCents(parseMoneyToCents(item.sellingPrice))}
                           </p>
                           <p className="mt-1 text-[11px] tabular-nums text-slate-500">
                             {item.inventory?.quantity ?? 0} in stock
@@ -1214,7 +1243,7 @@ export default function NewSalePage() {
                         </p>
 
                         <p className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
-                          Rs {(Number(item.sellingPrice) * quantity).toFixed(2)}
+                          Rs {formatCents(parseMoneyToCents(item.sellingPrice) * quantity)}
                         </p>
 
                       </div>
@@ -1231,7 +1260,7 @@ export default function NewSalePage() {
 
                         <p className="truncate text-[11px] tabular-nums text-slate-500">
                           {quantity} × Rs{' '}
-                          {Number(item.sellingPrice).toFixed(2)}
+                          {formatCents(parseMoneyToCents(item.sellingPrice))}
                           {!selectedItemIssue(item.id) && item.isActive && item.studentBillingEnabled && (
                             <>
                               {' · '}
@@ -1321,7 +1350,7 @@ export default function NewSalePage() {
                 </span>
 
                 <span className="font-semibold tabular-nums text-slate-700">
-                  Rs {subtotal.toFixed(2)}
+                  Rs {formatCents(subtotalCents)}
                 </span>
               </div>
 
@@ -1366,7 +1395,7 @@ export default function NewSalePage() {
                   </div>
 
                   <p className="text-right text-[10px] text-slate-400">
-                    Default: Rs {Number(active.packingCharge).toFixed(2)}
+                    Default: Rs {formatCents(parseMoneyToCents(active.packingCharge))}
                     {' '}· Editable
                   </p>
 
@@ -1400,7 +1429,7 @@ export default function NewSalePage() {
                 </div>
 
                 <p className="text-2xl font-bold tracking-tight tabular-nums text-emerald-800">
-                  Rs {grand.toFixed(2)}
+                  Rs {formatCents(grandCents)}
                 </p>
 
                 </div>
@@ -1442,7 +1471,7 @@ export default function NewSalePage() {
                 </span>
 
                 <span className="shrink-0 text-base font-bold tabular-nums">
-                  Rs {grand.toFixed(2)}
+                  Rs {formatCents(grandCents)}
                 </span>
 
               </button>
