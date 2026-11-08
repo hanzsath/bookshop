@@ -294,7 +294,23 @@ router.get(
       { quantity: 0, revenue: 0, cost: 0, profit: 0 }
     );
 
-    res.json({ rows, totals, from: req.query.from, to: req.query.to });
+    const canViewFinancials =
+      req.user?.role === 'superadmin' || req.user?.role === 'admin';
+
+    const responseRows = canViewFinancials
+      ? rows
+      : rows.map(({ cost, profit, marginPct, ...row }) => row);
+
+    const responseTotals = canViewFinancials
+      ? totals
+      : { quantity: totals.quantity, revenue: totals.revenue };
+
+    res.json({
+      rows: responseRows,
+      totals: responseTotals,
+      from: req.query.from,
+      to: req.query.to,
+    });
   }
 );
 
@@ -414,7 +430,7 @@ router.get(
 // ============================================================
 router.get(
   '/export/items',
-  authorize('reports:view'),
+  authorize('finance:view'),
   validate(ExportRangeSchema, 'query'),
   async (req: AuthRequest, res, next) => {
     try {

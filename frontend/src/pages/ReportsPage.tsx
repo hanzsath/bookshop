@@ -66,9 +66,9 @@ interface ItemRow {
   nameSi: string;
   quantity: number;
   revenue: number;
-  cost: number;
-  profit: number;
-  marginPct: number;
+  cost?: number;
+  profit?: number;
+  marginPct?: number;
 }
 
 interface ItemsResponse {
@@ -76,8 +76,8 @@ interface ItemsResponse {
   totals: {
     quantity: number;
     revenue: number;
-    cost: number;
-    profit: number;
+    cost?: number;
+    profit?: number;
   };
 }
 
@@ -694,8 +694,10 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
   const [retryKey, setRetryKey] = useState(0);
   const [exporting, setExporting] = useState(false);
 
-  const canExport =
+  const canViewFinancials =
     user?.role === 'superadmin' || user?.role === 'admin';
+
+  const canExport = canViewFinancials;
 
   useEffect(() => {
     let cancelled = false;
@@ -731,14 +733,14 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
       ),
     ).sort((a, b) => {
       if (sort === 'quantity') return b.quantity - a.quantity;
-      if (sort === 'profit') return b.profit - a.profit;
+      if (sort === 'profit') return (b.profit ?? 0) - (a.profit ?? 0);
       return b.revenue - a.revenue;
     });
   }, [data, sort, itemQuery]);
 
   const topItems = sorted.slice(0, 5);
   const topMetric = (row: ItemRow) =>
-    sort === 'quantity' ? row.quantity : sort === 'profit' ? row.profit : row.revenue;
+    sort === 'quantity' ? row.quantity : sort === 'profit' ? (row.profit ?? 0) : row.revenue;
   const topMax = Math.max(0, ...topItems.map((row) => Math.abs(topMetric(row))));
 
   async function handleExport() {
@@ -765,7 +767,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
 
   return (
     <div className="reports-section space-y-4">
-      <div className="reports-summary-grid reports-summary-four">
+      <div className={`reports-summary-grid ${canViewFinancials ? 'reports-summary-four' : ''}`}>
         <SummaryCard
           label="Items sold"
           value={data.totals.quantity.toLocaleString()}
@@ -777,17 +779,21 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           value={money(data.totals.revenue)}
           accent="blue"
         />
-        <SummaryCard
-          label="Total cost"
-          value={money(data.totals.cost)}
-          accent="amber"
-        />
-        <SummaryCard
-          label="Total profit"
-          value={money(data.totals.profit)}
-          accent={data.totals.profit >= 0 ? 'green' : 'red'}
-          icon={<IconTrendUp size={17} />}
-        />
+        {canViewFinancials && (
+          <>
+            <SummaryCard
+              label="Total cost"
+              value={money(data.totals.cost ?? 0)}
+              accent="amber"
+            />
+            <SummaryCard
+              label="Total profit"
+              value={money(data.totals.profit ?? 0)}
+              accent={(data.totals.profit ?? 0) >= 0 ? 'green' : 'red'}
+              icon={<IconTrendUp size={17} />}
+            />
+          </>
+        )}
       </div>
 
       <section className="card reports-chart-card" aria-labelledby="top-items-title">
@@ -804,7 +810,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             >
               <option value="revenue">Revenue</option>
               <option value="quantity">Quantity sold</option>
-              <option value="profit">Profit</option>
+              {canViewFinancials && <option value="profit">Profit</option>}
             </select>
           </label>
         </div>
@@ -874,7 +880,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
             >
               <option value="revenue">Revenue: highest</option>
               <option value="quantity">Quantity: highest</option>
-              <option value="profit">Profit: highest</option>
+              {canViewFinancials && <option value="profit">Profit: highest</option>}
             </select>
 
             {canExport && (
@@ -905,7 +911,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           </div>
         ) : (
         <div className="overflow-x-auto">
-          <table className="table-base reports-table min-w-[980px]">
+          <table className={`table-base reports-table ${canViewFinancials ? "min-w-[980px]" : "min-w-[680px]"}`}>
             <thead>
               <tr>
                 <th>Sinhala name</th>
@@ -913,9 +919,13 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                 <th>SKU</th>
                 <th className="table-num">Qty sold</th>
                 <th className="table-num">Revenue</th>
-                <th className="table-num">Cost</th>
-                <th className="table-num">Profit</th>
-                <th className="table-num">Margin</th>
+                {canViewFinancials && (
+                  <>
+                    <th className="table-num">Cost</th>
+                    <th className="table-num">Profit</th>
+                    <th className="table-num">Margin</th>
+                  </>
+                )}
               </tr>
             </thead>
 
@@ -935,23 +945,27 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                   <td className="table-num tabular-nums">
                     {money(row.revenue)}
                   </td>
-                  <td className="table-num tabular-nums text-slate-500">
-                    {money(row.cost)}
-                  </td>
-                  <td
-                    className={`table-num tabular-nums font-semibold ${
-                      row.profit >= 0 ? 'text-emerald-700' : 'text-red-700'
-                    }`}
-                  >
-                    {money(row.profit)}
-                  </td>
-                  <td
-                    className={`table-num tabular-nums text-xs ${
-                      row.marginPct >= 0 ? 'text-slate-500' : 'text-red-600'
-                    }`}
-                  >
-                    {row.marginPct.toFixed(1)}%
-                  </td>
+                  {canViewFinancials && (
+                    <>
+                      <td className="table-num tabular-nums text-slate-500">
+                        {money(row.cost ?? 0)}
+                      </td>
+                      <td
+                        className={`table-num tabular-nums font-semibold ${
+                          (row.profit ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'
+                        }`}
+                      >
+                        {money(row.profit ?? 0)}
+                      </td>
+                      <td
+                        className={`table-num tabular-nums text-xs ${
+                          (row.marginPct ?? 0) >= 0 ? 'text-slate-500' : 'text-red-600'
+                        }`}
+                      >
+                        {(row.marginPct ?? 0).toFixed(1)}%
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -965,19 +979,23 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                 <td className="table-num tabular-nums">
                   {money(data.totals.revenue)}
                 </td>
-                <td className="table-num tabular-nums">
-                  {money(data.totals.cost)}
-                </td>
-                <td
-                  className={`table-num tabular-nums ${
-                    data.totals.profit >= 0
-                      ? 'text-emerald-700'
-                      : 'text-red-700'
-                  }`}
-                >
-                  {money(data.totals.profit)}
-                </td>
-                <td />
+                {canViewFinancials && (
+                  <>
+                    <td className="table-num tabular-nums">
+                      {money(data.totals.cost ?? 0)}
+                    </td>
+                    <td
+                      className={`table-num tabular-nums ${
+                        (data.totals.profit ?? 0) >= 0
+                          ? 'text-emerald-700'
+                          : 'text-red-700'
+                      }`}
+                    >
+                      {money(data.totals.profit ?? 0)}
+                    </td>
+                    <td />
+                  </>
+                )}
               </tr>
             </tfoot>
           </table>
