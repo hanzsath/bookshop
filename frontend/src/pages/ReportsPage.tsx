@@ -317,10 +317,30 @@ export default function ReportsPage() {
 // Sales by company
 // ============================================================
 function SalesTab({ from, to }: { from: string; to: string }) {
+  const toast = useToast();
   const [data, setData] = useState<SalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const [exporting, setExporting] = useState<'pdf' | 'excel' | null>(null);
+
+  async function handleExport(format: 'pdf' | 'excel') {
+    setExporting(format);
+
+    try {
+      await downloadFile(
+        `/reports/export/sales-by-company/${format}?from=${from}&to=${to}`,
+        `sales-by-company-${from}-${to}.${format === 'pdf' ? 'pdf' : 'xlsx'}`
+      );
+      toast.success(`${format === 'pdf' ? 'PDF' : 'Excel'} report downloaded`);
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error ? error.message : 'Export failed'
+      );
+    } finally {
+      setExporting(null);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -424,10 +444,32 @@ function SalesTab({ from, to }: { from: string; to: string }) {
       </section>
 
       <div className="card reports-table-card overflow-hidden">
-        <TableHeading
-          title="Sales by company"
-          subtitle={`${data.rows.length} compan${data.rows.length === 1 ? 'y' : 'ies'}`}
-        />
+        <div className="reports-table-titlebar">
+          <div>
+            <h3>Sales by company</h3>
+            <span>{`${data.rows.length} compan${data.rows.length === 1 ? 'y' : 'ies'}`}</span>
+          </div>
+          <div className="reports-export-actions">
+            <button
+              type="button"
+              className="reports-export-button"
+              onClick={() => void handleExport('pdf')}
+              disabled={exporting !== null}
+            >
+              <IconDownload size={13} />
+              {exporting === 'pdf' ? 'Preparing PDF…' : 'PDF'}
+            </button>
+            <button
+              type="button"
+              className="reports-export-button"
+              onClick={() => void handleExport('excel')}
+              disabled={exporting !== null}
+            >
+              <IconDownload size={13} />
+              {exporting === 'excel' ? 'Preparing Excel…' : 'Excel'}
+            </button>
+          </div>
+        </div>
 
         <div className="overflow-x-auto">
           <table className="table-base reports-table min-w-[820px]">

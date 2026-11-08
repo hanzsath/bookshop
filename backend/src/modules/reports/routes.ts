@@ -65,53 +65,14 @@ router.get(
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
     const companyIds = await getAccessibleCompanyIds(req);
 
-    const companies = await prisma.company.findMany({
-      where: companyIds ? { id: { in: companyIds } } : undefined,
-      orderBy: { name: 'asc' },
-      include: {
-        sales: {
-          where: {
-            status: 'completed',
-            completedAt: { gte: fromDate, lte: toDate },
-          },
-          select: {
-            id: true,
-            grandTotal: true,
-            packingCharge: true,
-            subtotal: true,
-          },
-        },
-      },
-    });
-
-    const rows = companies.map((c) => {
-      const count = c.sales.length;
-      const revenue = c.sales.reduce((sum, s) => sum + Number(s.grandTotal), 0);
-      const packing = c.sales.reduce((sum, s) => sum + Number(s.packingCharge), 0);
-      const items = c.sales.reduce((sum, s) => sum + Number(s.subtotal), 0);
-      return {
-        companyId: c.id,
-        companyName: c.name,
-        companyCode: c.code,
-        salesCount: count,
-        itemsRevenue: round2(items),
-        packingRevenue: round2(packing),
-        totalRevenue: round2(revenue),
-        avgSaleValue: count > 0 ? round2(revenue / count) : 0,
-      };
-    });
-
-    const totals = rows.reduce(
-      (acc, r) => ({
-        salesCount: acc.salesCount + r.salesCount,
-        itemsRevenue: round2(acc.itemsRevenue + r.itemsRevenue),
-        packingRevenue: round2(acc.packingRevenue + r.packingRevenue),
-        totalRevenue: round2(acc.totalRevenue + r.totalRevenue),
-      }),
-      { salesCount: 0, itemsRevenue: 0, packingRevenue: 0, totalRevenue: 0 }
+    const { getSalesByCompanyData } = await import('./sales-by-company-data.js');
+    const result = await getSalesByCompanyData(
+      fromDate,
+      toDate,
+      companyIds
     );
 
-    res.json({ rows, totals, from: req.query.from, to: req.query.to });
+    res.json({ ...result, from: req.query.from, to: req.query.to });
   }
 );
 
@@ -495,6 +456,72 @@ router.get(
       }
 
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${result.filename}"`
+      );
+      res.setHeader('Content-Length', String(result.buffer.length));
+      res.send(result.buffer);
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+
+// ============================================================
+// EXPORT: Sales by company (.pdf)
+// ============================================================
+router.get(
+  '/export/sales-by-company/pdf',
+  authorize('reports:view'),
+  validate(ExportRangeSchema, 'query'),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const companyIds = await getAccessibleCompanyIds(req);
+      const { buildSalesByCompanyPdf } = await import('./sales-by-company-pdf.js');
+
+      const result = await buildSalesByCompanyPdf(
+        req.query.from as string,
+        req.query.to as string,
+        companyIds
+      );
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${result.filename}"`
+      );
+      res.setHeader('Content-Length', String(result.buffer.length));
+      res.send(result.buffer);
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+// ============================================================
+// EXPORT: Sales by company (.xlsx)
+// ============================================================
+router.get(
+  '/export/sales-by-company/excel',
+  authorize('reports:view'),
+  validate(ExportRangeSchema, 'query'),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const companyIds = await getAccessibleCompanyIds(req);
+      const { buildSalesByCompanyWorkbook } = await import('./exports.js');
+
+      const result = await buildSalesByCompanyWorkbook(
+        req.query.from as string,
+        req.query.to as string,
+        companyIds
+      );
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="${result.filename}"`

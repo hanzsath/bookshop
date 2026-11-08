@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { prisma } from '../../config/database.js';
+import { getSalesByCompanyData } from './sales-by-company-data.js';
 
 interface BusinessInfo {
   name: string;
@@ -559,4 +560,160 @@ export async function buildItemsPerformanceWorkbook(
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+
+// ----------------------------------------------------------------
+// Sales by company export (.xlsx)
+// ----------------------------------------------------------------
+export async function buildSalesByCompanyWorkbook(
+  from: string,
+  to: string,
+  companyIds?: string[]
+): Promise<{ buffer: Buffer; filename: string; rowCount: number }> {
+  const fromDate = new Date(`${from}T00:00:00.000Z`);
+  const toDate = new Date(`${to}T23:59:59.999Z`);
+  const data = await getSalesByCompanyData(fromDate, toDate, companyIds);
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Kumari Enterprise Bookshop';
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet('Sales by Company');
+  const totalColumns = 7;
+  const business = await getBusinessInfo();
+  const dataStartRow = writeHeadBlock(
+    ws,
+    business,
+    'Sales by Company Report',
+    from,
+    to,
+    totalColumns,
+    new Date()
+  );
+
+  const headers = [
+    'Company',
+    'Company Code',
+    'Sales',
+    'Items Revenue (Rs)',
+    'Packing Revenue (Rs)',
+    'Total Revenue (Rs)',
+    'Average Sale (Rs)',
+  ];
+
+  const headerRow = ws.getRow(dataStartRow);
+  headers.forEach((header, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.value = header;
+    cell.font = { bold: true, size: 10, color: { argb: BRAND.dark } };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: BRAND.header },
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: index >= 2 ? 'right' : 'left',
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: BRAND.border } },
+      bottom: { style: 'thin', color: { argb: BRAND.border } },
+      left: { style: 'thin', color: { argb: BRAND.border } },
+      right: { style: 'thin', color: { argb: BRAND.border } },
+    };
+  });
+  headerRow.height = 30;
+
+  let dataRow = dataStartRow + 1;
+
+  for (const company of data.rows) {
+    const row = ws.getRow(dataRow);
+    [
+      company.companyName,
+      company.companyCode,
+      company.salesCount,
+      company.itemsRevenue,
+      company.packingRevenue,
+      company.totalRevenue,
+      company.avgSaleValue,
+    ].forEach((value, index) => {
+      row.getCell(index + 1).value = value;
+    });
+
+    for (let column = 1; column <= totalColumns; column++) {
+      const cell = row.getCell(column);
+      cell.font = { size: 10, color: { argb: BRAND.dark } };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: column >= 3 ? 'right' : 'left',
+      };
+      cell.border = {
+        top: { style: 'thin', color: { argb: BRAND.border } },
+        bottom: { style: 'thin', color: { argb: BRAND.border } },
+        left: { style: 'thin', color: { argb: BRAND.border } },
+        right: { style: 'thin', color: { argb: BRAND.border } },
+      };
+      if (column >= 4) cell.numFmt = '#,##0.00';
+    }
+    dataRow++;
+  }
+
+  const totalRow = ws.getRow(dataRow);
+  [
+    'TOTAL',
+    `${data.rows.length} companies`,
+    data.totals.salesCount,
+    data.totals.itemsRevenue,
+    data.totals.packingRevenue,
+    data.totals.totalRevenue,
+    null,
+  ].forEach((value, index) => {
+    totalRow.getCell(index + 1).value = value;
+  });
+
+  for (let column = 1; column <= totalColumns; column++) {
+    const cell = totalRow.getCell(column);
+    cell.font = { bold: true, size: 10, color: { argb: BRAND.dark } };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: BRAND.header },
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: column >= 3 ? 'right' : 'left',
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: BRAND.dark } },
+      bottom: { style: 'thin', color: { argb: BRAND.dark } },
+      left: { style: 'thin', color: { argb: BRAND.border } },
+      right: { style: 'thin', color: { argb: BRAND.border } },
+    };
+    if (column >= 4 && column <= 6) cell.numFmt = '#,##0.00';
+  }
+
+  ws.getColumn(1).width = 30;
+  ws.getColumn(2).width = 18;
+  ws.getColumn(3).width = 12;
+  ws.getColumn(4).width = 20;
+  ws.getColumn(5).width = 21;
+  ws.getColumn(6).width = 20;
+  ws.getColumn(7).width = 19;
+
+  ws.views = [{
+    state: 'frozen',
+    ySplit: dataStartRow,
+    topLeftCell: `A${dataStartRow + 1}`,
+  }];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const safeName = business.name.replace(/[^a-zA-Z0-9]+/g, '-');
+
+  return {
+    buffer: Buffer.from(buffer),
+    filename: `${safeName}_Sales_By_Company_${from}_to_${to}.xlsx`,
+    rowCount: data.rows.length,
+  };
 }

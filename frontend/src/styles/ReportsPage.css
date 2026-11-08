@@ -694,6 +694,14 @@
   gap: 8px;
 }
 
+.reports-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .reports-search {
   display: flex;
   width: 180px;
@@ -908,6 +916,7 @@
   .profit-margin-grid { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .reports-table-heading { align-items: stretch; }
   .reports-table-actions { justify-content: flex-start; }
+  .reports-export-actions { justify-content: flex-start; }
   .reports-search { width: 100%; }
   .reports-table-titlebar { padding: 12px 14px; }
 }
