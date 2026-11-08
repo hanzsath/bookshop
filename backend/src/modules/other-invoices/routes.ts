@@ -210,7 +210,7 @@ async function createInvoiceTransaction(
       const activeItems = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id
         FROM public.items
-        WHERE id IN (${Prisma.join(itemIds)})
+        WHERE id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
           AND is_active = TRUE
         ORDER BY id
         FOR SHARE
@@ -233,7 +233,7 @@ async function createInvoiceTransaction(
       >`
         SELECT item_id, quantity, low_stock_threshold
         FROM public.inventory
-        WHERE item_id IN (${Prisma.join(itemIds)})
+        WHERE item_id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
         ORDER BY item_id
         FOR UPDATE
       `;
@@ -816,7 +816,7 @@ router.post(
         >`
           SELECT item_id AS "itemId"
           FROM public.inventory
-          WHERE item_id IN (${Prisma.join(itemIds)})
+          WHERE item_id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
           ORDER BY item_id
           FOR UPDATE
         `;
