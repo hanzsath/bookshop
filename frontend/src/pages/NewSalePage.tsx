@@ -30,6 +30,7 @@ interface Item {
   nameSi: string;
   nameEn: string;
   sellingPrice: string;
+  isActive: boolean;
   studentBillingEnabled: boolean;
   inventory?: {
     quantity: number;
@@ -74,6 +75,12 @@ export default function NewSalePage() {
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState(false);
   const [itemQuery, setItemQuery] = useState('');
+  const [selectedItemSnapshots, setSelectedItemSnapshots] =
+    useState<Record<string, Item>>({});
+  const [invalidSelectedItems, setInvalidSelectedItems] =
+    useState<Record<string, string>>({});
+  const [stockRefreshPending, setStockRefreshPending] = useState(false);
+  const [stockRefreshError, setStockRefreshError] = useState<string | null>(null);
 
   const [lines, setLines] = useState<Record<string, number>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -192,7 +199,9 @@ export default function NewSalePage() {
   const filteredItems = useMemo(() => {
     const query = itemQuery.trim().toLocaleLowerCase();
 
-    const eligibleItems = items.filter((item) => item.studentBillingEnabled);
+    const eligibleItems = items.filter(
+      (item) => item.isActive && item.studentBillingEnabled,
+    );
     const matches = !query
       ? eligibleItems
       : eligibleItems.filter(
@@ -212,19 +221,45 @@ export default function NewSalePage() {
       .slice(0, 12);
   }, [items, itemQuery]);
 
+  function selectedItemIssue(itemId: string): string | null {
+    const storedIssue = invalidSelectedItems[itemId];
+    if (storedIssue) return storedIssue;
+
+    const item = items.find((candidate) => candidate.id === itemId)
+      ?? selectedItemSnapshots[itemId];
+    if (!item) return `Selected item ${itemId} is unavailable. Remove it before submitting.`;
+    if (!item.isActive) return `${item.nameEn} (${item.sku}) is inactive. Remove it before submitting.`;
+    if (!item.studentBillingEnabled) {
+      return `${item.nameEn} (${item.sku}) is disabled for Student Billing. Remove it before submitting.`;
+    }
+
+    return null;
+  }
+
   const selectedLines = useMemo(
     () =>
       Object.entries(lines)
-        .map(([id, quantity]) => ({
-          item: items.find((item) => item.id === id),
-          quantity,
-        }))
-        .filter(
-          (line): line is { item: Item; quantity: number } =>
-            line.item !== undefined,
-        ),
-    [items, lines],
+        .map(([id, quantity]) => {
+          const item = items.find((candidate) => candidate.id === id)
+            ?? selectedItemSnapshots[id]
+            ?? {
+              id,
+              sku: id,
+              nameSi: 'Unavailable item',
+              nameEn: 'Unavailable item',
+              sellingPrice: '0.00',
+              isActive: false,
+              studentBillingEnabled: false,
+              inventory: { quantity: 0, lowStockThreshold: 0 },
+            };
+          return { item, quantity };
+        }),
+    [items, lines, selectedItemSnapshots],
   );
+  const invalidSelectedItemMessages = Object.keys(lines)
+    .map((itemId) => selectedItemIssue(itemId))
+    .filter((issue): issue is string => issue !== null);
+  const hasInvalidSelectedItems = invalidSelectedItemMessages.length > 0;
 
   const subtotal = useMemo(
     () =>
@@ -253,10 +288,18 @@ export default function NewSalePage() {
   // --------------------------------------------------
 
   function addItem(id: string) {
+    const selectedItem = items.find((item) => item.id === id);
+    if (!selectedItem || !selectedItem.isActive || !selectedItem.studentBillingEnabled) return;
+
     setLines((current) => ({
       ...current,
       [id]: (current[id] ?? 0) + 1,
     }));
+    setSelectedItemSnapshots((current) => ({ ...current, [id]: selectedItem }));
+    setInvalidSelectedItems((current) => {
+      const { [id]: _resolved, ...remaining } = current;
+      return remaining;
+    });
 
     setStockWarning([]);
     setOverrideReason('');
@@ -276,6 +319,17 @@ export default function NewSalePage() {
       };
     });
 
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      setSelectedItemSnapshots((current) => {
+        const { [id]: _removed, ...remaining } = current;
+        return remaining;
+      });
+      setInvalidSelectedItems((current) => {
+        const { [id]: _resolved, ...remaining } = current;
+        return remaining;
+      });
+    }
+
     setStockWarning([]);
     setOverrideReason('');
     setErr(null);
@@ -286,6 +340,14 @@ export default function NewSalePage() {
       const { [id]: _removed, ...rest } = current;
       return rest;
     });
+    setSelectedItemSnapshots((current) => {
+      const { [id]: _removed, ...remaining } = current;
+      return remaining;
+    });
+    setInvalidSelectedItems((current) => {
+      const { [id]: _resolved, ...remaining } = current;
+      return remaining;
+    });
 
     setStockWarning([]);
     setOverrideReason('');
@@ -293,6 +355,8 @@ export default function NewSalePage() {
 
   function resetForm() {
     setLines({});
+    setSelectedItemSnapshots({});
+    setInvalidSelectedItems({});
 
     setPackingCharge(
       active?.packingChargeEnabled && active.packingCharge != null
@@ -317,6 +381,69 @@ export default function NewSalePage() {
     setErr(null);
   }
 
+  async function refreshItemsAfterConflict() {
+    setStockRefreshPending(true);
+    setStockRefreshError(null);
+
+    try {
+      const refreshedItems = await api.get<Item[]>('/items');
+      const freshItemsById = new Map(refreshedItems.map((item) => [item.id, item]));
+      const refreshedSnapshots: Record<string, Item> = {};
+      const invalidItems: Record<string, string> = {};
+      const refreshedShortages: StockShortage[] = [];
+
+      for (const [itemId, quantity] of Object.entries(lines)) {
+        const previousItem = selectedItemSnapshots[itemId]
+          ?? items.find((item) => item.id === itemId);
+        const refreshedItem = freshItemsById.get(itemId);
+
+        if (!refreshedItem) {
+          if (previousItem) {
+            refreshedSnapshots[itemId] = { ...previousItem, isActive: false };
+            invalidItems[itemId] = `${previousItem.nameEn} (${previousItem.sku}) is no longer active or available. Remove it before submitting.`;
+          } else {
+            invalidItems[itemId] = 'A selected item is no longer available. Remove it before submitting.';
+          }
+          continue;
+        }
+
+        refreshedSnapshots[itemId] = refreshedItem;
+
+        if (!refreshedItem.isActive) {
+          invalidItems[itemId] = `${refreshedItem.nameEn} (${refreshedItem.sku}) is inactive. Remove it before submitting.`;
+          continue;
+        }
+
+        if (!refreshedItem.studentBillingEnabled) {
+          invalidItems[itemId] = `${refreshedItem.nameEn} (${refreshedItem.sku}) is disabled for Student Billing. Remove it before submitting.`;
+          continue;
+        }
+
+        const available = refreshedItem.inventory?.quantity ?? 0;
+        if (quantity > available) {
+          refreshedShortages.push({
+            itemId,
+            nameSi: refreshedItem.nameSi,
+            available,
+            requested: quantity,
+          });
+        }
+      }
+
+      setItems(refreshedItems);
+      setSelectedItemSnapshots(refreshedSnapshots);
+      setInvalidSelectedItems(invalidItems);
+      setStockWarning(refreshedShortages);
+      setItemsError(false);
+    } catch {
+      setStockRefreshError(
+        'Could not refresh current stock. Your selected quantities are preserved. Retry the stock refresh before continuing.',
+      );
+    } finally {
+      setStockRefreshPending(false);
+    }
+  }
+
   // --------------------------------------------------
   // Submit
   // --------------------------------------------------
@@ -325,6 +452,19 @@ export default function NewSalePage() {
     if (busy) return;
 
     setErr(null);
+
+    if (stockRefreshPending || stockRefreshError) {
+      setErr('Refresh the item catalogue successfully before submitting this sale.');
+      return;
+    }
+
+    const invalidSelectedItemId = Object.keys(lines).find((itemId) =>
+      selectedItemIssue(itemId) !== null,
+    );
+    if (invalidSelectedItemId) {
+      setErr(selectedItemIssue(invalidSelectedItemId) || 'A selected item is unavailable.');
+      return;
+    }
 
     if (!active) {
       setErr('Please select a company before creating a sale.');
@@ -443,6 +583,7 @@ export default function NewSalePage() {
         setStockWarning(apiError.body.shortages);
         setOverrideReason('');
         setErr(null);
+        await refreshItemsAfterConflict();
       } else {
         const message =
           apiError.message ||
@@ -499,9 +640,45 @@ export default function NewSalePage() {
         }
       />
 
+      {(stockRefreshPending || stockRefreshError) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+            stockRefreshError
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+          role={stockRefreshError ? 'alert' : 'status'}
+        >
+          <span>
+            {stockRefreshError || 'Refreshing item availability and stock before you continue...'}
+          </span>
+          {stockRefreshError && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              disabled={stockRefreshPending}
+              onClick={() => void refreshItemsAfterConflict()}
+            >
+              Retry stock refresh
+            </button>
+          )}
+        </div>
+      )}
+
+      {invalidSelectedItemMessages.length > 0 && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+          <p className="font-semibold">Selected items need attention</p>
+          <ul className="mt-2 list-inside list-disc space-y-1">
+            {invalidSelectedItemMessages.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <fieldset
-        disabled={busy}
-        aria-busy={busy}
+        disabled={busy || stockRefreshPending}
+        aria-busy={busy || stockRefreshPending}
         className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]"
       >
 
@@ -897,9 +1074,10 @@ export default function NewSalePage() {
                         key={item.id}
                         type="button"
                         onClick={() => addItem(item.id)}
+                        disabled={!item.isActive || !item.studentBillingEnabled}
                         aria-label={`Add ${item.nameEn} to bill`}
                         style={{ animationDelay: `${Math.min(index, 8) * 24}ms` }}
-                        className={`sale-item-card group relative min-w-0 rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                        className={`sale-item-card group relative min-w-0 rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           alreadyAdded
                             ? 'border-indigo-300 bg-indigo-50/70 shadow-sm'
                             : 'border-slate-200/80 bg-white/90 hover:border-indigo-300 hover:bg-indigo-50/30'
@@ -942,6 +1120,9 @@ export default function NewSalePage() {
 
                           <p className="truncate text-sm font-bold tabular-nums text-indigo-700">
                             Rs {Number(item.sellingPrice).toFixed(2)}
+                          </p>
+                          <p className="mt-1 text-[11px] tabular-nums text-slate-500">
+                            {item.inventory?.quantity ?? 0} in stock
                           </p>
 
                         </div>
@@ -1021,7 +1202,7 @@ export default function NewSalePage() {
 
                     <div
                       key={item.id}
-                      className="sale-bill-line py-3.5"
+                      className={`sale-bill-line py-3.5 ${selectedItemIssue(item.id) ? 'rounded-lg bg-rose-50/60 px-2' : ''}`}
                     >
 
                       {/* Item name and line total — one line */}
@@ -1040,11 +1221,23 @@ export default function NewSalePage() {
 
                       {/* Quantity controls */}
 
+                      {selectedItemIssue(item.id) && (
+                        <p className="mt-1 text-xs text-rose-700" role="alert">
+                          {selectedItemIssue(item.id)}
+                        </p>
+                      )}
+
                       <div className="mt-2 flex items-center justify-between gap-2">
 
                         <p className="truncate text-[11px] tabular-nums text-slate-500">
                           {quantity} × Rs{' '}
                           {Number(item.sellingPrice).toFixed(2)}
+                          {!selectedItemIssue(item.id) && item.isActive && item.studentBillingEnabled && (
+                            <>
+                              {' · '}
+                              {item.inventory?.quantity ?? 0} available
+                            </>
+                          )}
                         </p>
 
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -1223,7 +1416,15 @@ export default function NewSalePage() {
               <button
                 type="button"
                 className="btn-primary flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-indigo-600 px-5 text-base shadow-md shadow-indigo-600/15 transition duration-200 hover:-translate-y-0.5 hover:bg-indigo-700 hover:shadow-lg hover:shadow-indigo-600/20 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
-                disabled={!hasItems || busy || itemsLoading || itemsError}
+                disabled={
+                  !hasItems ||
+                  busy ||
+                  itemsLoading ||
+                  itemsError ||
+                  stockRefreshPending ||
+                  Boolean(stockRefreshError) ||
+                  hasInvalidSelectedItems
+                }
                 onClick={() => void submit(false)}
               >
 
@@ -1318,7 +1519,14 @@ export default function NewSalePage() {
                   <button
                     type="button"
                     className="btn-danger mt-3 w-full justify-center"
-                    disabled={!overrideReason.trim() || busy || !hasItems}
+                    disabled={
+                      !overrideReason.trim() ||
+                      busy ||
+                      !hasItems ||
+                      stockRefreshPending ||
+                      Boolean(stockRefreshError) ||
+                      hasInvalidSelectedItems
+                    }
                     onClick={() => void submit(true)}
                   >
                     {busy ? 'Processing...' : 'Override and complete sale'}
