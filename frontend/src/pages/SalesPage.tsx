@@ -176,7 +176,7 @@ export default function SalesPage() {
 
       {/* Overview */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Total bills
@@ -193,7 +193,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed bills
@@ -210,7 +210,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed sales value
@@ -253,6 +253,7 @@ export default function SalesPage() {
             <button
               key={option.key}
               type="button"
+              aria-pressed={selected}
               onClick={() => setFilter(option.key)}
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${colorClass}`}
             >
@@ -450,7 +451,7 @@ export default function SalesPage() {
                       </td>
 
                       <td>
-                        <div className="flex justify-end gap-1.5">
+                        <div className="flex flex-wrap justify-end gap-1.5">
                           <Link
                             to={`/sales/${sale.id}`}
                             className={`${actionButtonClass} border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300`}

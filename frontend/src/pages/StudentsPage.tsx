@@ -179,7 +179,7 @@ export default function StudentsPage() {
           </div>
         </div>
 
-        <form onSubmit={submit} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
+        <form onSubmit={submit} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
           <div>
             <label className="form-label" htmlFor="student-number">
               Student number <span className="text-red-500">*</span>
@@ -247,7 +247,7 @@ export default function StudentsPage() {
           {err && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700 sm:col-span-2 lg:col-span-4"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700 sm:col-span-2 xl:col-span-4"
             >
               {err}
             </div>

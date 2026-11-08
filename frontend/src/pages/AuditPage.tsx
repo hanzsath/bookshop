@@ -702,21 +702,22 @@ export default function AuditPage() {
 
                     return (
                       <Fragment key={row.id}>
-                        <tr
-                          className="cursor-pointer transition-colors hover:bg-slate-50"
-                          onClick={() =>
-                            setExpanded(isOpen ? null : row.id)
-                          }
-                          aria-expanded={isOpen}
-                        >
+                        <tr className="transition-colors hover:bg-slate-50">
                           <td>
-                            <span className="grid h-7 w-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100">
+                            <button
+                              type="button"
+                              aria-label={`${isOpen ? 'Collapse' : 'Expand'} details for ${row.action}`}
+                              aria-expanded={isOpen}
+                              aria-controls={isOpen ? `audit-details-${row.id}` : undefined}
+                              onClick={() => setExpanded(isOpen ? null : row.id)}
+                              className="grid h-7 w-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                            >
                               {isOpen ? (
                                 <IconChevronDown size={15} />
                               ) : (
                                 <IconChevronRight size={15} />
                               )}
-                            </span>
+                            </button>
                           </td>
 
                           <td className="whitespace-nowrap">
@@ -771,7 +772,7 @@ export default function AuditPage() {
                         </tr>
 
                         {isOpen && (
-                          <tr>
+                          <tr id={`audit-details-${row.id}`}>
                             <td
                               colSpan={5}
                               className="bg-slate-50 px-4 py-4"

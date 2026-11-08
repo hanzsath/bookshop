@@ -430,7 +430,7 @@ export default function CompaniesPage() {
       </div>
 
       {/* Add company */}
-      <div className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+      <div className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-slate-100 bg-white/80 px-5 py-4">
           <span className="rounded-xl bg-brand-50 p-2.5 text-brand-700 ring-1 ring-brand-100/80">
             <IconPlus size={17} />
@@ -449,7 +449,7 @@ export default function CompaniesPage() {
 
         <form
           onSubmit={submitCreate}
-          className="grid grid-cols-1 items-end gap-4 bg-white/70 p-5 sm:grid-cols-2 lg:grid-cols-5"
+          className="grid grid-cols-1 items-end gap-4 bg-white/70 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
         >
           <div>
             <label className="form-label" htmlFor="company-code">
@@ -532,7 +532,7 @@ export default function CompaniesPage() {
       </div>
 
       {/* Company list */}
-      <div className="card overflow-hidden border-slate-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+      <div className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 bg-white/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
@@ -699,7 +699,7 @@ export default function CompaniesPage() {
                       </td>
 
                       <td>
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
                           {canExport && (
                             <button
                               type="button"

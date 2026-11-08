@@ -344,7 +344,7 @@ export default function StockPage() {
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
+            className="card p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-500">
@@ -390,6 +390,7 @@ export default function StockPage() {
             <button
               key={option.value}
               type="button"
+              aria-pressed={active}
               onClick={() => setFilter(option.value)}
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${colors[option.value]}`}
             >
@@ -655,7 +656,7 @@ export default function StockPage() {
             </div>
 
             <div>
-              <label className="form-label">
+              <label className="form-label" htmlFor="stock-adjust-quantity">
                 {adjust.direction === 'set'
                   ? 'New quantity'
                   : 'Quantity to ' +
@@ -663,6 +664,7 @@ export default function StockPage() {
               </label>
 
               <input
+                id="stock-adjust-quantity"
                 type="number"
                 min={adjust.direction === 'set' ? 0 : 1}
                 max={adjust.direction === 'out' ? currentQuantity : undefined}
@@ -684,9 +686,10 @@ export default function StockPage() {
             </div>
 
             <div>
-              <label className="form-label">Reason</label>
+              <label className="form-label" htmlFor="stock-adjust-reason">Reason</label>
 
               <select
+                id="stock-adjust-reason"
                 className="form-input"
                 value={adjust.reason}
                 onChange={(e) =>
@@ -722,7 +725,7 @@ export default function StockPage() {
             </div>
 
             <div>
-              <label className="form-label">
+              <label className="form-label" htmlFor="stock-adjust-note">
                 Note{' '}
                 <span className="font-normal text-slate-400">
                   (optional)
@@ -730,6 +733,7 @@ export default function StockPage() {
               </label>
 
               <input
+                id="stock-adjust-note"
                 className="form-input"
                 value={adjust.note}
                 onChange={(e) =>
@@ -897,7 +901,7 @@ export default function StockPage() {
                       <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-500">
                         <th className="px-4 py-3">Date & Time</th>
                         <th className="px-4 py-3">Movement</th>
-                        <th className="px-4 py-3 text-right">Quantity</th>
+                        <th className="table-num px-4 py-3">Quantity</th>
                         <th className="px-4 py-3">Reason</th>
                         <th className="px-4 py-3">Performed by</th>
                       </tr>
@@ -934,7 +938,7 @@ export default function StockPage() {
                               </span>
                             </td>
 
-                            <td className="px-4 py-4 text-right">
+                            <td className="table-num px-4 py-4">
                               <span
                                 className={`text-base font-bold tabular-nums ${
                                   added ? 'text-emerald-700' : 'text-rose-700'

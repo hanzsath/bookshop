@@ -194,6 +194,7 @@ export default function AlertsPage() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
+          aria-pressed={tab === 'active'}
           onClick={() => setTab('active')}
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
             tab === 'active'
@@ -213,6 +214,7 @@ export default function AlertsPage() {
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'history'}
           onClick={() => setTab('history')}
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
             tab === 'history'
@@ -369,7 +371,7 @@ export default function AlertsPage() {
               </div>
 
               {totalPages > 1 && (
-                <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
                   <div className="text-xs text-slate-500">
                     {historyPage * PAGE_SIZE + 1}–
                     {historyPage * PAGE_SIZE + history.length} of {historyTotal}
@@ -449,10 +451,11 @@ export default function AlertsPage() {
             </div>
 
             <div>
-              <label className="form-label">
+              <label className="form-label" htmlFor="alert-reorder-quantity">
                 Quantity to add <span className="text-red-500">*</span>
               </label>
               <input
+                id="alert-reorder-quantity"
                 type="number"
                 min={1}
                 className="form-input"
@@ -468,8 +471,9 @@ export default function AlertsPage() {
             </div>
 
             <div>
-              <label className="form-label">Note (optional)</label>
+              <label className="form-label" htmlFor="alert-reorder-note">Note (optional)</label>
               <input
+                id="alert-reorder-note"
                 className="form-input"
                 value={reorderNote}
                 onChange={(e) => setReorderNote(e.target.value)}

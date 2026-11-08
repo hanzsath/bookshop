@@ -1,5 +1,14 @@
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  type FormEvent,
+  type ReactElement,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
@@ -371,6 +380,7 @@ export default function EmployeesPage() {
               <button
                 key={option.value}
                 type="button"
+                aria-pressed={selected}
                 onClick={() => setFilter(option.value)}
                 className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
                   selected
@@ -521,7 +531,7 @@ export default function EmployeesPage() {
                       </td>
 
                       <td>
-                        <div className="flex justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-1">
                           <button
                             type="button"
                             className="btn-ghost btn-sm text-indigo-700 hover:bg-indigo-50"
@@ -1000,13 +1010,26 @@ function Field({
   required?: boolean;
   children: React.ReactNode;
 }) {
+  const generatedId = useId();
+  const isNativeControl =
+    isValidElement(children) &&
+    ['input', 'select', 'textarea'].includes(children.type as string);
+  const existingId = isNativeControl
+    ? (children as ReactElement<{ id?: string }>).props.id
+    : undefined;
+  const controlId = isNativeControl ? existingId ?? generatedId : undefined;
+  const labeledChildren =
+    isNativeControl && !existingId && controlId
+      ? cloneElement(children as ReactElement<{ id?: string }>, { id: controlId })
+      : children;
+
   return (
     <div className="min-w-0">
-      <label className="form-label">
+      <label htmlFor={controlId} className="form-label">
         {label}
         {required && <span className="ml-1 text-red-500">*</span>}
       </label>
-      {children}
+      {labeledChildren}
     </div>
   );
 }

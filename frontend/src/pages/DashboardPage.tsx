@@ -205,7 +205,7 @@ export default function DashboardPage() {
   const color = companyColor(active.code);
 
   return (
-    <div className="dashboard-enter min-w-0 space-y-6">
+    <div className="dashboard-enter min-w-0 space-y-5">
       <PageHeader
         title={
           <span className="flex min-w-0 items-center gap-2">
@@ -300,7 +300,7 @@ export default function DashboardPage() {
 
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
       {/* Recent sales */}
-      <section className="card min-w-0 overflow-hidden border-slate-200/80 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+      <section className="card min-w-0 overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Recent sales</h2>
@@ -338,7 +338,7 @@ export default function DashboardPage() {
             </p>
           </div>
         ) : !summary || summary.recentSales.length === 0 ? (
-          <div className="px-5 py-8">
+          <div className="px-5">
             <EmptyState
               icon={<IconBook size={28} />}
               title="No sales yet"

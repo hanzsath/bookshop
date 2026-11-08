@@ -1,5 +1,14 @@
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  type FormEvent,
+  type ReactElement,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import PageHeader from '../components/ui/PageHeader';
@@ -542,7 +551,7 @@ export default function UsersPage() {
                       </td>
 
                       <td>
-                        <div className="flex justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-1">
                           <button
                             type="button"
                             className="btn-ghost btn-sm"
@@ -676,13 +685,14 @@ export default function UsersPage() {
             </Field>
           </div>
 
-          <Field label="Password" required hint="Use at least 8 characters.">
+          <Field id="create-user-password" label="Password" required hint="Use at least 8 characters.">
             <div className="relative">
               <IconLock
                 size={16}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
+                id="create-user-password"
                 type={showCreatePw ? 'text' : 'password'}
                 className="form-input pl-9 pr-10"
                 value={createForm.password}
@@ -886,13 +896,14 @@ export default function UsersPage() {
               </div>
             </div>
 
-            <Field label="New password" required hint="At least 8 characters.">
+            <Field id="reset-user-password" label="New password" required hint="At least 8 characters.">
               <div className="relative">
                 <IconLock
                   size={16}
                   className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                 />
                 <input
+                  id="reset-user-password"
                   type={showNewPw ? 'text' : 'password'}
                   className="form-input pl-9 pr-10"
                   value={newPw}
@@ -1042,23 +1053,38 @@ function StatusPill({ active }: { active: boolean }) {
 }
 
 function Field({
+  id,
   label,
   required,
   hint,
   children,
 }: {
+  id?: string;
   label: string;
   required?: boolean;
   hint?: string;
   children: React.ReactNode;
 }) {
+  const generatedId = useId();
+  const isNativeControl =
+    isValidElement(children) &&
+    ['input', 'select', 'textarea'].includes(children.type as string);
+  const existingId = isNativeControl
+    ? (children as ReactElement<{ id?: string }>).props.id
+    : undefined;
+  const controlId = id ?? existingId ?? (isNativeControl ? generatedId : undefined);
+  const labeledChildren =
+    isNativeControl && !existingId && controlId
+      ? cloneElement(children as ReactElement<{ id?: string }>, { id: controlId })
+      : children;
+
   return (
     <div>
-      <label className="form-label">
+      <label htmlFor={controlId} className="form-label">
         {label}
         {required && <span className="ml-1 text-red-500">*</span>}
       </label>
-      {children}
+      {labeledChildren}
       {hint && <p className="form-hint">{hint}</p>}
     </div>
   );

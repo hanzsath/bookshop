@@ -415,9 +415,9 @@ export default function BillPage() {
                 <tr>
                   <th className="w-12">#</th>
                   <th>Item</th>
-                  <th className="text-right">Unit price</th>
-                  <th className="text-right">Quantity</th>
-                  <th className="text-right">Amount</th>
+                  <th className="table-num">Unit price</th>
+                  <th className="table-num">Quantity</th>
+                  <th className="table-num">Amount</th>
                 </tr>
               </thead>
 

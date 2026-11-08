@@ -412,7 +412,7 @@ export default function ItemsPage() {
       />
 
       {canEditItems && (
-      <section className="card overflow-hidden border-emerald-200/70 shadow-[0_8px_28px_rgba(15,23,42,0.045)]">
+      <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 sm:px-5">
           <div className="rounded-lg bg-emerald-700 p-2 text-white shadow-sm">
             <IconPlus size={18} />
@@ -648,7 +648,7 @@ export default function ItemsPage() {
       )}
 
       {/* Catalogue table */}
-      <section className="card overflow-hidden border-slate-200/80 shadow-[0_8px_28px_rgba(15,23,42,0.04)]">
+      <section className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="font-semibold text-slate-900">Catalogue</h2>
@@ -798,7 +798,7 @@ export default function ItemsPage() {
 
                       {canEditItems && (
                         <td className="text-right">
-                          <div className="flex justify-end gap-1">
+                          <div className="flex flex-wrap justify-end gap-1">
                             {inactive && (
                               <button
                                 type="button"
