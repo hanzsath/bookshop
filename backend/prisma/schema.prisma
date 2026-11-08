@@ -8,16 +8,17 @@ datasource db {
 }
 
 model Company {
-  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code                 String    @unique @db.VarChar(30)
-  name                 String    @db.VarChar(120)
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                 String        @unique @db.VarChar(30)
+  name                 String        @db.VarChar(120)
   notes                String?
-  isActive             Boolean   @default(true) @map("is_active")
-  packingChargeEnabled Boolean   @default(false) @map("packing_charge_enabled")
-  packingCharge        Decimal   @default(0) @map("packing_charge") @db.Decimal(12, 2)
-  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  isActive             Boolean       @default(true) @map("is_active")
+  packingChargeEnabled Boolean       @default(false) @map("packing_charge_enabled")
+  packingCharge        Decimal       @default(0) @map("packing_charge") @db.Decimal(12, 2)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz
   students             Student[]
   sales                Sale[]
+  userAccess           UserCompany[]
 
   @@map("companies")
 }
@@ -127,6 +128,7 @@ model User {
   attendanceMarked     EmployeeAttendance[]
   otherInvoicesCreated OtherInvoice[]       @relation("OtherInvoiceCreator")
   otherInvoicesVoided  OtherInvoice[]       @relation("OtherInvoiceVoider")
+  companyAccess        UserCompany[]
 
   @@map("users")
 }
@@ -393,4 +395,32 @@ model OtherInvoiceItem {
   @@unique([invoiceId, itemId])
   @@index([itemId])
   @@map("other_invoice_items")
+}
+
+model UserCompany {
+  userId    String   @map("user_id") @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company     Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  permissions UserCompanyPermission[]
+
+  @@id([userId, companyId])
+  @@index([companyId])
+  @@map("user_companies")
+}
+
+model UserCompanyPermission {
+  userId     String   @map("user_id") @db.Uuid
+  companyId  String   @map("company_id") @db.Uuid
+  permission String   @db.VarChar(80)
+  effect     String   @db.VarChar(10)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  membership UserCompany @relation(fields: [userId, companyId], references: [userId, companyId], onDelete: Cascade)
+
+  @@id([userId, companyId, permission])
+  @@map("user_company_permissions")
 }
