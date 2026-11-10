@@ -28,6 +28,7 @@ import AttendancePage from './pages/AttendancePage';
 const OtherInvoicesPage = lazy(() => import('./pages/OtherInvoicesPage'));
 const OtherInvoiceCreatePage = lazy(() => import('./pages/OtherInvoiceCreatePage'));
 const OtherInvoiceDetailPage = lazy(() => import('./pages/OtherInvoiceDetailPage'));
+const ExportsPage = lazy(() => import('./pages/ExportsPage'));
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -115,6 +116,14 @@ export default function App() {
               }
             />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route
+              path="/exports"
+              element={
+                <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading exports...</div>}>
+                  <ExportsPage />
+                </Suspense>
+              }
+            />
 
             <Route
               path="/employees"

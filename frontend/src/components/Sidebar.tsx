@@ -20,6 +20,7 @@ import {
   IconCalendar,
   IconChevronRight,
   IconX,
+  IconDownload,
 } from './icons';
 
 interface NavItem {
@@ -64,6 +65,11 @@ const PRIMARY: NavItem[] = [
     to: '/reports',
     label: 'Reports',
     icon: <IconTrendUp size={19} />,
+  },
+  {
+    to: '/exports',
+    label: 'Exports',
+    icon: <IconDownload size={19} />,
   },
 ];
 
