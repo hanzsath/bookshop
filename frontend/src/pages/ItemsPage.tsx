@@ -1,6 +1,7 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import './ItemsPage.css';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -10,6 +11,9 @@ import {
   IconSearch,
   IconWarning,
   IconTrash,
+  IconCheck,
+  IconPackage,
+  IconX,
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
 import { DEFAULT_ITEM_COLOR } from '../lib/item-colors';
@@ -113,6 +117,132 @@ function discountPercent(item: Item): number | null {
   return Math.round(((mp - sp) / mp) * 1000) / 10;
 }
 
+function ColorFields({
+  idPrefix,
+  colorCode,
+  onChange,
+}: {
+  idPrefix: string;
+  colorCode: string;
+  onChange: (value: string) => void;
+}) {
+  const label = idPrefix === 'item' ? 'Item' : 'Edit item';
+
+  return (
+    <div className="space-y-2">
+      <p className="text-xs leading-5 text-slate-500">
+        Used as the item's background in the bill selector. Leave empty to use the shared default.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={`${idPrefix}-color-picker`} className="form-label">Colour</label>
+          <input
+            id={`${idPrefix}-color-picker`}
+            aria-label="Choose item background colour"
+            type="color"
+            value={colorCode || DEFAULT_ITEM_COLOR}
+            onChange={(event) => onChange(event.target.value)}
+            className="h-11 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 transition-shadow focus-visible:ring-2 focus-visible:ring-emerald-500/30"
+          />
+        </div>
+        <div className="min-w-0 flex-1 sm:max-w-48">
+          <label htmlFor={`${idPrefix}-color-code`} className="form-label">Hex colour</label>
+          <input
+            id={`${idPrefix}-color-code`}
+            className="form-input font-mono uppercase"
+            value={colorCode}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder="#RRGGBB"
+            maxLength={7}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn-secondary self-end"
+          onClick={() => onChange('')}
+        >
+          Reset to default
+        </button>
+        <div className="flex items-center gap-2 self-end pb-1 text-xs text-slate-500">
+          <span
+            className="h-7 w-7 rounded-md border border-slate-200 shadow-inner"
+            style={{ backgroundColor: colorCode || DEFAULT_ITEM_COLOR }}
+            aria-label={`${label} colour preview`}
+            role="img"
+          />
+          <span>Preview</span>
+        </div>
+      </div>
+      <p className="text-xs text-slate-400">Shared default: {DEFAULT_ITEM_COLOR}</p>
+    </div>
+  );
+}
+
+function AvailabilityFields({
+  idPrefix,
+  isActive,
+  studentBillingEnabled,
+  onActiveChange,
+  onStudentBillingChange,
+}: {
+  idPrefix: string;
+  isActive: boolean;
+  studentBillingEnabled: boolean;
+  onActiveChange: (checked: boolean) => void;
+  onStudentBillingChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label htmlFor={`${idPrefix}-active`} className="availability-option">
+        <input
+          id={`${idPrefix}-active`}
+          type="checkbox"
+          checked={isActive}
+          onChange={(event) => onActiveChange(event.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+        />
+        <span>
+          <span className="block text-sm font-medium text-slate-800">Active item</span>
+          <span className="mt-1 block text-xs leading-5 text-slate-500">Inactive items are unavailable in new sales.</span>
+        </span>
+      </label>
+      <label htmlFor={`${idPrefix}-student-billing`} className="availability-option">
+        <input
+          id={`${idPrefix}-student-billing`}
+          type="checkbox"
+          checked={studentBillingEnabled}
+          onChange={(event) => onStudentBillingChange(event.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+        />
+        <span>
+          <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
+          <span className="mt-1 block text-xs leading-5 text-slate-500">This setting affects student billing only.</span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+function FormSection({
+  number,
+  title,
+  children,
+}: {
+  number: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-3 border-t border-slate-100 pt-4 first:border-0 first:pt-0">
+      <div className="flex items-center gap-2">
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-[11px] font-semibold text-emerald-800">{number}</span>
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export default function ItemsPage() {
   const toast = useToast();
   const { user } = useAuth();
@@ -126,6 +256,7 @@ export default function ItemsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
 
   const [editTarget, setEditTarget] = useState<Item | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({
@@ -150,8 +281,7 @@ export default function ItemsPage() {
     setLoadError(null);
 
     try {
-      const qs = showInactive ? '?includeInactive=true' : '';
-      const result = await api.get<Item[]>(`/items${qs}`);
+      const result = await api.get<Item[]>('/items?includeInactive=true');
       setItems(Array.isArray(result) ? result : []);
     } catch (error: unknown) {
       setLoadError(errorMessage(error, 'Unable to load items.'));
@@ -163,10 +293,16 @@ export default function ItemsPage() {
   useEffect(() => {
     void loadItems();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showInactive]);
+  }, []);
 
   function updateField(field: keyof ItemForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
+    setErr(null);
+  }
+
+  function closeAddModal() {
+    if (saving) return;
+    setShowAddModal(false);
     setErr(null);
   }
 
@@ -243,11 +379,11 @@ export default function ItemsPage() {
 
       const createdInactive = !form.isActive;
       setForm({ ...initialForm });
+      setShowAddModal(false);
       if (createdInactive && !showInactive) {
         setShowInactive(true);
-      } else {
-        await loadItems();
       }
+      await loadItems();
       toast.success('Item added successfully.');
     } catch (error: unknown) {
       const message = errorMessage(error, 'Failed to add item.');
@@ -423,308 +559,74 @@ export default function ItemsPage() {
     );
   }, [items, q, showInactive]);
 
+  const activeCount = items.filter((item) => item.isActive === true).length;
+  const inactiveCount = items.filter((item) => item.isActive === false).length;
+  const lowStockCount = items.filter((item) => {
+    const inventory = item.inventory;
+    return Boolean(
+      inventory &&
+      Number.isFinite(inventory.quantity) &&
+      Number.isFinite(inventory.lowStockThreshold) &&
+      inventory.quantity <= inventory.lowStockThreshold,
+    );
+  }).length;
+
+  const summary = [
+    { label: 'Total items', value: items.length, icon: IconPackage, tone: 'emerald' },
+    { label: 'Active items', value: activeCount, icon: IconCheck, tone: 'blue' },
+    { label: 'Inactive items', value: inactiveCount, icon: IconBox, tone: 'slate' },
+    { label: 'Low stock', value: lowStockCount, icon: IconWarning, tone: 'amber' },
+  ];
+
   return (
     <div className="items-page space-y-5 sm:space-y-6">
       <PageHeader
-        title="Item catalogue"
-        subtitle="Manage item names, pricing and billing availability."
+        title="Item Catalogue"
+        subtitle="Manage products, pricing, stock and billing availability."
+        actions={canEditItems ? (
+          <button
+            type="button"
+            className="btn-primary min-h-10 justify-center bg-emerald-700 shadow-sm transition-all hover:-translate-y-0.5 hover:bg-emerald-800 hover:shadow-md focus-visible:ring-emerald-500/30"
+            onClick={() => {
+              setForm({ ...initialForm });
+              setErr(null);
+              setShowAddModal(true);
+            }}
+          >
+            <IconPlus size={17} />
+            Add Item
+          </button>
+        ) : undefined}
       />
 
-      {canEditItems && (
-      <section className="card overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-emerald-100 bg-emerald-50/70 px-4 py-3 sm:px-5">
-          <div className="rounded-lg bg-emerald-700 p-2 text-white shadow-sm">
-            <IconPlus size={18} />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Add new item
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Add an item and set its names and prices.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={submit} className="space-y-3 bg-white p-4 sm:p-5">
-          <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-              Item details
-            </h3>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <label htmlFor="item-sku" className="form-label">
-                  SKU <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="item-sku"
-                  className="form-input"
-                  value={form.sku}
-                  onChange={(e) => updateField('sku', e.target.value)}
-                  placeholder="e.g. PEN-001"
-                  autoComplete="off"
-                  required
-                  maxLength={60}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="item-name-si" className="form-label">
-                  Sinhala name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="item-name-si"
-                  className="form-input sinhala"
-                  value={form.nameSi}
-                  onChange={(e) => updateField('nameSi', e.target.value)}
-                  placeholder="භාණ්ඩයේ නම"
-                  required
-                  maxLength={200}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="item-name-en" className="form-label">
-                  English name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="item-name-en"
-                  className="form-input"
-                  value={form.nameEn}
-                  onChange={(e) => updateField('nameEn', e.target.value)}
-                  placeholder="Item name"
-                  required
-                  maxLength={200}
-                />
-              </div>
-
+      <section aria-label="Catalogue summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {summary.map(({ label, value, icon: Icon, tone }) => (
+          <div key={label} className="items-summary-card">
+            <div className={`items-summary-icon items-summary-icon-${tone}`}>
+              <Icon size={17} />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-500">{label}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
+                {loading ? '—' : value.toLocaleString()}
+              </p>
             </div>
           </div>
-
-          <div className="border-t border-slate-100 pt-3">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-              Item colour
-            </h3>
-            <p className="mb-2 text-xs text-slate-500">
-              Used as the item's background in the bill selector. Leave empty to use the shared default.
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                aria-label="Choose item background colour"
-                type="color"
-                value={form.colorCode || DEFAULT_ITEM_COLOR}
-                onChange={(e) => updateField('colorCode', e.target.value)}
-                className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
-              />
-              <div className="min-w-0 flex-1 sm:max-w-48">
-                <label htmlFor="item-color-code" className="form-label">
-                  Hex colour
-                </label>
-                <input
-                  id="item-color-code"
-                  className="form-input font-mono uppercase"
-                  value={form.colorCode}
-                  onChange={(e) => updateField('colorCode', e.target.value)}
-                  placeholder="#RRGGBB"
-                  maxLength={7}
-                />
-              </div>
-              <button
-                type="button"
-                className="btn-secondary self-end"
-                onClick={() => updateField('colorCode', '')}
-              >
-                Reset to default
-              </button>
-              <span
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium"
-                style={{ backgroundColor: form.colorCode || DEFAULT_ITEM_COLOR }}
-              >
-                Preview
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              Shared default: {DEFAULT_ITEM_COLOR}
-            </p>
-          </div>
-
-          <div className="border-t border-slate-100 pt-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-              Pricing
-            </h3>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <label htmlFor="item-cost" className="form-label">
-                  Cost price (LKR) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="item-cost"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  value={form.costPrice}
-                  onChange={(e) => updateField('costPrice', e.target.value)}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-
-              {/* NEW: market price */}
-              <div>
-                <label htmlFor="item-market" className="form-label">
-                  Market price (LKR)
-                </label>
-                <input
-                  id="item-market"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  value={form.marketPrice}
-                  onChange={(e) => updateField('marketPrice', e.target.value)}
-                  placeholder="Leave empty if unknown"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="item-selling" className="form-label">
-                  Selling price (LKR) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  id="item-selling"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  value={form.sellingPrice}
-                  onChange={(e) => updateField('sellingPrice', e.target.value)}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-
-            </div>
-          </div>
-
-          <div className="border-t border-slate-100 pt-3">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-              Inventory
-            </h3>
-            <p className="mb-2 text-xs text-slate-500">
-              Set the starting quantity and low-stock alert.
-            </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="item-opening-stock" className="form-label">
-                  Opening stock quantity
-                </label>
-                <input
-                  id="item-opening-stock"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  max={MAX_INVENTORY_INTEGER}
-                  step="1"
-                  value={form.openingStock}
-                  onChange={(e) => updateField('openingStock', e.target.value)}
-                  required
-                />
-              </div>
-              <div>
-                <label htmlFor="item-threshold" className="form-label">
-                  Low-stock threshold
-                </label>
-                <input
-                  id="item-threshold"
-                  className="form-input"
-                  type="number"
-                  min="0"
-                  max={MAX_INVENTORY_INTEGER}
-                  step="1"
-                  value={form.lowStockThreshold}
-                  onChange={(e) => updateField('lowStockThreshold', e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="border-t border-slate-100 pt-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-              Availability
-            </h3>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label htmlFor="item-active" className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5">
-                <input
-                  id="item-active"
-                  type="checkbox"
-                  checked={form.isActive}
-                  onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-slate-800">Active item</span>
-                  <span className="mt-0.5 block text-xs leading-4 text-slate-500">Unavailable in new sales until reactivated.</span>
-                </span>
-              </label>
-              <label htmlFor="item-student-billing" className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5">
-                <input
-                  id="item-student-billing"
-                  type="checkbox"
-                  checked={form.studentBillingEnabled}
-                  onChange={(event) => setForm((current) => ({ ...current, studentBillingEnabled: event.target.checked }))}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
-                  <span className="mt-0.5 block text-xs leading-4 text-slate-500">Controls availability in student billing only.</span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          {err && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700"
-            >
-              <IconWarning size={17} />
-              <span>{err}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end border-t border-slate-100 pt-3">
-            <button
-              type="submit"
-              disabled={saving}
-              className="btn-primary min-h-10 min-w-36 justify-center bg-emerald-700 hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <IconPlus size={16} />
-              {saving ? 'Adding…' : 'Add item'}
-            </button>
-          </div>
-        </form>
+        ))}
       </section>
-      )}
 
       {/* Catalogue table */}
       <section className="card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div>
+        <div className="flex flex-col gap-4 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <div className="min-w-0">
             <h2 className="font-semibold text-slate-900">Catalogue</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {filtered.length} of {items.length} items
+            <p className="mt-1 text-sm text-slate-500" aria-live="polite">
+              {filtered.length.toLocaleString()} {filtered.length === 1 ? 'result' : 'results'}
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-600">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm font-medium text-slate-600">
               <input
                 type="checkbox"
                 checked={showInactive}
@@ -740,7 +642,7 @@ export default function ItemsPage() {
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
-                className="form-input pl-9 pr-8"
+                className="form-input pl-9 pr-9"
                 placeholder="Search SKU or item name…"
                 aria-label="Search items"
                 value={q}
@@ -751,9 +653,9 @@ export default function ItemsPage() {
                   type="button"
                   onClick={() => setQ('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 text-lg leading-none text-slate-400 hover:text-slate-700"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
                 >
-                  ×
+                  <IconX size={15} />
                 </button>
               )}
             </div>
@@ -788,14 +690,14 @@ export default function ItemsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base min-w-[800px]">
+            <table className="table-base min-w-[980px]">
               <thead>
                 <tr>
                   <th>SKU</th>
                   <th>Item</th>
-                  <th className="table-num">Cost</th>
-                  <th className="table-num">Market</th>   {/* NEW */}
-                  <th className="table-num">Selling</th>
+                  <th className="table-num">Cost (LKR)</th>
+                  <th className="table-num">Market (LKR)</th>
+                  <th className="table-num">Selling (LKR)</th>
                   <th>Student billing</th>
                   {canEditItems && <th className="w-36 text-right">Actions</th>}
                 </tr>
@@ -824,6 +726,9 @@ export default function ItemsPage() {
                         <div className="mt-0.5 text-xs text-slate-500">
                           {item.nameEn}
                         </div>
+                        <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${inactive ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}`}>
+                          {inactive ? 'Inactive' : 'Active'}
+                        </span>
                       </td>
 
                       <td className="table-num whitespace-nowrap text-slate-600">
@@ -857,7 +762,7 @@ export default function ItemsPage() {
                       </td>
 
                       <td>
-                        <span className={`inline-flex whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200'}`}>
                           {item.studentBillingEnabled ? 'Enabled' : 'Disabled'}
                         </span>
                       </td>
@@ -868,7 +773,7 @@ export default function ItemsPage() {
                             {inactive && (
                               <button
                                 type="button"
-                                className="btn-ghost btn-sm whitespace-nowrap text-emerald-700 hover:bg-emerald-50"
+                                className="btn-secondary btn-sm whitespace-nowrap text-emerald-700 transition-colors hover:border-emerald-200 hover:bg-emerald-50"
                                 onClick={() => void reactivate(item)}
                               >
                                 Reactivate
@@ -876,7 +781,7 @@ export default function ItemsPage() {
                             )}
                             <button
                               type="button"
-                              className="btn-ghost btn-sm"
+                              className="btn-secondary btn-sm"
                               onClick={() => openEdit(item)}
                             >
                               Edit
@@ -884,7 +789,7 @@ export default function ItemsPage() {
                             {!inactive && (
                                 <button
                                   type="button"
-                                  className="btn-ghost btn-sm text-rose-600 hover:bg-rose-50"
+                                  className="btn-icon h-8 w-8 rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-50"
                                   onClick={() => setDeleteTarget(item)}
                                   title="Deactivate item"
                                   aria-label={`Deactivate ${item.nameEn}`}
@@ -904,11 +809,108 @@ export default function ItemsPage() {
         )}
       </section>
 
+      <Modal
+        open={showAddModal}
+        onClose={closeAddModal}
+        closeDisabled={saving}
+        size="xl"
+        title="Add item"
+        description="Add a product to your catalogue and configure its pricing, stock and availability."
+        footer={(
+          <>
+            <button type="button" className="btn-secondary" onClick={closeAddModal} disabled={saving}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="add-item-form"
+              disabled={saving}
+              className="btn-primary min-w-32 justify-center bg-emerald-700 transition-all hover:bg-emerald-800 hover:shadow-md"
+            >
+              <IconPlus size={16} />
+              {saving ? 'Adding…' : 'Add Item'}
+            </button>
+          </>
+        )}
+      >
+        <form id="add-item-form" onSubmit={submit} className="space-y-5">
+          <FormSection number="01" title="Basic information">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label htmlFor="item-sku" className="form-label">SKU <span className="text-rose-500">*</span></label>
+                <input id="item-sku" className="form-input" value={form.sku} onChange={(event) => updateField('sku', event.target.value)} placeholder="e.g. PEN-001" autoComplete="off" required maxLength={60} />
+              </div>
+              <div>
+                <label htmlFor="item-name-si" className="form-label">Sinhala name <span className="text-rose-500">*</span></label>
+                <input id="item-name-si" className="form-input sinhala" value={form.nameSi} onChange={(event) => updateField('nameSi', event.target.value)} placeholder="භාණ්ඩයේ නම" required maxLength={200} />
+              </div>
+              <div>
+                <label htmlFor="item-name-en" className="form-label">English name <span className="text-rose-500">*</span></label>
+                <input id="item-name-en" className="form-input" value={form.nameEn} onChange={(event) => updateField('nameEn', event.target.value)} placeholder="Item name" required maxLength={200} />
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection number="02" title="Pricing">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <label htmlFor="item-cost" className="form-label">Cost price (LKR) <span className="text-rose-500">*</span></label>
+                <input id="item-cost" className="form-input" type="number" min="0" max={MAX_PRICE} step="0.01" value={form.costPrice} onChange={(event) => updateField('costPrice', event.target.value)} placeholder="0.00" required />
+              </div>
+              <div>
+                <label htmlFor="item-market" className="form-label">Market price (LKR)</label>
+                <input id="item-market" className="form-input" type="number" min="0" max={MAX_PRICE} step="0.01" value={form.marketPrice} onChange={(event) => updateField('marketPrice', event.target.value)} placeholder="Optional" />
+                <p className="form-hint">Leave empty if the market price is unknown.</p>
+              </div>
+              <div>
+                <label htmlFor="item-selling" className="form-label">Selling price (LKR) <span className="text-rose-500">*</span></label>
+                <input id="item-selling" className="form-input" type="number" min="0" max={MAX_PRICE} step="0.01" value={form.sellingPrice} onChange={(event) => updateField('sellingPrice', event.target.value)} placeholder="0.00" required />
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection number="03" title="Appearance and inventory">
+            <ColorFields idPrefix="item" colorCode={form.colorCode} onChange={(value) => updateField('colorCode', value)} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="item-opening-stock" className="form-label">Opening stock quantity</label>
+                <input id="item-opening-stock" className="form-input" type="number" min="0" max={MAX_INVENTORY_INTEGER} step="1" value={form.openingStock} onChange={(event) => updateField('openingStock', event.target.value)} required />
+              </div>
+              <div>
+                <label htmlFor="item-threshold" className="form-label">Low-stock threshold</label>
+                <input id="item-threshold" className="form-input" type="number" min="0" max={MAX_INVENTORY_INTEGER} step="1" value={form.lowStockThreshold} onChange={(event) => updateField('lowStockThreshold', event.target.value)} required />
+                <p className="form-hint">Alert when available stock reaches this quantity.</p>
+              </div>
+            </div>
+          </FormSection>
+
+          <FormSection number="04" title="Availability">
+            <AvailabilityFields
+              idPrefix="item"
+              isActive={form.isActive}
+              studentBillingEnabled={form.studentBillingEnabled}
+              onActiveChange={(checked) => setForm((current) => ({ ...current, isActive: checked }))}
+              onStudentBillingChange={(checked) => setForm((current) => ({ ...current, studentBillingEnabled: checked }))}
+            />
+          </FormSection>
+
+          {err && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700">
+              <IconWarning size={17} className="mt-0.5 shrink-0" />
+              <span>{err}</span>
+            </div>
+          )}
+        </form>
+      </Modal>
+
       {/* Compact edit modal */}
       <Modal
         open={!!editTarget}
         onClose={closeEdit}
+        closeDisabled={editSaving}
+        size="xl"
         title="Edit item"
+        description="Update product details, pricing, stock alerts and billing availability."
         footer={
           <>
             <button
@@ -921,7 +923,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-primary justify-center"
+              className="btn-primary justify-center bg-emerald-700 hover:bg-emerald-800"
               onClick={() => void submitEdit()}
               disabled={editSaving}
             >
@@ -931,129 +933,93 @@ export default function ItemsPage() {
         }
       >
         {editTarget && (
-          <form onSubmit={submitEdit} className="space-y-3">
-            <div>
-              <label htmlFor="edit-sku" className="form-label">
-                SKU
-              </label>
-              <input
-                id="edit-sku"
-                className="form-input bg-slate-50 text-slate-500"
-                value={editTarget.sku}
-                disabled
+          <form onSubmit={submitEdit} className="space-y-5">
+            <FormSection number="01" title="Basic information">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label htmlFor="edit-sku" className="form-label">SKU</label>
+                  <input id="edit-sku" className="form-input bg-slate-50 text-slate-500" value={editTarget.sku} disabled />
+                </div>
+                <div>
+                  <label htmlFor="edit-name-si" className="form-label">Sinhala name</label>
+                  <input
+                    id="edit-name-si"
+                    className="form-input sinhala"
+                    value={editForm.nameSi}
+                    onChange={(event) => setEditForm((current) => ({ ...current, nameSi: event.target.value }))}
+                    maxLength={200}
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-name-en" className="form-label">English name</label>
+                  <input
+                    id="edit-name-en"
+                    className="form-input"
+                    value={editForm.nameEn}
+                    onChange={(event) => setEditForm((current) => ({ ...current, nameEn: event.target.value }))}
+                    maxLength={200}
+                    required
+                  />
+                </div>
+              </div>
+            </FormSection>
+
+            <FormSection number="02" title="Pricing">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label htmlFor="edit-cost" className="form-label">Cost price (LKR)</label>
+                  <input
+                    id="edit-cost"
+                    type="number"
+                    min="0"
+                    max={MAX_PRICE}
+                    step="0.01"
+                    className="form-input"
+                    value={editForm.costPrice}
+                    onChange={(event) => setEditForm((current) => ({ ...current, costPrice: event.target.value }))}
+                    required
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-market" className="form-label">Market price (LKR)</label>
+                  <input
+                    id="edit-market"
+                    type="number"
+                    min="0"
+                    max={MAX_PRICE}
+                    step="0.01"
+                    className="form-input"
+                    value={editForm.marketPrice}
+                    onChange={(event) => setEditForm((current) => ({ ...current, marketPrice: event.target.value }))}
+                    placeholder="Leave empty if unknown"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-selling" className="form-label">Selling price (LKR)</label>
+                  <input
+                    id="edit-selling"
+                    type="number"
+                    min="0"
+                    max={MAX_PRICE}
+                    step="0.01"
+                    className="form-input"
+                    value={editForm.sellingPrice}
+                    onChange={(event) => setEditForm((current) => ({ ...current, sellingPrice: event.target.value }))}
+                    required
+                  />
+                </div>
+              </div>
+            </FormSection>
+
+            <FormSection number="03" title="Appearance and inventory">
+              <ColorFields
+                idPrefix="edit-item"
+                colorCode={editForm.colorCode}
+                onChange={(value) => setEditForm((current) => ({ ...current, colorCode: value }))}
               />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="edit-name-si" className="form-label">
-                  Sinhala name
-                </label>
-                <input
-                  id="edit-name-si"
-                  className="form-input sinhala"
-                  value={editForm.nameSi}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      nameSi: e.target.value,
-                    }))
-                  }
-                  maxLength={200}
-                  required
-                />
-              </div>
-
-              <div>
-                <label htmlFor="edit-name-en" className="form-label">
-                  English name
-                </label>
-                <input
-                  id="edit-name-en"
-                  className="form-input"
-                  value={editForm.nameEn}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      nameEn: e.target.value,
-                    }))
-                  }
-                  maxLength={200}
-                  required
-                />
-              </div>
-
-              <div>
-                <label htmlFor="edit-cost" className="form-label">
-                  Cost price (LKR)
-                </label>
-                <input
-                  id="edit-cost"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  className="form-input"
-                  value={editForm.costPrice}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      costPrice: e.target.value,
-                    }))
-                  }
-                  required
-                />
-              </div>
-
-              {/* NEW: market price in edit modal */}
-              <div>
-                <label htmlFor="edit-market" className="form-label">
-                  Market price (LKR)
-                </label>
-                <input
-                  id="edit-market"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  className="form-input"
-                  value={editForm.marketPrice}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      marketPrice: e.target.value,
-                    }))
-                  }
-                  placeholder="Leave empty if unknown"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="edit-selling" className="form-label">
-                  Selling price (LKR)
-                </label>
-                <input
-                  id="edit-selling"
-                  type="number"
-                  min="0"
-                  max={MAX_PRICE}
-                  step="0.01"
-                  className="form-input"
-                  value={editForm.sellingPrice}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      sellingPrice: e.target.value,
-                    }))
-                  }
-                  required
-                />
-              </div>
-
-              <div>
-                <label htmlFor="edit-threshold" className="form-label">
-                  Low-stock alert at
-                </label>
+              <div className="max-w-sm">
+                <label htmlFor="edit-threshold" className="form-label">Low-stock alert at</label>
                 <input
                   id="edit-threshold"
                   type="number"
@@ -1062,106 +1028,21 @@ export default function ItemsPage() {
                   step="1"
                   className="form-input"
                   value={editForm.lowStockThreshold}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      lowStockThreshold: e.target.value,
-                    }))
-                  }
+                  onChange={(event) => setEditForm((current) => ({ ...current, lowStockThreshold: event.target.value }))}
                   required
                 />
               </div>
-            </div>
+            </FormSection>
 
-            <div className="border-t border-slate-100 pt-3">
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-                Item colour
-              </h3>
-              <p className="mb-2 text-xs text-slate-500">
-                Used as the item's background in the bill selector. Leave empty to use the shared default.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <input
-                  aria-label="Choose item background colour"
-                  type="color"
-                  value={editForm.colorCode || DEFAULT_ITEM_COLOR}
-                  onChange={(e) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      colorCode: e.target.value,
-                    }))
-                  }
-                  className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
-                />
-                <div className="min-w-0 flex-1 sm:max-w-48">
-                  <label htmlFor="edit-item-color-code" className="form-label">
-                    Hex colour
-                  </label>
-                  <input
-                    id="edit-item-color-code"
-                    className="form-input font-mono uppercase"
-                    value={editForm.colorCode}
-                    onChange={(e) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        colorCode: e.target.value,
-                      }))
-                    }
-                    placeholder="#RRGGBB"
-                    maxLength={7}
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="btn-secondary self-end"
-                  onClick={() =>
-                    setEditForm((current) => ({ ...current, colorCode: '' }))
-                  }
-                >
-                  Reset to default
-                </button>
-                <span
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium"
-                  style={{
-                    backgroundColor: editForm.colorCode || DEFAULT_ITEM_COLOR,
-                  }}
-                >
-                  Preview
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-slate-400">
-                Shared default: {DEFAULT_ITEM_COLOR}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label htmlFor="edit-active" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
-                <input
-                  id="edit-active"
-                  type="checkbox"
-                  checked={editForm.isActive}
-                  onChange={(event) => setEditForm((current) => ({ ...current, isActive: event.target.checked }))}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-slate-800">Active item</span>
-                  <span className="mt-1 block text-xs text-slate-500">Inactive items are unavailable in new sales.</span>
-                </span>
-              </label>
-              <label htmlFor="edit-student-billing" className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3">
-                <input
-                  id="edit-student-billing"
-                  type="checkbox"
-                  checked={editForm.studentBillingEnabled}
-                  onChange={(event) => setEditForm((current) => ({ ...current, studentBillingEnabled: event.target.checked }))}
-                  className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
-                  <span className="mt-1 block text-xs text-slate-500">This does not affect Others Billing.</span>
-                </span>
-              </label>
-            </div>
+            <FormSection number="04" title="Availability">
+              <AvailabilityFields
+                idPrefix="edit-item"
+                isActive={editForm.isActive}
+                studentBillingEnabled={editForm.studentBillingEnabled}
+                onActiveChange={(checked) => setEditForm((current) => ({ ...current, isActive: checked }))}
+                onStudentBillingChange={(checked) => setEditForm((current) => ({ ...current, studentBillingEnabled: checked }))}
+              />
+            </FormSection>
 
             {editErr && (
               <div
@@ -1179,7 +1060,9 @@ export default function ItemsPage() {
       <Modal
         open={!!deleteTarget}
         onClose={() => !deleting && setDeleteTarget(null)}
+        closeDisabled={deleting}
         title="Deactivate item?"
+        description="The item will no longer be available for new sales."
         footer={
           <>
             <button
@@ -1192,7 +1075,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-danger justify-center"
+              className="btn-danger justify-center transition-colors"
               onClick={() => void submitDelete()}
               disabled={deleting}
             >
@@ -1203,19 +1086,21 @@ export default function ItemsPage() {
       >
         {deleteTarget && (
           <div className="space-y-4 text-sm">
-            <p className="text-slate-600">
-              This item will no longer be available for new sales. You can
-              reactivate it later.
-            </p>
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+              <IconWarning size={18} className="mt-0.5 shrink-0 text-amber-700" />
+              <p className="leading-5">
+                Deactivation prevents this item from being used in new sales. You can reactivate it later.
+              </p>
+            </div>
 
-            <div className="rounded-xl border border-slate-200 p-3">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
               <div className="sinhala font-semibold text-slate-900">
                 {deleteTarget.nameSi}
               </div>
               <div className="mt-0.5 text-slate-500">
                 {deleteTarget.nameEn}
               </div>
-              <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
+              <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3 text-xs">
                 <span className="font-mono text-slate-500">
                   {deleteTarget.sku}
                 </span>

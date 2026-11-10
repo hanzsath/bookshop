@@ -358,6 +358,42 @@
   }
 }
 
+@layer components {
+  .modal-backdrop { animation: modal-backdrop-in 150ms ease-out both; }
+  .modal-panel { animation: modal-panel-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .modal-backdrop-closing { animation: modal-backdrop-out 140ms ease-in both; }
+  .modal-panel-closing { animation: modal-panel-out 140ms ease-in both; }
+
+  @keyframes modal-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes modal-backdrop-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes modal-panel-in {
+    from { opacity: 0; transform: translateY(5px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes modal-panel-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(4px) scale(0.99); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .modal-backdrop,
+    .modal-panel,
+    .modal-backdrop-closing,
+    .modal-panel-closing {
+      animation: none !important;
+    }
+  }
+}
+
 /* Header dropdown polish */
 @layer components {
   .header-dropdown {
