@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { getStudentDisplayName } from '../lib/student-name';
 import {
   IconChevronRight,
   IconDownload,
@@ -351,7 +352,7 @@ export default function BillPage() {
 
             <dl className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <Detail label="Full name" value={sale.student.fullName} />
+                <Detail label="Full name" value={getStudentDisplayName(sale.student.fullName)} />
               </div>
               <Detail
                 label="Student number"

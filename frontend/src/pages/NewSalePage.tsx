@@ -5,6 +5,7 @@ import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
 import { initials } from '../lib/companyColor';
+import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
 import {
   IconPlus,
@@ -556,12 +557,8 @@ export default function NewSalePage() {
       return;
     }
 
-    if (
-      mode === 'new' &&
-      (!newStudent.studentNumber.trim() ||
-        !newStudent.fullName.trim())
-    ) {
-      setErr('Student number and full name are required.');
+    if (mode === 'new' && !newStudent.studentNumber.trim()) {
+      setErr('Student number is required.');
       return;
     }
 
@@ -903,12 +900,12 @@ export default function NewSalePage() {
                             }}
                           >
                             <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700">
-                              {initials(student.fullName)}
+                              {initials(getStudentDisplayName(student.fullName))}
                             </div>
 
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-sm font-medium text-slate-800">
-                                {student.fullName}
+                                {getStudentDisplayName(student.fullName)}
                               </p>
 
                               <p className="mt-1 truncate font-mono text-xs text-slate-500">
@@ -959,14 +956,13 @@ export default function NewSalePage() {
 
                 <div>
                   <label htmlFor="student-name" className="form-label">
-                    Full name <span className="text-rose-500">*</span>
+                    Full name <span className="text-xs font-normal text-slate-400">(optional)</span>
                   </label>
 
                   <input
                     id="student-name"
                     className="form-input"
                     autoComplete="name"
-                    required
                     maxLength={200}
                     value={newStudent.fullName}
                     onChange={(event) =>

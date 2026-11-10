@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
 import { initials } from '../lib/companyColor';
+import { getStudentDisplayName } from '../lib/student-name';
 import {
   IconSearch,
   IconReceipt,
@@ -252,12 +253,12 @@ export default function GlobalSearch() {
             rounded-xl border border-slate-200/70
             bg-slate-100 text-xs font-semibold text-slate-600"
         >
-          {initials(student.fullName)}
+          {initials(getStudentDisplayName(student.fullName))}
         </span>
 
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-slate-800">
-            {student.fullName}
+            {getStudentDisplayName(student.fullName)}
           </span>
 
           <span className="mt-0.5 block truncate text-[11px] text-slate-500">
@@ -328,7 +329,7 @@ export default function GlobalSearch() {
           </span>
 
           <span className="mt-1 block truncate text-[11px] text-slate-500">
-            {sale.student.fullName}
+            {getStudentDisplayName(sale.student.fullName)}
             {' · Rs '}
             {sale.grandTotal.toLocaleString('en-LK', {
               minimumFractionDigits: 2,

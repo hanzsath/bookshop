@@ -200,7 +200,8 @@ export async function buildSalesPdf(
     });
 
     // Student name (may truncate)
-    const studentText = `${sale.student.fullName}  ·  ${sale.student.studentNumber}`;
+    const studentName = sale.student.fullName.trim() || 'No name recorded';
+    const studentText = `${studentName}  ·  ${sale.student.studentNumber}`;
     doc.text(studentText, colX.student, y + 7, {
       width: colW.student,
       lineBreak: false,

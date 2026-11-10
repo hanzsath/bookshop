@@ -230,7 +230,7 @@ export async function buildCompanyMatrixWorkbook(
   for (const student of students) {
     const row = ws.getRow(dataRow);
     row.getCell(1).value = student.studentNumber;
-    row.getCell(2).value = student.fullName;
+    row.getCell(2).value = student.fullName.trim() || 'No name recorded';
 
     const studentRow = matrix.get(student.id)!;
     items.forEach((item, idx) => {

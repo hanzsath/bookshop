@@ -81,8 +81,8 @@ const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
     }),
     z.object({
       mode: z.literal('new'),
-      studentNumber: z.string().min(1).max(50),
-      fullName: z.string().min(1).max(200),
+      studentNumber: z.string().trim().min(1).max(50),
+      fullName: z.string().trim().max(200).optional().default(''),
       phone: z.string().max(30).optional().nullable(),
       email: z.string().email().max(254).optional().nullable().or(z.literal('')),
       address: z.string().optional().nullable(),
@@ -553,7 +553,7 @@ router.post(
             data: {
               companyId,
               studentNumber: student.studentNumber,
-              fullName: student.fullName,
+              fullName: student.fullName || '',
               phone: student.phone || null,
               email: student.email || null,
               address: student.address || null,

@@ -222,7 +222,7 @@ export async function buildBillPdf(
     .fillColor('#0F172A')
     .fontSize(12)
     .font('Helvetica-Bold')
-    .text(sale.student.fullName, margin, billedToY + 12);
+    .text(sale.student.fullName.trim() || 'No name recorded', margin, billedToY + 12);
 
   let studentY = billedToY + 30;
   doc.fontSize(9).font('Helvetica').fillColor('#475569');

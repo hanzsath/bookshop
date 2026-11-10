@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
 import { useAuth } from '../lib/auth';
 import { initials } from '../lib/companyColor';
+import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -385,12 +386,12 @@ export default function SalesPage() {
                                 : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {initials(sale.student.fullName)}
+                            {initials(getStudentDisplayName(sale.student.fullName))}
                           </div>
 
                           <div className="min-w-0">
                             <div className="max-w-[220px] truncate text-sm font-medium text-slate-900">
-                              {sale.student.fullName}
+                              {getStudentDisplayName(sale.student.fullName)}
                             </div>
                             <div className="mt-0.5 font-mono text-xs text-slate-500">
                               {sale.student.studentNumber}
@@ -543,7 +544,7 @@ export default function SalesPage() {
                     {voidTarget.saleNumber}
                   </div>
                   <div className="mt-1 text-sm text-slate-700">
-                    {voidTarget.student.fullName}
+                    {getStudentDisplayName(voidTarget.student.fullName)}
                   </div>
                   <div className="mt-0.5 font-mono text-xs text-slate-500">
                     {voidTarget.student.studentNumber}

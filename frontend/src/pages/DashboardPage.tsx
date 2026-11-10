@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
 import { useAuth } from '../lib/auth';
 import { companyColor, initials } from '../lib/companyColor';
+import { getStudentDisplayName } from '../lib/student-name';
 
 import StatCard from '../components/ui/StatCard';
 import PageHeader from '../components/ui/PageHeader';
@@ -381,11 +382,11 @@ export default function DashboardPage() {
                     <td>
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">
-                          {initials(sale.student.fullName)}
+                          {initials(getStudentDisplayName(sale.student.fullName))}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm text-slate-800">
-                            {sale.student.fullName}
+                            {getStudentDisplayName(sale.student.fullName)}
                           </p>
                           <p className="truncate font-mono text-xs text-slate-500">
                             {sale.student.studentNumber}
