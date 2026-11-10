@@ -1,6 +1,10 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from './authenticate.js';
 import { hasCompanyPermission } from '../lib/company-permissions.js';
+import {
+  evaluateCompanyPermission,
+  isPermissionEvaluatorEnabled,
+} from '../lib/permission-evaluator.js';
 
 type CompanyIdResolver = (req: AuthRequest) => string | undefined;
 
@@ -25,14 +29,22 @@ export function authorizeCompany(
         });
       }
 
-      const allowed = await hasCompanyPermission({
-        userId: req.user.id,
-        role: req.user.role,
-        companyId,
-        permission,
-      });
+      const result = isPermissionEvaluatorEnabled()
+        ? await evaluateCompanyPermission(req.user.id, permission, companyId)
+        : {
+            allowed: await hasCompanyPermission({
+              userId: req.user.id,
+              role: req.user.role,
+              companyId,
+              permission,
+            }),
+            reason: 'default-deny' as const,
+          };
 
-      if (!allowed) {
+      if (!result.allowed) {
+        if (result.reason === 'inactive-user' || result.reason === 'unauthenticated') {
+          return res.status(401).json({ error: 'Not authenticated' });
+        }
         return res.status(403).json({
           error: 'You do not have permission to access this company resource',
         });

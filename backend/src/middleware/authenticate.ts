@@ -11,26 +11,46 @@ export interface AuthRequest extends Request {
   };
 }
 
-export async function authenticate(req: AuthRequest, res: Response, next: NextFunction) {
-  const token = req.cookies?.session_token;
-  if (!token) return res.status(401).json({ error: 'Not authenticated' });
-
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-
-  const session = await prisma.session.findUnique({
-    where: { tokenHash },
-    include: { user: { include: { role: true } } },
-  });
-
-  if (!session || session.expiresAt < new Date() || !session.user.isActive) {
-    return res.status(401).json({ error: 'Session invalid or expired' });
-  }
-
-  req.user = {
-    id: session.user.id,
-    username: session.user.username,
-    displayName: session.user.displayName,
-    role: session.user.role.name,
+type SessionRecord = {
+  expiresAt: Date;
+  user: {
+    id: string;
+    username: string;
+    displayName: string;
+    isActive: boolean;
+    role: { name: string };
   };
-  next();
+};
+
+export function createAuthenticate(
+  findSession: (tokenHash: string) => Promise<SessionRecord | null>,
+) {
+  return async function authenticateWithLookup(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const token = req.cookies?.session_token;
+      if (!token) return res.status(401).json({ error: 'Not authenticated' });
+
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      const session = await findSession(tokenHash);
+
+      if (!session || session.expiresAt < new Date() || !session.user.isActive) {
+        return res.status(401).json({ error: 'Session invalid or expired' });
+      }
+
+      req.user = {
+        id: session.user.id,
+        username: session.user.username,
+        displayName: session.user.displayName,
+        role: session.user.role.name,
+      };
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  };
 }
+
+export const authenticate = createAuthenticate((tokenHash) => prisma.session.findUnique({
+  where: { tokenHash },
+  include: { user: { include: { role: true } } },
+}));

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
@@ -13,7 +13,7 @@ router.use(authenticate);
 // Live list of items currently at/below their low-stock threshold.
 // Enriched with the most recent unresolved alert timestamp (if any).
 // ----------------------------------------------------------------
-router.get('/low-stock', authorize('students:view'), async (_req, res) => {
+router.get('/low-stock', authorizeAnyCompany('students:view'), async (_req, res) => {
   const items = await prisma.item.findMany({
     where: { isActive: true },
     include: { inventory: true },
@@ -80,7 +80,7 @@ const HistorySchema = z.object({
 
 router.get(
   '/history',
-  authorize('students:view'),
+  authorizeAnyCompany('students:view'),
   validate(HistorySchema, 'query'),
   async (req, res) => {
     const { limit, offset } = req.query as any;

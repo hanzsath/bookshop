@@ -4,10 +4,12 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { COMPANY_OVERRIDEABLE_PERMISSIONS } from '../../lib/company-permissions.js';
+import globalPermissionRoutes from './global-routes.js';
 
 const router = Router();
 
 router.use(authenticate);
+router.use(globalPermissionRoutes);
 router.use(authorize('users:manage'));
 
 const PermissionEffectSchema = z.enum(['inherit', 'grant', 'deny']);

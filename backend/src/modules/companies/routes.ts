@@ -36,7 +36,7 @@ const UpdateSchema = z.object({
   packingCharge: packingChargeSchema.optional(),
 });
 
-router.get('/', authorize('students:view'), async (req: AuthRequest, res) => {
+router.get('/', async (req: AuthRequest, res) => {
   const filter = (req.query.filter as string) || 'all';
 
   const where: any = {};
@@ -63,7 +63,18 @@ router.get('/', authorize('students:view'), async (req: AuthRequest, res) => {
     orderBy: { name: 'asc' },
     include: { _count: { select: { students: true } } },
   });
-  res.json(companies);
+  const accessibleCompanies = await Promise.all(
+    companies.map(async (company) => {
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: company.id,
+        permission: 'students:view',
+      });
+      return allowed ? company : null;
+    }),
+  );
+  res.json(accessibleCompanies.filter((company) => company !== null));
 });
 
 router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req, res) => {
@@ -90,7 +101,7 @@ router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req
   }
 });
 
-router.get('/:id', authorize('students:view'), async (req: AuthRequest, res) => {
+router.get('/:id', async (req: AuthRequest, res) => {
   const company = await prisma.company.findUnique({
     where: { id: req.params.id },
     include: { _count: { select: { students: true, sales: true } } },

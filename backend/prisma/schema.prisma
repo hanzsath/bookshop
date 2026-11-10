@@ -101,8 +101,57 @@ model Role {
   id    Int    @id @default(autoincrement()) @db.SmallInt
   name  String @unique @db.VarChar(30)
   users User[]
+  rolePermissionDefaults RolePermissionDefault[]
 
   @@map("roles")
+}
+
+model PermissionDefinition {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique @db.VarChar(80)
+  module      String   @db.VarChar(80)
+  action      String   @db.VarChar(80)
+  scope       String   @db.VarChar(20)
+  isProtected Boolean  @default(false) @map("is_protected")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  roleDefaults    RolePermissionDefault[]
+  userAssignments UserPermissionAssignment[]
+
+  @@index([scope, isActive])
+  @@map("permission_definitions")
+}
+
+model RolePermissionDefault {
+  roleId       Int      @map("role_id") @db.SmallInt
+  permissionId String   @map("permission_id") @db.Uuid
+  effect       String   @db.VarChar(10)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  role      Role                 @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission PermissionDefinition @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permission_defaults")
+}
+
+model UserPermissionAssignment {
+  userId       String   @map("user_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  effect       String   @db.VarChar(10)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission PermissionDefinition @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@id([userId, permissionId])
+  @@index([permissionId])
+  @@map("user_permission_assignments")
 }
 
 model User {
@@ -131,6 +180,7 @@ model User {
   otherInvoicesVoided  OtherInvoice[]       @relation("OtherInvoiceVoider")
   companyAccess        UserCompany[]
   preferences          UserPreference?
+  permissionAssignments UserPermissionAssignment[]
 
   @@map("users")
 }

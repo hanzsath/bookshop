@@ -2,14 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 
 const router = Router();
 router.use(authenticate);
 
 // ---- GET /api/stock  — inventory with item info ----
-router.get('/', authorize('students:view'), async (req, res) => {
+router.get('/', authorizeAnyCompany('students:view'), async (req, res) => {
   const q = (req.query.q as string) || '';
   const filter = (req.query.filter as string) || 'all'; // all | low | out | ok
 
@@ -191,7 +191,7 @@ router.patch(
 );
 
 // ---- GET /api/stock/movements?itemId=... — movement history ----
-router.get('/movements', authorize('students:view'), async (req, res) => {
+router.get('/movements', authorizeAnyCompany('students:view'), async (req, res) => {
   const itemId = req.query.itemId as string | undefined;
   const limit = Math.min(
     parseInt((req.query.limit as string) || '100', 10),

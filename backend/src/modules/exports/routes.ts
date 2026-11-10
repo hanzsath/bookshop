@@ -8,7 +8,7 @@ import { z } from 'zod';
 import ExcelJS from 'exceljs';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize, hasRolePermission } from '../../middleware/authorize.js';
+import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 
@@ -116,7 +116,11 @@ async function loadCompanySales(
     throw error;
   }
 
-  const canViewFinance = hasRolePermission(req.user!.role, 'finance:view');
+  const canViewFinance = (await checkGlobalPermission(
+    req.user!.id,
+    req.user!.role,
+    'finance:view',
+  )).allowed;
   const { fromDate, toDate } = parseRange(from, to);
 
   const sales = await prisma.sale.findMany({

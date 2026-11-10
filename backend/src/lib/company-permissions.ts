@@ -1,5 +1,9 @@
 import { prisma } from '../config/database.js';
 import { hasRolePermission } from '../middleware/authorize.js';
+import {
+  evaluateCompanyPermission,
+  isPermissionEvaluatorEnabled,
+} from './permission-evaluator.js';
 
 export const COMPANY_OVERRIDEABLE_PERMISSIONS = [
   'students:view',
@@ -24,6 +28,10 @@ export async function hasCompanyPermission({
   companyId,
   permission,
 }: CompanyPermissionInput): Promise<boolean> {
+  if (isPermissionEvaluatorEnabled()) {
+    return (await evaluateCompanyPermission(userId, permission, companyId)).allowed;
+  }
+
   // Unknown permissions are always denied.
   if (!permission || !COMPANY_OVERRIDEABLE_PERMISSIONS.includes(
     permission as CompanyOverrideablePermission
