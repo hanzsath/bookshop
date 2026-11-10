@@ -73,477 +73,444 @@ export async function buildBillPdf(
   const chunks: Buffer[] = [];
   doc.on('data', (chunk: Buffer) => chunks.push(chunk));
 
-  const pageWidth = 595.28;
-  const margin = 45;
+  // ============ A4 INVOICE LAYOUT ============
+
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const margin = 35;
   const contentWidth = pageWidth - margin * 2;
 
-  // ============ BUSINESS HEADER ============
-  let y = 40;
-  doc
-    .fontSize(20)
-    .font('Helvetica-Bold')
-    .fillColor('#0F172A')
-    .text(business.name, margin, y);
-
-  y += 26;
-  if (business.tagline) {
+  const centerText = (
+    value: string,
+    top: number,
+    size: number,
+    font: string,
+    color: string,
+  ) => {
     doc
-      .fontSize(9)
-      .font('Helvetica')
+      .font(font)
+      .fontSize(size)
+      .fillColor(color)
+      .text(value, margin, top, {
+        width: contentWidth,
+        align: 'center',
+        lineBreak: false,
+      });
+  };
+
+  const drawField = (
+    label: string,
+    value: string,
+    x: number,
+    top: number,
+    width: number,
+  ) => {
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(6.5)
       .fillColor('#64748B')
-      .text(business.tagline, margin, y);
-    y += 13;
+      .text(label.toUpperCase(), x, top, {
+        width,
+        lineBreak: false,
+      });
+
+    doc
+      .font('Helvetica')
+      .fontSize(8.5)
+      .fillColor('#0F172A')
+      .text(value, x, top + 9, {
+        width,
+        lineBreak: false,
+      });
+  };
+
+  const fitText = (
+    value: string,
+    width: number,
+    font: string,
+    size: number,
+  ): string => {
+    doc.font(font).fontSize(size);
+
+    let result = value || '';
+    while (result.length > 0 && doc.widthOfString(result) > width) {
+      result = result.slice(0, -1);
+    }
+
+    if (result !== value && result.length > 3) {
+      result = result.slice(0, -3) + '...';
+    }
+
+    return result;
+  };
+
+  // ============ BUSINESS HEADER ============
+
+  let y = 25;
+
+  centerText(business.name, y, 21, 'Helvetica-Bold', '#0F172A');
+  y += 25;
+
+  if (business.tagline) {
+    centerText(business.tagline, y, 9, 'Helvetica', '#475569');
+    y += 15;
   }
 
-  y += 4;
-  doc.fontSize(9).font('Helvetica').fillColor('#475569');
-  if (business.address) {
-    doc.text(business.address, margin, y);
-    y += 12;
-  }
-  if (business.phone) {
-    doc.text(business.phone, margin, y);
-    y += 12;
-  }
-  if (business.email) {
-    doc.text(business.email, margin, y);
-    y += 12;
+  const businessContact = [
+    business.address,
+    business.phone,
+    business.email,
+  ].filter(Boolean).join('  |  ');
+
+  if (businessContact) {
+    centerText(businessContact, y, 7.5, 'Helvetica', '#64748B');
+    y += 15;
   }
 
-  // ============ INVOICE NUMBER (top right) ============
-  const invoiceBoxW = 155;
-  const invoiceBoxX = pageWidth - margin - invoiceBoxW;
-  const invoiceBoxY = 40;
+  y += 3;
 
   doc
-    .rect(invoiceBoxX, invoiceBoxY, invoiceBoxW, 44)
-    .fill('#0F172A');
+    .moveTo(margin, y)
+    .lineTo(pageWidth - margin, y)
+    .strokeColor('#CBD5E1')
+    .lineWidth(0.8)
+    .stroke();
 
-  doc
-    .fillColor('#CBD5E1')
-    .fontSize(7)
-    .font('Helvetica-Bold')
-    .text('INVOICE', invoiceBoxX, invoiceBoxY + 8, {
-      width: invoiceBoxW,
-      align: 'center',
-      characterSpacing: 1.5,
-    });
+  // ============ INVOICE TITLE ============
 
-  doc
-    .fillColor('#FFFFFF')
-    .fontSize(11)
-    .font('Helvetica-Bold')
-    .text(sale.saleNumber, invoiceBoxX, invoiceBoxY + 24, {
-      width: invoiceBoxW,
-      align: 'center',
-    });
+  y += 10;
 
-  // Issued date (below the invoice box)
-  const issuedLabelY = invoiceBoxY + 56;
-  doc
-    .fillColor('#94A3B8')
-    .fontSize(7)
-    .font('Helvetica-Bold')
-    .text('ISSUED', invoiceBoxX, issuedLabelY, {
-      width: invoiceBoxW,
-      align: 'right',
-      characterSpacing: 1,
-    });
+  centerText('STUDENT SALES INVOICE', y, 12, 'Helvetica-Bold', '#0F172A');
+
+  if (sale.status === 'void') {
+    centerText('VOIDED INVOICE', y + 15, 8, 'Helvetica-Bold', '#B91C1C');
+    y += 15;
+  }
+
+  y += 23;
+
+  // ============ STUDENT DETAILS ============
+
+  const halfWidth = contentWidth / 2;
+
+  drawField(
+    'Student Number',
+    sale.student.studentNumber,
+    margin,
+    y,
+    halfWidth - 10,
+  );
+
+  // Intentionally blank when no student name is recorded.
+  drawField(
+    'Student Name',
+    sale.student.fullName.trim(),
+    margin + halfWidth,
+    y,
+    halfWidth,
+  );
+
+  y += 31;
+
+  // ============ INVOICE DETAILS ============
+
+  const gap = 12;
+  const fieldWidth = (contentWidth - gap) / 2;
+
+  drawField(
+    'Company Name',
+    sale.student.company.name,
+    margin,
+    y,
+    fieldWidth,
+  );
+
+  drawField(
+    'Invoice Number',
+    sale.saleNumber,
+    margin + fieldWidth + gap,
+    y,
+    fieldWidth,
+  );
+
+  y += 29;
+
+  drawField(
+    'Company ID',
+    sale.student.company.code,
+    margin,
+    y,
+    fieldWidth,
+  );
+
+  drawField(
+    'Issued By',
+    sale.creator?.displayName ?? 'system',
+    margin + fieldWidth + gap,
+    y,
+    fieldWidth,
+  );
+
+  y += 29;
 
   const issuedDate = issuedAt.toLocaleDateString('en-GB', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
-  const issuedTime = issuedAt.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 
-  doc
-    .fillColor('#1E293B')
-    .fontSize(10)
-    .font('Helvetica-Bold')
-    .text(issuedDate, invoiceBoxX, issuedLabelY + 12, {
-      width: invoiceBoxW,
-      align: 'right',
-    });
+  drawField('Invoice Date', issuedDate, margin, y, fieldWidth);
 
-  doc
-    .fillColor('#64748B')
-    .fontSize(8)
-    .font('Helvetica')
-    .text(issuedTime, invoiceBoxX, issuedLabelY + 26, {
-      width: invoiceBoxW,
-      align: 'right',
-    });
+  y += 25;
 
-  // Void badge
-  if (sale.status === 'void') {
-    const badgeY = issuedLabelY + 44;
-    doc
-      .rect(invoiceBoxX + invoiceBoxW - 60, badgeY, 60, 18)
-      .strokeColor('#FCA5A5')
-      .lineWidth(0.75)
-      .stroke();
-
-    doc
-      .fillColor('#B91C1C')
-      .fontSize(7)
-      .font('Helvetica-Bold')
-      .text('VOIDED', invoiceBoxX + invoiceBoxW - 60, badgeY + 5, {
-        width: 60,
-        align: 'center',
-        characterSpacing: 1,
-      });
-  }
-
-  // Divider
-  y = 175;
   doc
     .moveTo(margin, y)
     .lineTo(pageWidth - margin, y)
     .strokeColor('#CBD5E1')
-    .lineWidth(0.75)
+    .lineWidth(0.6)
     .stroke();
 
-  // ============ BILLED TO / COMPANY ============
-  y += 20;
-  const billedToY = y;
-  const companyY = y;
+  // ============ COMPACT TWO-COLUMN ITEM TABLE ============
+
+  y += 9;
 
   doc
-    .fillColor('#94A3B8')
-    .fontSize(7)
     .font('Helvetica-Bold')
-    .text('BILLED TO', margin, billedToY, { characterSpacing: 1.2 });
-
-  doc
-    .fillColor('#0F172A')
-    .fontSize(12)
-    .font('Helvetica-Bold')
-    .text(sale.student.fullName.trim() || 'No name recorded', margin, billedToY + 12);
-
-  let studentY = billedToY + 30;
-  doc.fontSize(9).font('Helvetica').fillColor('#475569');
-  doc.text(
-    `Student No: ${sale.student.studentNumber}`,
-    margin,
-    studentY,
-  );
-  studentY += 13;
-
-  if (sale.student.phone) {
-    doc.text(sale.student.phone, margin, studentY);
-    studentY += 13;
-  }
-  if (sale.student.email) {
-    doc.text(sale.student.email, margin, studentY);
-    studentY += 13;
-  }
-  if (sale.student.address) {
-    doc.text(sale.student.address, margin, studentY, {
-      width: contentWidth / 2 - 20,
-    });
-  }
-
-  // Company (right)
-  const rightX = margin + contentWidth / 2;
-  doc
-    .fillColor('#94A3B8')
-    .fontSize(7)
-    .font('Helvetica-Bold')
-    .text('COMPANY', rightX, companyY, {
-      width: contentWidth / 2,
-      align: 'right',
-      characterSpacing: 1.2,
-    });
-
-  doc
-    .fillColor('#0F172A')
-    .fontSize(12)
-    .font('Helvetica-Bold')
-    .text(sale.student.company.name, rightX, companyY + 12, {
-      width: contentWidth / 2,
-      align: 'right',
-    });
-
-  doc
-    .fillColor('#475569')
     .fontSize(9)
-    .font('Helvetica')
-    .text(
-      `Code: ${sale.student.company.code}`,
-      rightX,
-      companyY + 30,
-      {
-        width: contentWidth / 2,
-        align: 'right',
-      }
-    );
+    .fillColor('#0F172A')
+    .text('PURCHASED ITEMS', margin, y);
 
-  // Divider
-  y = Math.max(studentY + 30, companyY + 55);
-  doc
-    .moveTo(margin, y)
-    .lineTo(pageWidth - margin, y)
-    .strokeColor('#E2E8F0')
-    .lineWidth(0.5)
-    .stroke();
-
-  // ============ ITEMS TABLE ============
-  y += 18;
-
-  // Column positions
-  const col = {
-    num: margin,
-    item: margin + 25,
-    qty: margin + 340,
-    unit: margin + 390,
-    amount: margin + 460,
-  };
-  const colWidths = {
-    num: 25,
-    item: 310,
-    qty: 45,
-    unit: 65,
-    amount: 65,
-  };
-
-  // Header row
-  doc
-    .fillColor('#94A3B8')
-    .fontSize(7)
-    .font('Helvetica-Bold');
-
-  doc.text('#', col.num, y, {
-    width: colWidths.num,
-    characterSpacing: 1,
-  });
-  doc.text('ITEM', col.item, y, { characterSpacing: 1 });
-  doc.text('QTY', col.qty, y, {
-    width: colWidths.qty,
-    align: 'right',
-    characterSpacing: 1,
-  });
-  doc.text('UNIT PRICE', col.unit, y, {
-    width: colWidths.unit,
-    align: 'right',
-    characterSpacing: 1,
-  });
-  doc.text('AMOUNT', col.amount, y, {
-    width: colWidths.amount,
-    align: 'right',
-    characterSpacing: 1,
-  });
-
-  y += 14;
-  doc
-    .moveTo(margin, y)
-    .lineTo(pageWidth - margin, y)
-    .strokeColor('#CBD5E1')
-    .lineWidth(0.75)
-    .stroke();
-  y += 10;
-
-  // Item rows
-  const lineHeight = 24;
-  for (let i = 0; i < sale.items.length; i++) {
-    const line = sale.items[i];
-    const rowTop = y;
-
-    // Row number
-    doc
-      .fontSize(9)
-      .font('Helvetica')
-      .fillColor('#94A3B8')
-      .text(String(i + 1).padStart(2, '0'), col.num, rowTop + 6, {
-        width: colWidths.num,
-      });
-
-    // Item name + SKU
-    doc
-      .fontSize(10)
-      .font('Helvetica-Bold')
-      .fillColor('#0F172A')
-      .text(line.item.nameEn, col.item, rowTop + 2, {
-        width: colWidths.item,
-      });
-
-    doc
-      .fontSize(7)
-      .font('Helvetica')
-      .fillColor('#94A3B8')
-      .text(line.item.sku, col.item, rowTop + 14, {
-        width: colWidths.item,
-      });
-
-    // Quantity
-    doc
-      .fontSize(10)
-      .font('Helvetica')
-      .fillColor('#334155')
-      .text(String(line.quantity), col.qty, rowTop + 6, {
-        width: colWidths.qty,
-        align: 'right',
-      });
-
-    // Unit price
-    doc.text(money(Number(line.unitPrice)), col.unit, rowTop + 6, {
-      width: colWidths.unit,
-      align: 'right',
-    });
-
-    // Amount
-    doc
-      .font('Helvetica-Bold')
-      .fillColor('#0F172A')
-      .text(money(Number(line.lineTotal)), col.amount, rowTop + 6, {
-        width: colWidths.amount,
-        align: 'right',
-      });
-
-    y += lineHeight;
-
-    // Row divider
-    doc
-      .moveTo(margin, y - 6)
-      .lineTo(pageWidth - margin, y - 6)
-      .strokeColor('#F1F5F9')
-      .lineWidth(0.4)
-      .stroke();
-  }
-
-  // ============ TOTALS ============
-  y += 14;
-  const totalsX = pageWidth - margin - 200;
-  const totalsWidth = 200;
-
-  // Subtotal
-  doc
-    .fontSize(9)
-    .font('Helvetica')
-    .fillColor('#475569')
-    .text('Subtotal', totalsX, y, { width: 100, align: 'left' });
-  doc
-    .fillColor('#1E293B')
-    .text(money(Number(sale.subtotal)), totalsX, y, {
-      width: totalsWidth,
-      align: 'right',
-    });
   y += 16;
 
-  // Packing
-  doc
-    .fillColor('#475569')
-    .font('Helvetica')
-    .text('Packing charge', totalsX, y, { width: 100 });
-  doc
-    .fillColor('#1E293B')
-    .text(money(Number(sale.packingCharge)), totalsX, y, {
-      width: totalsWidth,
-      align: 'right',
+  const columnGap = 12;
+  const tableWidth = (contentWidth - columnGap) / 2;
+
+  const leftItems = sale.items.slice(0, Math.ceil(sale.items.length / 2));
+  const rightItems = sale.items.slice(Math.ceil(sale.items.length / 2));
+
+  const maxRows = Math.max(leftItems.length, rightItems.length, 1);
+
+  const footerY = pageHeight - 112;
+  const tableHeaderY = y;
+  const rowStartY = tableHeaderY + 18;
+  const availableTableHeight = footerY - rowStartY - 4;
+
+  // Fit approximately 50 items while keeping rows readable.
+  const rowHeight = Math.min(15, availableTableHeight / maxRows);
+  const itemFontSize = rowHeight < 10 ? 6 : 7.2;
+
+  const drawItemColumn = (
+    items: typeof sale.items,
+    x: number,
+  ) => {
+    const skuWidth = 31;
+    const qtyWidth = 25;
+    const amountWidth = 68;
+    const itemWidth = tableWidth - skuWidth - qtyWidth - amountWidth;
+
+    const columns = {
+      sku: x,
+      item: x + skuWidth,
+      qty: x + skuWidth + itemWidth,
+      amount: x + skuWidth + itemWidth + qtyWidth,
+    };
+
+    // Table heading
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(6.5)
+      .fillColor('#64748B');
+
+    doc.text('SKU', columns.sku, tableHeaderY, {
+      width: skuWidth - 2,
+      lineBreak: false,
     });
-  y += 20;
 
-  // Total border
-  doc
-    .moveTo(totalsX, y)
-    .lineTo(pageWidth - margin, y)
-    .strokeColor('#0F172A')
-    .lineWidth(1.2)
-    .stroke();
-  y += 8;
-
-  // Total
-  doc
-    .fontSize(11)
-    .font('Helvetica-Bold')
-    .fillColor('#0F172A')
-    .text('TOTAL', totalsX, y, { width: 100 });
-  doc
-    .fontSize(16)
-    .text(money(Number(sale.grandTotal)), totalsX, y, {
-      width: totalsWidth,
-      align: 'right',
+    doc.text('ITEM NAME', columns.item, tableHeaderY, {
+      width: itemWidth - 3,
+      lineBreak: false,
     });
 
-  // ============ FOOTER ============
-  const footerY = doc.page.height - 90;
+    doc.text('QTY', columns.qty, tableHeaderY, {
+      width: qtyWidth - 2,
+      align: 'right',
+      lineBreak: false,
+    });
+
+    doc.text('TOTAL', columns.amount, tableHeaderY, {
+      width: amountWidth,
+      align: 'right',
+      lineBreak: false,
+    });
+
+    doc
+      .moveTo(x, tableHeaderY + 13)
+      .lineTo(x + tableWidth, tableHeaderY + 13)
+      .strokeColor('#94A3B8')
+      .lineWidth(0.6)
+      .stroke();
+
+    items.forEach((line, index) => {
+      const rowY = rowStartY + index * rowHeight;
+
+      const sku = fitText(
+        line.item.sku ?? '',
+        skuWidth - 3,
+        'Helvetica',
+        itemFontSize,
+      );
+
+      const itemName = fitText(
+        line.item.nameEn ?? '',
+        itemWidth - 4,
+        'Helvetica',
+        itemFontSize,
+      );
+
+      doc
+        .font('Helvetica')
+        .fontSize(itemFontSize)
+        .fillColor('#334155');
+
+      doc.text(sku, columns.sku, rowY, {
+        width: skuWidth - 3,
+        lineBreak: false,
+      });
+
+      doc.text(itemName, columns.item, rowY, {
+        width: itemWidth - 4,
+        lineBreak: false,
+      });
+
+      doc.text(String(line.quantity), columns.qty, rowY, {
+        width: qtyWidth - 2,
+        align: 'right',
+        lineBreak: false,
+      });
+
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(itemFontSize)
+        .fillColor('#0F172A')
+        .text(
+          money(Number(line.lineTotal)),
+          columns.amount,
+          rowY,
+          {
+            width: amountWidth,
+            align: 'right',
+            lineBreak: false,
+          },
+        );
+
+      doc
+        .moveTo(x, rowY + rowHeight - 2)
+        .lineTo(x + tableWidth, rowY + rowHeight - 2)
+        .strokeColor('#E2E8F0')
+        .lineWidth(0.35)
+        .stroke();
+    });
+  };
+
+  drawItemColumn(leftItems, margin);
+  drawItemColumn(rightItems, margin + tableWidth + columnGap);
+
+  // ============ TOTALS AND FOOTER ============
 
   doc
     .moveTo(margin, footerY)
     .lineTo(pageWidth - margin, footerY)
-    .strokeColor('#E2E8F0')
-    .lineWidth(0.5)
+    .strokeColor('#CBD5E1')
+    .lineWidth(0.8)
     .stroke();
 
-  doc
-    .fontSize(9)
-    .font('Helvetica-Bold')
-    .fillColor('#1E293B')
-    .text('Thank you for your purchase!', margin, footerY + 12);
+  const totalsX = pageWidth - margin - 190;
+  const totalsWidth = 190;
+  let totalsY = footerY + 8;
 
   doc
-    .fontSize(8)
     .font('Helvetica')
-    .fillColor('#64748B')
-    .text(
-      'We appreciate your business. Please keep this invoice for your records.',
-      margin,
-      footerY + 26,
-      { width: contentWidth / 2 - 10 }
-    );
-
-  // Right side: contact
-  doc
-    .fontSize(9)
-    .font('Helvetica-Bold')
-    .fillColor('#1E293B')
-    .text('Need help?', margin + contentWidth / 2, footerY + 12, {
-      width: contentWidth / 2,
-      align: 'right',
+    .fontSize(8)
+    .fillColor('#475569')
+    .text('Subtotal', totalsX, totalsY, {
+      width: 90,
+      lineBreak: false,
     });
 
-  const contactLine = [business.phone, business.email]
-    .filter(Boolean)
-    .join('  ·  ');
-  if (contactLine) {
+  doc
+    .font('Helvetica')
+    .fontSize(8)
+    .fillColor('#1E293B')
+    .text(money(Number(sale.subtotal)), totalsX, totalsY, {
+      width: totalsWidth,
+      align: 'right',
+      lineBreak: false,
+    });
+
+  totalsY += 13;
+
+  const packingCharge = Number(sale.packingCharge);
+
+  if (packingCharge > 0) {
     doc
-      .fontSize(8)
       .font('Helvetica')
-      .fillColor('#64748B')
-      .text(contactLine, margin + contentWidth / 2, footerY + 26, {
-        width: contentWidth / 2,
-        align: 'right',
+      .fontSize(8)
+      .fillColor('#475569')
+      .text('Packing charge', totalsX, totalsY, {
+        width: 90,
+        lineBreak: false,
       });
+
+    doc
+      .font('Helvetica')
+      .fontSize(8)
+      .fillColor('#1E293B')
+      .text(money(packingCharge), totalsX, totalsY, {
+        width: totalsWidth,
+        align: 'right',
+        lineBreak: false,
+      });
+
+    totalsY += 13;
   }
 
-  // Bottom line
   doc
-    .fontSize(7)
-    .font('Helvetica')
-    .fillColor('#94A3B8');
-  doc.text(
-    'This is a system-generated invoice.',
-    margin,
-    doc.page.height - 40,
-    {
-      width: contentWidth / 2,
-      characterSpacing: 0.8,
-    }
-  );
-  doc.text(
-    `Issued by ${sale.creator?.displayName ?? 'system'}`,
-    margin + contentWidth / 2,
-    doc.page.height - 40,
-    {
-      width: contentWidth / 2,
+    .moveTo(totalsX, totalsY + 2)
+    .lineTo(pageWidth - margin, totalsY + 2)
+    .strokeColor('#0F172A')
+    .lineWidth(0.9)
+    .stroke();
+
+  totalsY += 8;
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(10)
+    .fillColor('#0F172A')
+    .text('TOTAL', totalsX, totalsY, {
+      width: 90,
+      lineBreak: false,
+    });
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(13)
+    .fillColor('#0F172A')
+    .text(money(Number(sale.grandTotal)), totalsX, totalsY - 2, {
+      width: totalsWidth,
       align: 'right',
-      characterSpacing: 0.8,
-    }
+      lineBreak: false,
+    });
+
+  centerText(
+    'Thank you for your purchase!',
+    pageHeight - 65,
+    9,
+    'Helvetica-Bold',
+    '#334155',
   );
 
+  // ============ END OF INVOICE LAYOUT ============
   doc.end();
 
   await new Promise<void>((resolve) => {
