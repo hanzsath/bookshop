@@ -1,0 +1,68 @@
+.stock-overview-card {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.stock-overview-content {
+  animation: stock-card-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.stock-overview-card:hover {
+  transform: translateY(-2px);
+  border-color: rgb(203 213 225 / 90%);
+  box-shadow: 0 10px 24px -16px rgb(15 23 42 / 28%);
+}
+
+.stock-action {
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.stock-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.stock-action:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.stock-table-row td {
+  padding-top: 1rem;
+  padding-bottom: 1rem;
+}
+
+.stock-skeleton-row {
+  animation: stock-skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes stock-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stock-skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stock-overview-card,
+  .stock-overview-content,
+  .stock-action,
+  .stock-skeleton-row {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .stock-overview-card:hover,
+  .stock-action:hover:not(:disabled),
+  .stock-action:active:not(:disabled) {
+    transform: none;
+  }
+}
