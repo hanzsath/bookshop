@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -32,6 +31,7 @@ interface NavItem {
   end?: boolean;
   featured?: boolean;
   permission?: Permission;
+  adminOnly?: boolean;
 }
 
 interface NavGroup {
@@ -81,6 +81,7 @@ const INVENTORY: NavItem[] = [
     to: '/items',
     label: 'Items',
     icon: <IconBox size={19} />,
+    adminOnly: true,
   },
   {
     to: '/stock',
@@ -94,11 +95,13 @@ const INSIGHTS: NavItem[] = [
     to: '/reports',
     label: 'Reports',
     icon: <IconTrendUp size={19} />,
+    adminOnly: true,
   },
   {
     to: '/exports',
     label: 'Exports',
     icon: <IconDownload size={19} />,
+    adminOnly: true,
   },
 ];
 
@@ -126,7 +129,9 @@ export default function Sidebar({
 
   const filterItems = (items: NavItem[]) =>
     items.filter(
-      (item) => !item.permission || hasPermission(user, item.permission),
+      (item) =>
+        (!item.permission || hasPermission(user, item.permission)) &&
+        (!item.adminOnly || canManageStaff),
     );
 
   const administration: NavItem[] = [
@@ -555,4 +560,3 @@ function NavItem({
     </NavLink>
   );
 }
-

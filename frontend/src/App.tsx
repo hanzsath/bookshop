@@ -80,7 +80,14 @@ export default function App() {
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/students" element={<StudentsPage />} />
-            <Route path="/items" element={<ItemsPage />} />
+            <Route
+              path="/items"
+              element={
+                <AdminOnly>
+                  <ItemsPage />
+                </AdminOnly>
+              }
+            />
             <Route path="/stock" element={<StockPage />} />
             <Route path="/sales" element={<SalesPage />} />
             <Route path="/sales/new" element={<NewSalePage />} />
@@ -115,7 +122,14 @@ export default function App() {
                 </PermissionOnly>
               }
             />
-            <Route path="/reports" element={<ReportsPage />} />
+            <Route
+              path="/reports"
+              element={
+                <AdminOnly>
+                  <ReportsPage />
+                </AdminOnly>
+              }
+            />
             <Route
               path="/exports"
               element={

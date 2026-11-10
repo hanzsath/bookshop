@@ -86,7 +86,7 @@ function toNullableDecimal(v: unknown): Prisma.Decimal | null {
 // ----------------------------------------------------------------
 // GET / — list items
 // ----------------------------------------------------------------
-router.get('/', authorize('students:view'), async (req, res) => {
+router.get('/', authorize('items:edit'), async (req, res) => {
   const q = (req.query.q as string) || '';
   const includeInactive = req.query.includeInactive === 'true';
 
