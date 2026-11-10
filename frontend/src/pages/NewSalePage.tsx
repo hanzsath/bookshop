@@ -84,6 +84,23 @@ export default function NewSalePage() {
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState(false);
   const [itemQuery, setItemQuery] = useState('');
+
+  const [itemView, setItemView] = useState<'grid' | 'list'>('grid');
+  const [itemsPerRow, setItemsPerRow] = useState<2 | 4 | 6 | 8>(4);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [preferencesDirty, setPreferencesDirty] = useState(false);
+
+  const catalogueGridClass =
+    itemView === 'list'
+      ? 'grid-cols-1'
+      : itemsPerRow === 2
+        ? 'grid-cols-2'
+        : itemsPerRow === 4
+          ? 'grid-cols-4'
+          : itemsPerRow === 6
+            ? 'grid-cols-6'
+            : 'grid-cols-8';
+
   const [selectedItemSnapshots, setSelectedItemSnapshots] =
     useState<Record<string, Item>>({});
   const [invalidSelectedItems, setInvalidSelectedItems] =
@@ -133,6 +150,65 @@ export default function NewSalePage() {
       cancelled = true;
     };
   }, []);
+
+  // --------------------------------------------------
+  // Load authenticated user's New Sale catalogue preferences
+  // --------------------------------------------------
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPreferences() {
+      try {
+        const preferences = await api.get<{
+          itemView: 'grid' | 'list';
+          itemsPerRow: 2 | 4 | 6 | 8;
+        }>('/settings/preferences');
+
+        if (!cancelled) {
+          setItemView(preferences.itemView);
+          setItemsPerRow(preferences.itemsPerRow);
+        }
+      } catch {
+        // Keep the safe local defaults if preferences cannot be loaded.
+      } finally {
+        if (!cancelled) {
+          setPreferencesLoaded(true);
+        }
+      }
+    }
+
+    void loadPreferences();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Save only after the user changes a preference.
+  useEffect(() => {
+    if (!preferencesLoaded || !preferencesDirty) {
+      return;
+    }
+
+    const preferences = { itemView, itemsPerRow };
+
+    const timeout = window.setTimeout(() => {
+      void api.patch('/settings/preferences', preferences).catch(() => {
+        toast.error('Unable to save catalogue preferences.');
+      });
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [
+    itemView,
+    itemsPerRow,
+    preferencesLoaded,
+    preferencesDirty,
+    toast,
+  ]);
 
   // --------------------------------------------------
   // Company changes
@@ -1002,32 +1078,103 @@ export default function NewSalePage() {
 
             <div className="p-3">
 
-              {/* Search */}
+              {/* Search and catalogue layout preferences */}
 
-              <div className="relative mb-3">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
 
-                <IconSearch
-                  size={16}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
+                <div className="relative min-w-[220px] flex-1">
 
-                <input
-                  className="form-input h-10 pl-9 pr-10 text-sm"
-                  aria-label="Search items"
-                  placeholder="Search by item name or SKU..."
-                  value={itemQuery}
-                  onChange={(event) => setItemQuery(event.target.value)}
-                />
+                  <IconSearch
+                    size={16}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
 
-                {itemQuery && (
+                  <input
+                    className="form-input h-10 pl-9 pr-10 text-sm"
+                    aria-label="Search items"
+                    placeholder="Search by item name or SKU..."
+                    value={itemQuery}
+                    onChange={(event) => setItemQuery(event.target.value)}
+                  />
+
+                  {itemQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear item search"
+                      onClick={() => setItemQuery('')}
+                      className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <IconX size={14} />
+                    </button>
+                  )}
+
+                </div>
+
+                <div
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 p-1"
+                  aria-label="Catalogue view"
+                >
                   <button
                     type="button"
-                    aria-label="Clear item search"
-                    onClick={() => setItemQuery('')}
-                    className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    disabled={!preferencesLoaded}
+                    aria-pressed={itemView === 'grid'}
+                    onClick={() => {
+                      setItemView('grid');
+                      setPreferencesDirty(true);
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      itemView === 'grid'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
                   >
-                    <IconX size={14} />
+                    Grid
                   </button>
+
+                  <button
+                    type="button"
+                    disabled={!preferencesLoaded}
+                    aria-pressed={itemView === 'list'}
+                    onClick={() => {
+                      setItemView('list');
+                      setPreferencesDirty(true);
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      itemView === 'list'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    List
+                  </button>
+                </div>
+
+                {itemView === 'grid' && (
+                  <div
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 p-1"
+                    aria-label="Items per row"
+                  >
+                    {([2, 4, 6, 8] as const).map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        disabled={!preferencesLoaded}
+                        aria-label={`${count} items per row`}
+                        aria-pressed={itemsPerRow === count}
+                        onClick={() => {
+                          setItemsPerRow(count);
+                          setPreferencesDirty(true);
+                        }}
+                        className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs font-semibold transition ${
+                          itemsPerRow === count
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {count}
+                      </button>
+                    ))}
+                  </div>
                 )}
 
               </div>
@@ -1035,7 +1182,7 @@ export default function NewSalePage() {
               {/* Loading */}
 
               {itemsLoading ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className={`grid gap-2.5 ${catalogueGridClass}`}>
                   {[0, 1, 2, 3, 4, 5].map((index) => (
                     <div
                       key={index}
@@ -1067,7 +1214,7 @@ export default function NewSalePage() {
 
                 /* Compact item cards */
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                <div className={`grid gap-2 ${catalogueGridClass}`}>
 
                   {filteredItems.map((item, index) => {
                     const alreadyAdded = (lines[item.id] ?? 0) > 0;

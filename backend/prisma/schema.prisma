@@ -130,8 +130,19 @@ model User {
   otherInvoicesCreated OtherInvoice[]       @relation("OtherInvoiceCreator")
   otherInvoicesVoided  OtherInvoice[]       @relation("OtherInvoiceVoider")
   companyAccess        UserCompany[]
+  preferences          UserPreference?
 
   @@map("users")
+}
+
+model UserPreference {
+  userId    String   @id @map("user_id") @db.Uuid
+  value     Json     @default("{}")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
 }
 
 model Session {

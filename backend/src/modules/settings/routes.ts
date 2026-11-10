@@ -234,4 +234,68 @@ router.patch(
   }
 );
 
+// ----------------------------------------------------------------
+// GET /api/settings/preferences — current authenticated user
+// ----------------------------------------------------------------
+
+const NewSalePreferencesSchema = z.object({
+  itemView: z.enum(['grid', 'list']),
+  itemsPerRow: z.union([
+    z.literal(2),
+    z.literal(4),
+    z.literal(6),
+    z.literal(8),
+  ]),
+}).strict();
+
+const DEFAULT_NEW_SALE_PREFERENCES = {
+  itemView: 'grid' as const,
+  itemsPerRow: 4 as const,
+};
+
+router.get('/preferences', async (req: AuthRequest, res) => {
+  const preference = await prisma.userPreference.findUnique({
+    where: { userId: req.user!.id },
+  });
+
+  const stored = preference?.value as Record<string, unknown> | undefined;
+
+  const parsed = NewSalePreferencesSchema.safeParse({
+    ...DEFAULT_NEW_SALE_PREFERENCES,
+    ...(stored ?? {}),
+  });
+
+  res.json(
+    parsed.success ? parsed.data : DEFAULT_NEW_SALE_PREFERENCES,
+  );
+});
+
+// ----------------------------------------------------------------
+// PATCH /api/settings/preferences — current authenticated user
+// ----------------------------------------------------------------
+
+router.patch(
+  '/preferences',
+  validate(NewSalePreferencesSchema),
+  async (req: AuthRequest, res) => {
+    const preferences = {
+      itemView: req.body.itemView,
+      itemsPerRow: req.body.itemsPerRow,
+    };
+
+    const saved = await prisma.userPreference.upsert({
+      where: { userId: req.user!.id },
+      create: {
+        userId: req.user!.id,
+        value: preferences,
+      },
+      update: {
+        value: preferences,
+      },
+    });
+
+    res.json(saved.value);
+  },
+);
+
 export default router;
