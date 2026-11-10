@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import './NewSalePage.css';
 import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
-import { initials } from '../lib/companyColor';
+import { companyColor, initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
 import {
@@ -16,6 +17,9 @@ import {
   IconUsers,
   IconBox,
   IconCheck,
+  IconPackage,
+  IconReceipt,
+  IconUser,
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
 import {
@@ -97,10 +101,10 @@ export default function NewSalePage() {
       : itemsPerRow === 2
         ? 'grid-cols-2'
         : itemsPerRow === 4
-          ? 'grid-cols-4'
+          ? 'grid-cols-2 sm:grid-cols-4'
           : itemsPerRow === 6
-            ? 'grid-cols-6'
-            : 'grid-cols-8';
+          ? 'grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6'
+          : 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8';
 
   const [selectedItemSnapshots, setSelectedItemSnapshots] =
     useState<Record<string, Item>>({});
@@ -679,12 +683,12 @@ export default function NewSalePage() {
 
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="new-sale-page space-y-5" aria-label="Loading new sale">
         <div className="h-8 w-40 animate-pulse rounded-lg bg-slate-200" />
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="card h-56 animate-pulse bg-slate-100" />
-          <div className="card h-72 animate-pulse bg-slate-100" />
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]">
+          <div className="sale-skeleton card h-56 bg-slate-100" />
+          <div className="sale-skeleton card h-72 bg-slate-100" />
         </div>
       </div>
     );
@@ -698,35 +702,42 @@ export default function NewSalePage() {
   // Render
   // --------------------------------------------------
 
-  return (
-    <div className="space-y-6">
+  const activeCompanyTone = companyColor(active.code);
 
+  return (
+    <div className="new-sale-page space-y-6">
       <PageHeader
         title="New Sale"
-        subtitle={
-          <>
-            Creating a sale for{' '}
-            <strong className="font-semibold text-slate-800">
-              {active.name}
-            </strong>{' '}
-            <span className="font-mono text-xs text-slate-500">
-              ({active.code})
+        subtitle="Creating a sale for the currently selected company."
+        actions={
+          <div className={`new-sale-company-badge flex min-w-0 items-center gap-2.5 rounded-xl border px-3 py-2 ring-1 ring-inset ${activeCompanyTone.bg} ${activeCompanyTone.text} ${activeCompanyTone.ring}`}>
+            <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/80 text-xs font-bold ring-1 ring-inset ${activeCompanyTone.ring}`}>
+              {initials(active.name)}
             </span>
-          </>
+            <span className="min-w-0">
+              <span className="block max-w-[220px] truncate text-sm font-semibold">{active.name}</span>
+              <span className="mt-0.5 block font-mono text-[11px] opacity-75">{active.code}</span>
+            </span>
+          </div>
         }
       />
 
       {(stockRefreshPending || stockRefreshError) && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+          className={`sale-stock-warning flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
             stockRefreshError
               ? 'border-rose-200 bg-rose-50 text-rose-800'
               : 'border-amber-200 bg-amber-50 text-amber-900'
           }`}
           role={stockRefreshError ? 'alert' : 'status'}
         >
-          <span>
-            {stockRefreshError || 'Refreshing item availability and stock before you continue...'}
+          <span className="flex min-w-0 items-center gap-2.5">
+            {stockRefreshError ? (
+              <IconWarning size={18} className="shrink-0 text-rose-600" />
+            ) : (
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-amber-300 border-t-amber-700" aria-hidden="true" />
+            )}
+            <span>{stockRefreshError || 'Refreshing item availability and stock before you continue...'}</span>
           </span>
           {stockRefreshError && (
             <button
@@ -742,8 +753,8 @@ export default function NewSalePage() {
       )}
 
       {invalidSelectedItemMessages.length > 0 && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
-          <p className="font-semibold">Selected items need attention</p>
+        <div className="sale-error rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+          <p className="flex items-center gap-2 font-semibold"><IconWarning size={17} />Selected items need attention</p>
           <ul className="mt-2 list-inside list-disc space-y-1">
             {invalidSelectedItemMessages.map((reason) => (
               <li key={reason}>{reason}</li>
@@ -755,7 +766,7 @@ export default function NewSalePage() {
       <fieldset
         disabled={busy || stockRefreshPending}
         aria-busy={busy || stockRefreshPending}
-        className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]"
+        className="new-sale-workspace grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_440px]"
       >
 
         {/* ==========================================
@@ -766,15 +777,15 @@ export default function NewSalePage() {
 
           {/* Student details */}
 
-          <section className="card card-pad space-y-4">
+          <section className="sale-section card card-pad space-y-5" aria-labelledby="student-details-heading">
 
             <div className="flex items-center gap-3">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
                 <IconUsers size={19} />
               </div>
 
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 id="student-details-heading" className="text-base font-semibold text-slate-900">
                   Student details
                 </h2>
 
@@ -784,7 +795,7 @@ export default function NewSalePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+            <div role="group" aria-label="Choose student type" className="sale-student-mode grid grid-cols-2 gap-2 rounded-xl bg-slate-100/80 p-1.5">
 
               {(['existing', 'new'] as const).map((studentMode) => (
                 <button
@@ -795,12 +806,13 @@ export default function NewSalePage() {
                     setErr(null);
                   }}
                   aria-pressed={mode === studentMode}
-                  className={`min-h-10 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                  className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-[background-color,color,box-shadow,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 motion-reduce:transition-none ${
                     mode === studentMode
                       ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200'
                       : 'text-slate-500 hover:bg-white/60 hover:text-slate-800'
                   }`}
                 >
+                  {studentMode === 'existing' ? <IconUsers size={16} /> : <IconUser size={16} />}
                   {studentMode === 'existing'
                     ? 'Existing student'
                     : 'New student'}
@@ -813,7 +825,7 @@ export default function NewSalePage() {
               <div className="space-y-3">
 
                 {existingSelected ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                  <div className="sale-student-selected flex items-center gap-3 rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-white p-3.5">
 
                     <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xs font-semibold text-indigo-700 ring-1 ring-indigo-100">
                       {initials(existingSelected.fullName)}
@@ -838,9 +850,9 @@ export default function NewSalePage() {
                     <button
                       type="button"
                       onClick={() => setExistingSelected(null)}
-                      className="rounded-lg px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-white"
+                      className="btn-secondary min-h-10 shrink-0 px-3 text-xs text-indigo-700 hover:border-indigo-200 hover:bg-white"
                     >
-                      Change
+                      Change student
                     </button>
 
                   </div>
@@ -870,7 +882,8 @@ export default function NewSalePage() {
                     </div>
 
                     {studentSearchLoading && (
-                      <p className="text-xs text-slate-500">
+                      <p className="flex items-center gap-2 rounded-lg bg-indigo-50/70 px-3 py-2 text-xs font-medium text-indigo-700" role="status" aria-live="polite">
+                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-700" aria-hidden="true" />
                         Searching students...
                       </p>
                     )}
@@ -885,13 +898,13 @@ export default function NewSalePage() {
                       )}
 
                     {existingResults.length > 0 && (
-                      <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1">
+                      <div className="sale-student-results max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1" role="group" aria-label="Matching students">
 
                         {existingResults.map((student) => (
                           <button
                             key={student.id}
                             type="button"
-                            className="flex w-full items-center gap-3 rounded-lg p-3 text-left transition hover:bg-indigo-50/60"
+                            className="sale-student-result flex min-h-14 w-full items-center gap-3 rounded-lg p-3 text-left transition hover:bg-indigo-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             onClick={() => {
                               setExistingSelected(student);
                               setExistingResults([]);
@@ -1046,17 +1059,17 @@ export default function NewSalePage() {
               ITEM CATALOGUE
           ========================================== */}
 
-          <section className="card overflow-hidden">
+          <section className="sale-section sale-catalogue card overflow-hidden" aria-labelledby="catalogue-heading">
 
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5">
 
               <div className="flex items-center gap-3">
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
-                  <IconBox size={18} />
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                  <IconPackage size={19} />
                 </div>
 
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 id="catalogue-heading" className="text-base font-semibold text-slate-900">
                     Item catalogue
                   </h2>
 
@@ -1066,8 +1079,8 @@ export default function NewSalePage() {
                 </div>
               </div>
 
-              <span className="shrink-0 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-indigo-700">
-                {filteredItems.length} shown
+              <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold tabular-nums text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'} shown
               </span>
 
             </div>
@@ -1076,7 +1089,7 @@ export default function NewSalePage() {
 
               {/* Search and catalogue layout preferences */}
 
-              <div className="mb-3 flex flex-wrap items-center gap-2">
+              <div className="mb-4 flex flex-wrap items-center gap-2.5">
 
                 <div className="relative min-w-[220px] flex-1">
 
@@ -1086,7 +1099,7 @@ export default function NewSalePage() {
                   />
 
                   <input
-                    className="form-input h-10 pl-9 pr-10 text-sm"
+                    className="form-input h-11 pl-10 pr-10 text-sm"
                     aria-label="Search items"
                     placeholder="Search by item name or SKU..."
                     value={itemQuery}
@@ -1107,7 +1120,8 @@ export default function NewSalePage() {
                 </div>
 
                 <div
-                  className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 p-1"
+                  role="group"
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
                   aria-label="Catalogue view"
                 >
                   <button
@@ -1118,7 +1132,7 @@ export default function NewSalePage() {
                       setItemView('grid');
                       setPreferencesDirty(true);
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    className={`min-h-8 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                       itemView === 'grid'
                         ? 'bg-indigo-600 text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100'
@@ -1135,7 +1149,7 @@ export default function NewSalePage() {
                       setItemView('list');
                       setPreferencesDirty(true);
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                    className={`min-h-8 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                       itemView === 'list'
                         ? 'bg-indigo-600 text-white shadow-sm'
                         : 'text-slate-600 hover:bg-slate-100'
@@ -1147,7 +1161,8 @@ export default function NewSalePage() {
 
                 {itemView === 'grid' && (
                   <div
-                    className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 p-1"
+                    role="group"
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
                     aria-label="Items per row"
                   >
                     {([2, 4, 6, 8] as const).map((count) => (
@@ -1161,7 +1176,7 @@ export default function NewSalePage() {
                           setItemsPerRow(count);
                           setPreferencesDirty(true);
                         }}
-                        className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs font-semibold transition ${
+                        className={`grid h-8 min-w-8 place-items-center rounded-md px-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           itemsPerRow === count
                             ? 'bg-indigo-600 text-white shadow-sm'
                             : 'text-slate-600 hover:bg-slate-100'
@@ -1178,18 +1193,19 @@ export default function NewSalePage() {
               {/* Loading */}
 
               {itemsLoading ? (
-                <div className={`grid gap-2.5 ${catalogueGridClass}`}>
+                    <div className={`sale-catalogue-grid grid gap-2.5 ${catalogueGridClass}`}>
                   {[0, 1, 2, 3, 4, 5].map((index) => (
                     <div
                       key={index}
-                      className="h-20 animate-pulse rounded-xl bg-slate-100"
+                      className="sale-skeleton h-24 rounded-xl bg-slate-100"
                     />
                   ))}
                 </div>
               ) : itemsError ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-                  Unable to load the item catalogue. Refresh the page and try
-                  again.
+                <div className="sale-error flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">
+                  <IconWarning size={18} className="mt-0.5 shrink-0 text-rose-600" />
+                  <span>Unable to load the item catalogue. Refresh the page and try
+                  again.</span>
                 </div>
               ) : filteredItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
@@ -1210,7 +1226,7 @@ export default function NewSalePage() {
 
                 /* Compact item cards */
 
-                <div className={`grid gap-2 ${catalogueGridClass}`}>
+                <div className={`sale-catalogue-grid grid gap-2.5 ${catalogueGridClass}`}>
 
                   {filteredItems.map((item, index) => {
                     const alreadyAdded = (lines[item.id] ?? 0) > 0;
@@ -1223,26 +1239,27 @@ export default function NewSalePage() {
                         type="button"
                         onClick={() => addItem(item.id)}
                         disabled={!item.isActive || !item.studentBillingEnabled}
-                        aria-label={`Add ${item.nameEn} to bill`}
+                        aria-label={`Add ${item.nameEn} to bill. ${lines[item.id] ?? 0} selected.`}
+                        title={`${item.nameEn} · ${item.sku}`}
                         style={{
                           animationDelay: `${Math.min(index, 8) * 24}ms`,
                           backgroundColor: itemColor,
                         }}
-                        className={`sale-item-card group relative min-w-0 rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                        className={`sale-item-card group relative min-h-[148px] min-w-0 rounded-xl border p-3 text-left transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${itemView === 'list' ? 'sale-item-card-list' : ''} ${
                           alreadyAdded
-                            ? 'border-indigo-300 bg-indigo-50/70 shadow-sm'
-                            : 'border-slate-200/80 bg-white/90 hover:border-indigo-300 hover:bg-indigo-50/30'
+                            ? 'sale-item-selected z-10 border-indigo-600 shadow-md ring-2 ring-indigo-500 ring-offset-2'
+                            : 'border-slate-200/80 shadow-sm hover:border-indigo-400'
                         }`}
                       >
 
                         <div className="flex items-center justify-between gap-1">
 
-                          <span className="truncate rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold tracking-wide text-slate-700">
+                          <span className="max-w-[72%] truncate rounded-md bg-white/80 px-2 py-1 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-inset ring-black/5">
                             {item.sku}
                           </span>
 
                           {alreadyAdded && (
-                            <span className="flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-lg bg-indigo-600 px-1.5 text-xs font-bold tabular-nums text-white shadow-sm">
+                            <span className="sale-selected-quantity flex h-7 min-w-7 shrink-0 items-center justify-center gap-0.5 rounded-lg bg-indigo-700 px-1.5 text-xs font-bold tabular-nums text-white shadow-sm" aria-label={`${lines[item.id]} selected`}>
                               <IconCheck size={12} />
                               {lines[item.id]}
                             </span>
@@ -1252,9 +1269,14 @@ export default function NewSalePage() {
 
                         <div className="mt-2 flex min-w-0 items-center justify-between gap-1">
 
-                          <p className="sinhala min-w-0 truncate text-xs font-semibold leading-5" style={{ color: itemTextColor }}>
-                            {item.nameSi}
-                          </p>
+                          <span className="min-w-0">
+                            <span className="sinhala block truncate text-xs font-semibold leading-5" style={{ color: itemTextColor }}>
+                              {item.nameSi}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[10px] leading-4 opacity-75" style={{ color: itemTextColor }}>
+                              {item.nameEn}
+                            </span>
+                          </span>
 
                           <IconPlus
                             size={13}
@@ -1268,13 +1290,13 @@ export default function NewSalePage() {
 
                         </div>
 
-                        <div className="mt-1.5 border-t border-slate-100 pt-1.5">
+                        <div className="mt-auto border-t border-black/10 pt-2">
 
                           <p className="truncate text-sm font-bold tabular-nums" style={{ color: itemTextColor }}>
                             Rs {formatCents(parseMoneyToCents(item.sellingPrice))}
                           </p>
-                          <p className="mt-1 text-[11px] tabular-nums" style={{ color: itemTextColor, opacity: 0.75 }}>
-                            {item.inventory?.quantity ?? 0} in stock
+                          <p className={`mt-1 text-[11px] font-medium tabular-nums ${((item.inventory?.quantity ?? 0) <= 0) ? 'text-rose-700' : ''}`} style={(item.inventory?.quantity ?? 0) > 0 ? { color: itemTextColor, opacity: 0.78 } : undefined}>
+                            {(item.inventory?.quantity ?? 0) <= 0 ? 'Out of stock' : `${item.inventory?.quantity ?? 0} available`}
                           </p>
 
                         </div>
@@ -1302,27 +1324,29 @@ export default function NewSalePage() {
             RIGHT COLUMN — BILL SUMMARY
         ========================================== */}
 
-        <aside className="min-w-0 xl:sticky xl:top-20 xl:self-start">
+        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
 
-          <section className="card overflow-hidden border-slate-200/80 shadow-[0_12px_36px_rgba(15,23,42,0.08)]">
+          <section className="sale-bill-panel card overflow-hidden border-slate-200/80 shadow-[0_12px_36px_rgba(15,23,42,0.08)]" aria-labelledby="bill-summary-heading">
 
             {/* Bill header */}
 
-            <div className="flex items-center justify-between border-b border-indigo-100 bg-indigo-50/70 px-5 py-4">
-
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Bill summary
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-600">
-                  {totalQuantity} item{totalQuantity === 1 ? '' : 's'} selected
-                </p>
+            <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 to-white px-5 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-100">
+                  <IconReceipt size={20} />
+                </div>
+                <div className="min-w-0">
+                  <h2 id="bill-summary-heading" className="text-base font-bold text-slate-900">
+                    Bill Summary
+                  </h2>
+                  <p className="mt-1 text-xs font-medium text-slate-600">
+                    {totalQuantity} item{totalQuantity === 1 ? '' : 's'} selected
+                  </p>
+                </div>
               </div>
-
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-white text-indigo-600 shadow-sm ring-1 ring-indigo-100">
-                <IconBox size={20} />
-              </div>
+              <span className="shrink-0 rounded-full bg-indigo-100 px-3 py-1.5 text-sm font-bold tabular-nums text-indigo-800">
+                {totalQuantity}
+              </span>
 
             </div>
 
@@ -1331,10 +1355,10 @@ export default function NewSalePage() {
             <div className="max-h-[420px] overflow-y-auto px-5 py-2">
 
               {!hasItems ? (
-                <div className="py-8 text-center">
+                <div className="py-10 text-center">
 
-                  <div className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-slate-50 text-slate-300">
-                    <IconBox size={22} />
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-indigo-50 text-indigo-300 ring-1 ring-inset ring-indigo-100">
+                    <IconReceipt size={23} />
                   </div>
 
                   <p className="mt-3 text-sm font-semibold text-slate-600">
@@ -1354,18 +1378,22 @@ export default function NewSalePage() {
 
                     <div
                       key={item.id}
-                      className={`sale-bill-line py-3.5 ${selectedItemIssue(item.id) ? 'rounded-lg bg-rose-50/60 px-2' : ''}`}
+                      className={`sale-bill-line py-3.5 ${selectedItemIssue(item.id) ? 'rounded-lg border-l-2 border-rose-400 bg-rose-50/60 px-3' : ''}`}
                     >
 
                       {/* Item name and line total — one line */}
 
-                      <div className="flex min-w-0 items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="sinhala truncate text-sm font-semibold text-slate-900">
+                            {item.nameSi}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-slate-500">
+                            {item.nameEn} · Rs {formatCents(parseMoneyToCents(item.sellingPrice))} each
+                          </p>
+                        </div>
 
-                        <p className="sinhala min-w-0 truncate text-sm font-semibold text-slate-800">
-                          {item.nameSi}
-                        </p>
-
-                        <p className="shrink-0 text-sm font-bold tabular-nums text-slate-900">
+                        <p className="shrink-0 pt-0.5 text-sm font-bold tabular-nums text-slate-900">
                           Rs {formatCents(parseMoneyToCents(item.sellingPrice) * quantity)}
                         </p>
 
@@ -1392,7 +1420,7 @@ export default function NewSalePage() {
                           )}
                         </p>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-1">
 
                           <button
                             type="button"
@@ -1400,14 +1428,14 @@ export default function NewSalePage() {
                             onClick={() =>
                               setQty(item.id, quantity - 1)
                             }
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                            className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                           >
                             −
                           </button>
 
                           <input
                             aria-label={`Quantity for ${item.nameEn}`}
-                            className="h-8 w-12 rounded-lg border border-slate-200 bg-white text-center text-sm font-bold tabular-nums text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10"
+                            className="h-9 w-14 rounded-lg border border-slate-200 bg-white text-center text-sm font-bold tabular-nums text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10"
                             type="number"
                             inputMode="numeric"
                             min={1}
@@ -1435,7 +1463,7 @@ export default function NewSalePage() {
                             onClick={() =>
                               setQty(item.id, quantity + 1)
                             }
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                            className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-base font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                           >
                             +
                           </button>
@@ -1445,7 +1473,7 @@ export default function NewSalePage() {
                             aria-label={`Remove ${item.nameEn}`}
                             title="Remove item"
                             onClick={() => removeLine(item.id)}
-                            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                            className="grid h-9 w-9 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                           >
                             <IconTrash size={14} />
                           </button>
@@ -1465,7 +1493,7 @@ export default function NewSalePage() {
 
             {/* Price summary */}
 
-            <div className="space-y-3.5 border-t border-slate-100 bg-slate-50/70 px-5 py-5">
+              <div className="space-y-4 border-t border-slate-100 bg-slate-50/70 px-5 py-5">
 
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">
@@ -1537,7 +1565,7 @@ export default function NewSalePage() {
 
               {/* Grand total */}
 
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/80 p-4">
+              <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/70 p-4 shadow-sm">
 
                 <div className="flex items-center justify-between gap-3">
 
@@ -1551,7 +1579,7 @@ export default function NewSalePage() {
                   </p>
                 </div>
 
-                <p className="text-2xl font-bold tracking-tight tabular-nums text-emerald-800">
+                <p className="text-2xl font-bold tabular-nums text-emerald-800 sm:text-3xl">
                   Rs {formatCents(grandCents)}
                 </p>
 
@@ -1567,7 +1595,8 @@ export default function NewSalePage() {
 
               <button
                 type="button"
-                className="btn-primary flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-indigo-600 px-5 text-base shadow-md shadow-indigo-600/15 transition duration-200 hover:-translate-y-0.5 hover:bg-indigo-700 hover:shadow-lg hover:shadow-indigo-600/20 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                className="sale-complete-button btn-primary flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-indigo-700 px-5 text-base shadow-md shadow-indigo-700/20 transition duration-200 hover:-translate-y-0.5 hover:bg-indigo-800 hover:shadow-lg hover:shadow-indigo-700/25 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                aria-busy={busy}
                 disabled={
                   !hasItems ||
                   busy ||
@@ -1580,7 +1609,7 @@ export default function NewSalePage() {
                 onClick={() => void submit(false)}
               >
 
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 items-center gap-2">
 
                   {busy && (
                     <span
@@ -1589,7 +1618,8 @@ export default function NewSalePage() {
                     />
                   )}
 
-                  {busy ? 'Processing sale...' : 'Complete sale'}
+                  {!busy && <IconReceipt size={18} />}
+                  <span className="truncate">{busy ? 'Processing sale...' : 'Complete sale'}</span>
 
                 </span>
 
@@ -1612,11 +1642,13 @@ export default function NewSalePage() {
           ========================================== */}
 
           {stockWarning.length > 0 && (
-            <section className="mt-4 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm">
+            <section className="sale-stock-warning mt-4 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm" aria-labelledby="stock-warning-heading">
 
-              <div className="flex items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
-                <IconWarning size={17} />
-                Insufficient stock
+              <div className="flex items-center gap-2.5 border-b border-amber-100 bg-amber-50 px-4 py-3.5 text-sm font-semibold text-amber-900">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-amber-700 ring-1 ring-inset ring-amber-200">
+                  <IconWarning size={17} />
+                </span>
+                <span id="stock-warning-heading">Insufficient stock</span>
               </div>
 
               <div className="space-y-3 p-4">
@@ -1631,13 +1663,13 @@ export default function NewSalePage() {
                   {stockWarning.map((shortage) => (
                     <li
                       key={shortage.itemId}
-                      className="flex items-start justify-between gap-3 text-sm"
+                      className="flex items-start justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/40 px-3 py-2.5 text-sm"
                     >
-                      <span className="sinhala min-w-0 truncate text-slate-700">
+                      <span className="sinhala min-w-0 truncate font-medium text-slate-800">
                         {shortage.nameSi}
                       </span>
 
-                      <span className="shrink-0 text-xs font-semibold tabular-nums text-rose-700">
+                      <span className="shrink-0 rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold tabular-nums text-rose-700">
                         {shortage.available} available / {shortage.requested} requested
                       </span>
                     </li>
@@ -1686,7 +1718,7 @@ export default function NewSalePage() {
 
                     </>
                   ) : (
-                    <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+                    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-700">
                       Reduce the quantity or ask an administrator to approve this sale.
                     </p>
                   )}
@@ -1703,7 +1735,7 @@ export default function NewSalePage() {
           {err && (
             <div
               role="alert"
-              className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+              className="sale-error mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
             >
 
               <IconWarning size={17} className="mt-0.5 shrink-0" />

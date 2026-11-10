@@ -1,0 +1,189 @@
+.new-sale-page {
+  min-width: 0;
+}
+
+.new-sale-company-badge {
+  max-width: min(100%, 360px);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+
+.sale-section {
+  animation: sale-panel-in 260ms ease-out both;
+}
+
+.sale-student-mode button {
+  transform: translateY(0);
+}
+
+.sale-student-selected,
+.sale-student-result,
+.sale-error {
+  animation: sale-panel-in 220ms ease-out both;
+}
+
+.sale-student-result {
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.sale-student-result:hover {
+  transform: translateX(2px);
+}
+
+.sale-item-card {
+  display: flex;
+  flex-direction: column;
+  transform-origin: center;
+  animation: sale-item-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.sale-item-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.sale-item-card:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.sale-item-card-list {
+  display: grid;
+  grid-template-columns: minmax(5rem, 0.8fr) minmax(0, 1.5fr) minmax(8rem, auto);
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 5.25rem;
+}
+
+.new-sale-page .sale-item-card-list {
+  min-height: 5.25rem;
+}
+
+.sale-item-card-list > :nth-child(2) {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.sale-item-card-list > :nth-child(3) {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.sale-item-selected {
+  animation: sale-item-selected 220ms ease-out;
+}
+
+.sale-selected-quantity {
+  animation: sale-quantity-in 180ms ease-out;
+}
+
+.sale-bill-line {
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.sale-bill-line:focus-within {
+  border-radius: 0.75rem;
+  box-shadow: 0 0 0 2px rgb(99 102 241 / 12%);
+}
+
+.sale-bill-line button,
+.sale-bill-line input {
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.sale-bill-line button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sale-stock-warning {
+  animation: sale-panel-in 220ms ease-out both;
+}
+
+.sale-skeleton {
+  animation: sale-skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes sale-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sale-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sale-item-selected {
+  50% {
+    transform: scale(1.015);
+  }
+}
+
+@keyframes sale-quantity-in {
+  from {
+    opacity: 0.65;
+    transform: scale(0.88);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sale-skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (max-width: 640px) {
+  .new-sale-company-badge {
+    width: 100%;
+    max-width: none;
+  }
+
+  .sale-item-card-list {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .sale-item-card-list > :nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .sale-item-card-list > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-sale-page *,
+  .new-sale-page *::before,
+  .new-sale-page *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .sale-item-card:hover:not(:disabled),
+  .sale-item-card:active:not(:disabled),
+  .sale-student-result:hover,
+  .sale-bill-line button:active:not(:disabled) {
+    transform: none;
+  }
+}
