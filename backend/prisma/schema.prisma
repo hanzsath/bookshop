@@ -54,6 +54,7 @@ model Item {
   costPrice             Decimal  @map("cost_price") @db.Decimal(12, 2)
   marketPrice           Decimal? @map("market_price") @db.Decimal(12, 2)
   sellingPrice          Decimal  @map("selling_price") @db.Decimal(12, 2)
+  colorCode             String?  @map("color_code") @db.VarChar(7)
   studentBillingEnabled Boolean  @default(true) @map("student_billing_enabled")
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz

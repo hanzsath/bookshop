@@ -42,6 +42,10 @@ const InventoryIntegerSchema = z.preprocess(
   z.coerce.number().int().min(0).max(MAX_INVENTORY_INTEGER),
 );
 
+const ColorCodeSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, {
+  message: 'Color must be a 6-digit hex code, such as #EEF2FF',
+}).nullable();
+
 const CreateSchema = z.object({
   sku: z.string().trim().min(1).max(60),
   nameEn: z.string().trim().min(1).max(200),
@@ -50,6 +54,7 @@ const CreateSchema = z.object({
   costPrice: PriceSchema,
   marketPrice: PriceSchema.optional().nullable(),
   sellingPrice: PriceSchema,
+  colorCode: ColorCodeSchema.optional(),
   openingStock: InventoryIntegerSchema.default(0),
   lowStockThreshold: InventoryIntegerSchema.default(10),
   isActive: z.boolean().default(true),
@@ -63,6 +68,7 @@ const UpdateSchema = z.object({
   costPrice: PriceSchema.optional(),
   marketPrice: PriceSchema.optional().nullable(),
   sellingPrice: PriceSchema.optional(),
+  colorCode: ColorCodeSchema.optional(),
   lowStockThreshold: InventoryIntegerSchema.optional(),
   isActive: z.boolean().optional(),
   studentBillingEnabled: z.boolean().optional(),
@@ -113,7 +119,7 @@ router.post(
   authorize('items:edit'),
   validate(CreateSchema),
   async (req: AuthRequest, res) => {
-    const { openingStock, lowStockThreshold, marketPrice, ...data } = req.body;
+    const { openingStock, lowStockThreshold, marketPrice, colorCode, ...data } = req.body;
 
     try {
       const item = await prisma.$transaction(async (tx) => {
@@ -123,7 +129,8 @@ router.post(
             sku: data.sku.trim(),
             nameEn: data.nameEn.trim(),
             nameSi: data.nameSi.trim(),
-            marketPrice: toNullableDecimal(marketPrice),   // NEW
+            marketPrice: toNullableDecimal(marketPrice),
+            colorCode: colorCode ?? null,
           },
         });
 
@@ -162,6 +169,7 @@ router.post(
               lowStockThreshold,
               isActive: created.isActive,
               studentBillingEnabled: created.studentBillingEnabled,
+              colorCode: created.colorCode,
             },
           },
         });
@@ -197,6 +205,7 @@ router.patch(
       ...(req.body.description !== undefined && { description: req.body.description }),
       ...(req.body.costPrice !== undefined && { costPrice: req.body.costPrice }),
       ...(req.body.sellingPrice !== undefined && { sellingPrice: req.body.sellingPrice }),
+      ...(req.body.colorCode !== undefined && { colorCode: req.body.colorCode }),
       ...(req.body.isActive !== undefined && { isActive: req.body.isActive }),
       ...(req.body.studentBillingEnabled !== undefined && {
         studentBillingEnabled: req.body.studentBillingEnabled,

@@ -12,6 +12,7 @@ import {
   IconTrash,
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
+import { DEFAULT_ITEM_COLOR } from '../lib/item-colors';
 
 interface Item {
   id: string;
@@ -21,6 +22,7 @@ interface Item {
   costPrice: string;
   marketPrice: string | null;   // NEW (nullable per DB)
   sellingPrice: string;
+  colorCode: string | null;
   isActive: boolean;
   studentBillingEnabled: boolean;
   inventory?: {
@@ -36,6 +38,7 @@ type ItemForm = {
   costPrice: string;
   marketPrice: string;          // NEW
   sellingPrice: string;
+  colorCode: string;
   openingStock: string;
   lowStockThreshold: string;
   isActive: boolean;
@@ -48,6 +51,7 @@ type EditForm = {
   costPrice: string;
   marketPrice: string;          // NEW
   sellingPrice: string;
+  colorCode: string;
   lowStockThreshold: string;
   isActive: boolean;
   studentBillingEnabled: boolean;
@@ -63,6 +67,7 @@ const initialForm: ItemForm = {
   costPrice: '',
   marketPrice: '',              // NEW — empty = no MRP
   sellingPrice: '',
+  colorCode: '',
   openingStock: '0',
   lowStockThreshold: '10',
   isActive: true,
@@ -129,6 +134,7 @@ export default function ItemsPage() {
     costPrice: '',
     marketPrice: '',            // NEW
     sellingPrice: '',
+    colorCode: '',
     lowStockThreshold: '10',
     isActive: true,
     studentBillingEnabled: true,
@@ -199,6 +205,11 @@ export default function ItemsPage() {
       marketPrice = mp;
     }
 
+    if (form.colorCode !== '' && !/^#[0-9A-Fa-f]{6}$/.test(form.colorCode)) {
+      setErr('Enter a valid six-digit hex colour code.');
+      return;
+    }
+
     if (
       form.openingStock.trim() === '' ||
       !Number.isInteger(openingStock) ||
@@ -223,6 +234,7 @@ export default function ItemsPage() {
         costPrice: cost,
         marketPrice,
         sellingPrice: selling,
+        colorCode: form.colorCode || null,
         openingStock,
         lowStockThreshold: threshold,
         isActive: form.isActive,
@@ -256,6 +268,7 @@ export default function ItemsPage() {
       marketPrice:
         item.marketPrice == null ? '' : String(item.marketPrice),  // NEW
       sellingPrice: String(item.sellingPrice),
+      colorCode: item.colorCode ?? '',
       lowStockThreshold: String(item.inventory?.lowStockThreshold ?? 10),
       isActive: item.isActive,
       studentBillingEnabled: item.studentBillingEnabled,
@@ -314,6 +327,11 @@ export default function ItemsPage() {
       marketPrice = mp;
     }
 
+    if (editForm.colorCode !== '' && !/^#[0-9A-Fa-f]{6}$/.test(editForm.colorCode)) {
+      setEditErr('Enter a valid six-digit hex colour code.');
+      return;
+    }
+
     if (!Number.isInteger(threshold) || threshold < 0 || threshold > MAX_INVENTORY_INTEGER) {
       setEditErr('Low-stock threshold must be a whole number from 0 to 2,147,483,647.');
       return;
@@ -328,6 +346,7 @@ export default function ItemsPage() {
         costPrice: cost,
         marketPrice,               // NEW (null clears)
         sellingPrice: selling,
+        colorCode: editForm.colorCode || null,
         lowStockThreshold: threshold,
         isActive: editForm.isActive,
         studentBillingEnabled: editForm.studentBillingEnabled,
@@ -481,6 +500,53 @@ export default function ItemsPage() {
               </div>
 
             </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-3">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
+              Item colour
+            </h3>
+            <p className="mb-2 text-xs text-slate-500">
+              Used as the item's background in the bill selector. Leave empty to use the shared default.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                aria-label="Choose item background colour"
+                type="color"
+                value={form.colorCode || DEFAULT_ITEM_COLOR}
+                onChange={(e) => updateField('colorCode', e.target.value)}
+                className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+              />
+              <div className="min-w-0 flex-1 sm:max-w-48">
+                <label htmlFor="item-color-code" className="form-label">
+                  Hex colour
+                </label>
+                <input
+                  id="item-color-code"
+                  className="form-input font-mono uppercase"
+                  value={form.colorCode}
+                  onChange={(e) => updateField('colorCode', e.target.value)}
+                  placeholder="#RRGGBB"
+                  maxLength={7}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn-secondary self-end"
+                onClick={() => updateField('colorCode', '')}
+              >
+                Reset to default
+              </button>
+              <span
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium"
+                style={{ backgroundColor: form.colorCode || DEFAULT_ITEM_COLOR }}
+              >
+                Preview
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              Shared default: {DEFAULT_ITEM_COLOR}
+            </p>
           </div>
 
           <div className="border-t border-slate-100 pt-3">
@@ -1005,6 +1071,67 @@ export default function ItemsPage() {
                   required
                 />
               </div>
+            </div>
+
+            <div className="border-t border-slate-100 pt-3">
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                Item colour
+              </h3>
+              <p className="mb-2 text-xs text-slate-500">
+                Used as the item's background in the bill selector. Leave empty to use the shared default.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  aria-label="Choose item background colour"
+                  type="color"
+                  value={editForm.colorCode || DEFAULT_ITEM_COLOR}
+                  onChange={(e) =>
+                    setEditForm((current) => ({
+                      ...current,
+                      colorCode: e.target.value,
+                    }))
+                  }
+                  className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                />
+                <div className="min-w-0 flex-1 sm:max-w-48">
+                  <label htmlFor="edit-item-color-code" className="form-label">
+                    Hex colour
+                  </label>
+                  <input
+                    id="edit-item-color-code"
+                    className="form-input font-mono uppercase"
+                    value={editForm.colorCode}
+                    onChange={(e) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        colorCode: e.target.value,
+                      }))
+                    }
+                    placeholder="#RRGGBB"
+                    maxLength={7}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary self-end"
+                  onClick={() =>
+                    setEditForm((current) => ({ ...current, colorCode: '' }))
+                  }
+                >
+                  Reset to default
+                </button>
+                <span
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium"
+                  style={{
+                    backgroundColor: editForm.colorCode || DEFAULT_ITEM_COLOR,
+                  }}
+                >
+                  Preview
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-400">
+                Shared default: {DEFAULT_ITEM_COLOR}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
 import { initials } from '../lib/companyColor';
@@ -37,6 +38,7 @@ interface Item {
   nameSi: string;
   nameEn: string;
   sellingPrice: string;
+  colorCode: string | null;
   isActive: boolean;
   studentBillingEnabled: boolean;
   inventory?: {
@@ -1069,6 +1071,8 @@ export default function NewSalePage() {
 
                   {filteredItems.map((item, index) => {
                     const alreadyAdded = (lines[item.id] ?? 0) > 0;
+                    const itemColor = item.colorCode || DEFAULT_ITEM_COLOR;
+                    const itemTextColor = getItemTextColor(itemColor);
 
                     return (
                       <button
@@ -1077,7 +1081,10 @@ export default function NewSalePage() {
                         onClick={() => addItem(item.id)}
                         disabled={!item.isActive || !item.studentBillingEnabled}
                         aria-label={`Add ${item.nameEn} to bill`}
-                        style={{ animationDelay: `${Math.min(index, 8) * 24}ms` }}
+                        style={{
+                          animationDelay: `${Math.min(index, 8) * 24}ms`,
+                          backgroundColor: itemColor,
+                        }}
                         className={`sale-item-card group relative min-w-0 rounded-xl border p-2.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                           alreadyAdded
                             ? 'border-indigo-300 bg-indigo-50/70 shadow-sm'
@@ -1102,12 +1109,13 @@ export default function NewSalePage() {
 
                         <div className="mt-2 flex min-w-0 items-center justify-between gap-1">
 
-                          <p className="sinhala min-w-0 truncate text-xs font-semibold leading-5 text-slate-800">
+                          <p className="sinhala min-w-0 truncate text-xs font-semibold leading-5" style={{ color: itemTextColor }}>
                             {item.nameSi}
                           </p>
 
                           <IconPlus
                             size={13}
+                            style={{ color: itemTextColor }}
                             className={`shrink-0 transition ${
                               alreadyAdded
                                 ? 'text-indigo-600'
@@ -1119,10 +1127,10 @@ export default function NewSalePage() {
 
                         <div className="mt-1.5 border-t border-slate-100 pt-1.5">
 
-                          <p className="truncate text-sm font-bold tabular-nums text-indigo-700">
+                          <p className="truncate text-sm font-bold tabular-nums" style={{ color: itemTextColor }}>
                             Rs {formatCents(parseMoneyToCents(item.sellingPrice))}
                           </p>
-                          <p className="mt-1 text-[11px] tabular-nums text-slate-500">
+                          <p className="mt-1 text-[11px] tabular-nums" style={{ color: itemTextColor, opacity: 0.75 }}>
                             {item.inventory?.quantity ?? 0} in stock
                           </p>
 
