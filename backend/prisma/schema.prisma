@@ -27,6 +27,7 @@ model Student {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   companyId     String   @map("company_id") @db.Uuid
   studentNumber String   @map("student_number") @db.VarChar(50)
+  barcode       String?  @db.VarChar(100)
   fullName      String   @map("full_name") @db.VarChar(200)
   phone         String?  @db.VarChar(30)
   email         String?  @db.VarChar(254)
@@ -40,6 +41,7 @@ model Student {
   sales   Sale[]
 
   @@unique([companyId, studentNumber])
+  @@unique([companyId, barcode], map: "uq_student_barcode_per_company")
   @@index([fullName])
   @@index([companyId])
   @@map("students")

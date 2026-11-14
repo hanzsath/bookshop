@@ -152,6 +152,13 @@ export const IconChevronRight = (p: IconProps) => (
   </svg>
 );
 
+export const IconArrowLeft = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M19 12H5" />
+    <path d="m12 19-7-7 7-7" />
+  </svg>
+);
+
 /* ---------------- Status & Feedback ---------------- */
 
 export const IconWarning = (p: IconProps) => (

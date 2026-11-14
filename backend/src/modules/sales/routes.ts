@@ -82,6 +82,7 @@ const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
     z.object({
       mode: z.literal('new'),
       studentNumber: z.string().trim().min(1).max(50),
+      barcode: z.string().trim().min(1).max(100),
       fullName: z.string().trim().max(200).optional().default(''),
       phone: z.string().max(30).optional().nullable(),
       email: z.string().email().max(254).optional().nullable().or(z.literal('')),
@@ -553,6 +554,7 @@ router.post(
             data: {
               companyId,
               studentNumber: student.studentNumber,
+              barcode: student.barcode,
               fullName: student.fullName || '',
               phone: student.phone || null,
               email: student.email || null,
@@ -563,7 +565,7 @@ router.post(
         } catch (e: any) {
           if (e.code === 'P2002') {
             return res.status(409).json({
-              error: 'Student number already exists for this company',
+              error: 'Student number or barcode already exists for this company.',
             });
           }
 

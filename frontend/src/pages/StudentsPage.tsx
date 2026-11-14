@@ -1,6 +1,5 @@
-
-import { FormEvent, useEffect, useRef, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
 import { initials } from '../lib/companyColor';
@@ -12,26 +11,21 @@ import { useToast } from '../components/ui/Toast';
 interface Student {
   id: string;
   studentNumber: string;
+  barcode: string | null;
   fullName: string;
   phone?: string | null;
 }
 
 export default function StudentsPage() {
   const { active, loading } = useCompany();
+  const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
   const previousCompanyId = useRef<string | undefined>(undefined);
 
   const [students, setStudents] = useState<Student[]>([]);
   const [q, setQ] = useState(searchParams.get('q') ?? '');
-  const [form, setForm] = useState({
-    studentNumber: '',
-    fullName: '',
-    phone: '',
-  });
-  const [err, setErr] = useState<string | null>(null);
   const [fetching, setFetching] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
 
   async function load(showLoading = true) {
     if (!active) {
@@ -77,48 +71,6 @@ export default function StudentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, active?.id]);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setErr(null);
-
-    if (!active) return;
-
-    const studentNumber = form.studentNumber.trim();
-    const fullName = form.fullName.trim();
-
-    if (!studentNumber || !fullName) {
-      setErr('Student number and full name are required.');
-      return;
-    }
-
-    setSubmitting(true);
-
-    try {
-      await api.post('/students', {
-        companyId: active.id,
-        studentNumber,
-        fullName,
-        phone: form.phone.trim() || null,
-      });
-
-      setForm({
-        studentNumber: '',
-        fullName: '',
-        phone: '',
-      });
-
-      await load();
-      toast.success('Student added successfully');
-    } catch (e: unknown) {
-      const message =
-        e instanceof Error ? e.message : 'Failed to add student';
-      setErr(message);
-      toast.error(message);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   if (loading) {
     return <div className="p-8 text-sm text-slate-500">Loading company…</div>;
   }
@@ -133,6 +85,17 @@ export default function StudentsPage() {
         title={`Students — ${active.name}`}
         subtitle="Manage student records and find students quickly."
       />
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => navigate('/students/new')}
+          className="btn-primary justify-center"
+        >
+          <IconPlus size={16} />
+          Add Student
+        </button>
+      </div>
 
       {/* Summary */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -163,98 +126,6 @@ export default function StudentsPage() {
         </div>
       </div>
 
-      {/* Add student */}
-      <section className="card overflow-hidden">
-        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-indigo-50 text-indigo-600">
-            <IconPlus size={18} />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Add a student
-            </h2>
-            <p className="text-xs text-slate-500">
-              Add a student record to {active.name}.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={submit} className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-4 sm:p-5">
-          <div>
-            <label className="form-label" htmlFor="student-number">
-              Student number <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="student-number"
-              className="form-input"
-              placeholder="e.g. 2026-001"
-              value={form.studentNumber}
-              onChange={(e) =>
-                setForm({ ...form, studentNumber: e.target.value })
-              }
-              maxLength={50}
-              required
-              autoComplete="off"
-            />
-            <p className="form-hint">The student's unique number.</p>
-          </div>
-
-          <div>
-            <label className="form-label" htmlFor="student-name">
-              Full name <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="student-name"
-              className="form-input"
-              placeholder="Enter full name"
-              value={form.fullName}
-              onChange={(e) =>
-                setForm({ ...form, fullName: e.target.value })
-              }
-              maxLength={200}
-              required
-              autoComplete="name"
-            />
-          </div>
-
-          <div>
-            <label className="form-label" htmlFor="student-phone">
-              Phone number
-            </label>
-            <input
-              id="student-phone"
-              className="form-input"
-              placeholder="Optional"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              maxLength={30}
-              autoComplete="tel"
-              inputMode="tel"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary w-full justify-center disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <IconPlus size={16} />
-              {submitting ? 'Adding student…' : 'Add student'}
-            </button>
-          </div>
-
-          {err && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700 sm:col-span-2 xl:col-span-4"
-            >
-              {err}
-            </div>
-          )}
-        </form>
-      </section>
-
       {/* Student list */}
       <section className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -263,7 +134,7 @@ export default function StudentsPage() {
               Student directory
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Search by student number, name or phone.
+              Search by student number, barcode or name.
             </p>
           </div>
 
@@ -274,8 +145,8 @@ export default function StudentsPage() {
             />
             <input
               className="form-input pl-9 pr-9"
-              placeholder="Search students…"
-              aria-label="Search students by number, name or phone"
+              placeholder="Student number, barcode or name..."
+              aria-label="Search students by number, barcode or name"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -311,8 +182,8 @@ export default function StudentsPage() {
             title={q.trim() ? 'No students found' : 'No students yet'}
             description={
               q.trim()
-                ? 'Try another name, student number or phone number.'
-                : 'Add the first student using the form above.'
+                ? 'Try another student number, barcode or name.'
+                : 'Add your first student using the Add Student button.'
             }
           />
         ) : (
@@ -335,6 +206,7 @@ export default function StudentsPage() {
                   <tr>
                     <th>Student</th>
                     <th>Student number</th>
+                    <th>Barcode</th>
                     <th>Phone</th>
                   </tr>
                 </thead>
@@ -359,6 +231,11 @@ export default function StudentsPage() {
                       <td className="table-mono text-slate-600">
                         {student.studentNumber}
                       </td>
+                      <td className="table-mono text-slate-600">
+                        {student.barcode || (
+                          <span className="font-sans text-slate-400">Not assigned</span>
+                        )}
+                      </td>
                       <td className="text-slate-600">
                         {student.phone ? (
                           <a
@@ -382,4 +259,3 @@ export default function StudentsPage() {
     </div>
   );
 }
-

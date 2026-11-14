@@ -33,6 +33,7 @@ import {
 interface Student {
   id: string;
   studentNumber: string;
+  barcode: string | null;
   fullName: string;
   phone?: string;
 }
@@ -73,6 +74,7 @@ export default function NewSalePage() {
 
   const [newStudent, setNewStudent] = useState({
     studentNumber: '',
+    barcode: '',
     fullName: '',
     phone: '',
     email: '',
@@ -455,6 +457,7 @@ export default function NewSalePage() {
 
     setNewStudent({
       studentNumber: '',
+      barcode: '',
       fullName: '',
       phone: '',
       email: '',
@@ -561,8 +564,11 @@ export default function NewSalePage() {
       return;
     }
 
-    if (mode === 'new' && !newStudent.studentNumber.trim()) {
-      setErr('Student number is required.');
+    if (
+      mode === 'new' &&
+      (!newStudent.studentNumber.trim() || !newStudent.barcode.trim())
+    ) {
+      setErr('Student number and barcode are required.');
       return;
     }
 
@@ -615,6 +621,7 @@ export default function NewSalePage() {
           : {
               mode: 'new',
               studentNumber: newStudent.studentNumber.trim(),
+              barcode: newStudent.barcode.trim(),
               fullName: newStudent.fullName.trim(),
               phone: newStudent.phone.trim() || null,
               email: newStudent.email.trim() || null,
@@ -840,6 +847,10 @@ export default function NewSalePage() {
                         {existingSelected.studentNumber}
                       </p>
 
+                      <p className="mt-1 font-mono text-xs text-slate-500">
+                        Barcode: {existingSelected.barcode || 'Not assigned'}
+                      </p>
+
                       {existingSelected.phone && (
                         <p className="mt-1 text-xs text-slate-500">
                           {existingSelected.phone}
@@ -872,7 +883,7 @@ export default function NewSalePage() {
                         id="student-search"
                         ref={studentSearchRef}
                         className="form-input pl-10"
-                        placeholder="Student number, name or phone..."
+                        placeholder="Student number, barcode or name..."
                         autoComplete="off"
                         value={existingSearch}
                         onChange={(event) =>
@@ -923,7 +934,8 @@ export default function NewSalePage() {
 
                               <p className="mt-1 truncate font-mono text-xs text-slate-500">
                                 {student.studentNumber}
-                                {student.phone ? ` · ${student.phone}` : ''}
+                                {' · '}
+                                {student.barcode || 'No barcode'}
                               </p>
                             </div>
 
@@ -964,6 +976,28 @@ export default function NewSalePage() {
                       }))
                     }
                     placeholder="e.g. STU-001"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="student-barcode" className="form-label">
+                    Barcode <span className="text-rose-500">*</span>
+                  </label>
+
+                  <input
+                    id="student-barcode"
+                    className="form-input"
+                    autoComplete="off"
+                    required
+                    maxLength={100}
+                    value={newStudent.barcode}
+                    onChange={(event) =>
+                      setNewStudent((current) => ({
+                        ...current,
+                        barcode: event.target.value,
+                      }))
+                    }
+                    placeholder="Scan or enter barcode"
                   />
                 </div>
 

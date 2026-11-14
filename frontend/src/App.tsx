@@ -11,6 +11,7 @@ import DashboardPage from './pages/DashboardPage';
 import AlertsPage from './pages/AlertsPage';
 import CompaniesPage from './pages/CompaniesPage';
 import StudentsPage from './pages/StudentsPage';
+import StudentCreatePage from './pages/StudentCreatePage';
 import ItemsPage from './pages/ItemsPage';
 import StockPage from './pages/StockPage';
 import SalesPage from './pages/SalesPage';
@@ -80,6 +81,7 @@ export default function App() {
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/students" element={<StudentsPage />} />
+            <Route path="/students/new" element={<StudentCreatePage />} />
             <Route
               path="/items"
               element={

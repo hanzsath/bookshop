@@ -15,8 +15,9 @@ router.use(authenticate);
 
 const CreateSchema = z.object({
   companyId: z.string().uuid(),
-  studentNumber: z.string().min(1).max(50),
-  fullName: z.string().min(1).max(200),
+  studentNumber: z.string().trim().min(1).max(50),
+  barcode: z.string().trim().min(1).max(100),
+  fullName: z.string().trim().max(200).optional().default(''),
   phone: z.string().max(30).optional().nullable(),
   email: z
     .string()
@@ -30,8 +31,11 @@ const CreateSchema = z.object({
 });
 
 const UpdateSchema = z.object({
-  studentNumber: z.string().min(1).max(50).optional(),
-  fullName: z.string().min(1).max(200).optional(),
+  studentNumber: z.string().trim().min(1).max(50).optional(),
+  barcode: z
+    .union([z.string().trim().max(100), z.null()])
+    .optional(),
+  fullName: z.string().trim().max(200).optional(),
   phone: z.string().max(30).optional().nullable(),
   email: z
     .string()
@@ -43,8 +47,8 @@ const UpdateSchema = z.object({
   address: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
   isActive: z.boolean().optional(),
-  // NOTE: companyId is intentionally NOT included — moving a student
-  // between companies would break historical sales references.
+  // companyId is intentionally excluded: moving students would affect
+  // their historical sales relationships.
 });
 
 const SearchSchema = z.object({
@@ -77,8 +81,8 @@ router.get(
     if (q) {
       where.OR = [
         { studentNumber: { contains: q, mode: 'insensitive' } },
+        { barcode: { contains: q, mode: 'insensitive' } },
         { fullName: { contains: q, mode: 'insensitive' } },
-        { phone: { contains: q } },
       ];
     }
 
@@ -108,7 +112,16 @@ router.post(
     (req.body as any).companyId
   ),
   async (req: AuthRequest, res) => {
-    const { companyId, studentNumber, fullName, phone, email, address, notes } = req.body;
+    const {
+      companyId,
+      studentNumber,
+      barcode,
+      fullName,
+      phone,
+      email,
+      address,
+      notes,
+    } = req.body;
 
     // Guard: company must exist and be active
     const company = await prisma.company.findUnique({ where: { id: companyId } });
@@ -126,7 +139,8 @@ router.post(
         data: {
           companyId,
           studentNumber: studentNumber.trim(),
-          fullName: fullName.trim(),
+          barcode: barcode.trim(),
+          fullName: fullName || '',
           phone: phone || null,
           email: email === '' ? null : email || null,
           address: address || null,
@@ -153,7 +167,7 @@ router.post(
     } catch (e: any) {
       if (e.code === 'P2002') {
         return res.status(409).json({
-          error: `Student number "${studentNumber}" already exists in ${company.name}`,
+          error: 'Student number or barcode already exists in this company.',
         });
       }
       throw e;
@@ -218,8 +232,11 @@ router.patch(
       });
     }
 
-    // If changing studentNumber, verify uniqueness within the same company
-    if (req.body.studentNumber && req.body.studentNumber.trim() !== existing.studentNumber) {
+    // Student number must be unique within the company.
+    if (
+      req.body.studentNumber !== undefined &&
+      req.body.studentNumber.trim() !== existing.studentNumber
+    ) {
       const duplicate = await prisma.student.findFirst({
         where: {
           companyId: existing.companyId,
@@ -227,10 +244,34 @@ router.patch(
           NOT: { id },
         },
       });
+
       if (duplicate) {
         return res.status(409).json({
-          error: `Student number "${req.body.studentNumber}" already exists in ${existing.company.name}`,
+          error: 'Student number already exists in this company.',
         });
+      }
+    }
+
+    // Barcode is optional for legacy records, but unique when provided.
+    if (req.body.barcode !== undefined) {
+      const barcode = req.body.barcode?.trim() || null;
+
+      if (barcode !== existing.barcode) {
+        if (barcode) {
+          const duplicate = await prisma.student.findFirst({
+            where: {
+              companyId: existing.companyId,
+              barcode,
+              NOT: { id },
+            },
+          });
+
+          if (duplicate) {
+            return res.status(409).json({
+              error: 'Barcode already exists in this company.',
+            });
+          }
+        }
       }
     }
 
@@ -239,6 +280,10 @@ router.patch(
         where: { id },
         data: {
           studentNumber: req.body.studentNumber?.trim(),
+          barcode:
+            req.body.barcode === undefined
+              ? undefined
+              : req.body.barcode?.trim() || null,
           fullName: req.body.fullName?.trim(),
           phone: req.body.phone === '' ? null : req.body.phone,
           email: req.body.email === '' ? null : req.body.email,
@@ -261,7 +306,16 @@ router.patch(
 
       res.json(student);
     } catch (e: any) {
-      if (e.code === 'P2025') return res.status(404).json({ error: 'Not found' });
+      if (e.code === 'P2025') {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      if (e.code === 'P2002') {
+        return res.status(409).json({
+          error: 'Student number or barcode already exists in this company.',
+        });
+      }
+
       throw e;
     }
   }
