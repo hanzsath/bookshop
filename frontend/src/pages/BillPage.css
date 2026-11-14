@@ -1,0 +1,53 @@
+.bill-page .card {
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+
+.bill-header {
+  min-width: 0;
+}
+
+.bill-parties dl {
+  min-width: 0;
+}
+
+.bill-items .table-base thead th {
+  padding: 0.65rem 0.75rem;
+}
+
+.bill-items .table-base tbody td {
+  padding: 0.65rem 0.75rem;
+}
+
+.bill-items .table-base tbody tr:hover {
+  background: #f8fafc;
+}
+
+.bill-summary .bill-total-row {
+  border-color: #cbd5e1;
+}
+
+.bill-actions .btn {
+  min-height: 2.25rem;
+  border-radius: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .bill-summary {
+    max-width: none;
+  }
+
+  .bill-actions {
+    justify-content: stretch;
+  }
+
+  .bill-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media print {
+  .bill-page .bill-items .table-base tbody td {
+    padding: 8pt 6pt;
+  }
+}

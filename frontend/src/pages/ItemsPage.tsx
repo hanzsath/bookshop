@@ -17,6 +17,7 @@ import {
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
 import { DEFAULT_ITEM_COLOR } from '../lib/item-colors';
+import { hasPermission } from '../lib/permissions';
 
 interface Item {
   id: string;
@@ -61,6 +62,10 @@ type EditForm = {
   studentBillingEnabled: boolean;
 };
 
+type ActiveFilter = 'active' | 'inactive' | 'all';
+type BillingFilter = 'all' | 'enabled' | 'disabled';
+type StockFilter = 'all' | 'low' | 'out';
+
 const MAX_PRICE = 9999999999.99;
 const MAX_INVENTORY_INTEGER = 2147483647;
 
@@ -95,7 +100,20 @@ function formatMoney(value: string | number | null | undefined) {
 }
 
 function errorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  const failure = error && typeof error === 'object'
+    ? error as { status?: unknown; message?: unknown }
+    : {};
+
+  if (failure.status === 403) return 'You do not have permission to manage items.';
+  if (
+    failure.status === 409 &&
+    typeof failure.message === 'string' &&
+    /sku already exists/i.test(failure.message)
+  ) {
+    return 'That SKU is already in use. Choose a different SKU.';
+  }
+  if (failure.status === 400) return 'Please check the item details and try again.';
+  return fallback;
 }
 
 function parsePrice(value: string): number | null {
@@ -178,48 +196,55 @@ function ColorFields({
   );
 }
 
-function AvailabilityFields({
+function ItemStatusField({
   idPrefix,
   isActive,
-  studentBillingEnabled,
   onActiveChange,
-  onStudentBillingChange,
 }: {
   idPrefix: string;
   isActive: boolean;
-  studentBillingEnabled: boolean;
   onActiveChange: (checked: boolean) => void;
-  onStudentBillingChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <label htmlFor={`${idPrefix}-active`} className="availability-option">
-        <input
-          id={`${idPrefix}-active`}
-          type="checkbox"
-          checked={isActive}
-          onChange={(event) => onActiveChange(event.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-        />
-        <span>
-          <span className="block text-sm font-medium text-slate-800">Active item</span>
-          <span className="mt-1 block text-xs leading-5 text-slate-500">Inactive items are unavailable in new sales.</span>
-        </span>
-      </label>
-      <label htmlFor={`${idPrefix}-student-billing`} className="availability-option">
-        <input
-          id={`${idPrefix}-student-billing`}
-          type="checkbox"
-          checked={studentBillingEnabled}
-          onChange={(event) => onStudentBillingChange(event.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-        />
-        <span>
-          <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
-          <span className="mt-1 block text-xs leading-5 text-slate-500">This setting affects student billing only.</span>
-        </span>
-      </label>
-    </div>
+    <label htmlFor={`${idPrefix}-active`} className="availability-option max-w-xl">
+      <input
+        id={`${idPrefix}-active`}
+        type="checkbox"
+        checked={isActive}
+        onChange={(event) => onActiveChange(event.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+      />
+      <span>
+        <span className="block text-sm font-medium text-slate-800">Active item</span>
+        <span className="mt-1 block text-xs leading-5 text-slate-500">Inactive items are unavailable in new sales.</span>
+      </span>
+    </label>
+  );
+}
+
+function StudentBillingField({
+  idPrefix,
+  enabled,
+  onChange,
+}: {
+  idPrefix: string;
+  enabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label htmlFor={`${idPrefix}-student-billing`} className="availability-option max-w-xl">
+      <input
+        id={`${idPrefix}-student-billing`}
+        type="checkbox"
+        checked={enabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+      />
+      <span>
+        <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
+        <span className="mt-1 block text-xs leading-5 text-slate-500">Disabled items stay in this catalogue and can still be used by other billing workflows.</span>
+      </span>
+    </label>
   );
 }
 
@@ -246,7 +271,7 @@ function FormSection({
 export default function ItemsPage() {
   const toast = useToast();
   const { user } = useAuth();
-  const canEditItems = user?.role === 'admin' || user?.role === 'superadmin';
+  const canEditItems = hasPermission(user, 'items:edit');
 
   const [items, setItems] = useState<Item[]>([]);
   const [form, setForm] = useState<ItemForm>({ ...initialForm });
@@ -255,7 +280,9 @@ export default function ItemsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [showInactive, setShowInactive] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>('all');
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [showAddModal, setShowAddModal] = useState(false);
 
   const [editTarget, setEditTarget] = useState<Item | null>(null);
@@ -298,6 +325,16 @@ export default function ItemsPage() {
   function updateField(field: keyof ItemForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
     setErr(null);
+  }
+
+  function updateItemBoolean(field: 'isActive' | 'studentBillingEnabled', value: boolean) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setErr(null);
+  }
+
+  function updateEditField(field: keyof EditForm, value: string | boolean) {
+    setEditForm((current) => ({ ...current, [field]: value }));
+    setEditErr(null);
   }
 
   function closeAddModal() {
@@ -380,15 +417,15 @@ export default function ItemsPage() {
       const createdInactive = !form.isActive;
       setForm({ ...initialForm });
       setShowAddModal(false);
-      if (createdInactive && !showInactive) {
-        setShowInactive(true);
-      }
+      setQ('');
+      setBillingFilter('all');
+      setStockFilter('all');
+      setActiveFilter(createdInactive ? 'inactive' : 'active');
       await loadItems();
       toast.success('Item added successfully.');
     } catch (error: unknown) {
       const message = errorMessage(error, 'Failed to add item.');
       setErr(message);
-      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -494,7 +531,6 @@ export default function ItemsPage() {
     } catch (error: unknown) {
       const message = errorMessage(error, 'Failed to update item.');
       setEditErr(message);
-      toast.error(message);
     } finally {
       setEditSaving(false);
     }
@@ -535,29 +571,55 @@ export default function ItemsPage() {
     }
   }
 
-  // Catalogue search
+  function clearFilters() {
+    setQ('');
+    setActiveFilter('active');
+    setBillingFilter('all');
+    setStockFilter('all');
+  }
+
+  const hasFilters =
+    q.trim() !== '' ||
+    activeFilter !== 'active' ||
+    billingFilter !== 'all' ||
+    stockFilter !== 'all';
+
+  // Catalogue search and filters stay local because the full catalogue is already loaded.
   const filtered = useMemo(() => {
     const query = q.trim().toLocaleLowerCase();
-    const base = showInactive
-      ? items
-      : items.filter((item) => item.isActive !== false);
 
     // Natural sorting keeps numeric SKU sequences in the expected order:
     // 1, 2, 3 ... 10 (and PEN-2 before PEN-10).
-    const sorted = [...base].sort(
+    const sorted = [...items].sort(
       (a, b) =>
         skuCollator.compare(a.sku, b.sku) ||
         a.nameEn.localeCompare(b.nameEn),
     );
 
-    if (!query) return sorted;
+    return sorted.filter((item) => {
+      const quantity = item.inventory?.quantity ?? 0;
+      const threshold = item.inventory?.lowStockThreshold ?? 10;
+      const matchesQuery =
+        !query ||
+        [item.sku, item.nameEn, item.nameSi].some((value) =>
+          value.toLocaleLowerCase().includes(query),
+        );
+      const matchesActive =
+        activeFilter === 'all' ||
+        (activeFilter === 'active' && item.isActive) ||
+        (activeFilter === 'inactive' && !item.isActive);
+      const matchesBilling =
+        billingFilter === 'all' ||
+        (billingFilter === 'enabled' && item.studentBillingEnabled) ||
+        (billingFilter === 'disabled' && !item.studentBillingEnabled);
+      const matchesStock =
+        stockFilter === 'all' ||
+        (stockFilter === 'out' && quantity <= 0) ||
+        (stockFilter === 'low' && quantity > 0 && quantity <= threshold);
 
-    return sorted.filter((item) =>
-      [item.sku, item.nameEn, item.nameSi].some((value) =>
-        value.toLocaleLowerCase().includes(query),
-      ),
-    );
-  }, [items, q, showInactive]);
+      return matchesQuery && matchesActive && matchesBilling && matchesStock;
+    });
+  }, [items, q, activeFilter, billingFilter, stockFilter]);
 
   const activeCount = items.filter((item) => item.isActive === true).length;
   const inactiveCount = items.filter((item) => item.isActive === false).length;
@@ -567,6 +629,7 @@ export default function ItemsPage() {
       inventory &&
       Number.isFinite(inventory.quantity) &&
       Number.isFinite(inventory.lowStockThreshold) &&
+      inventory.quantity > 0 &&
       inventory.quantity <= inventory.lowStockThreshold,
     );
   }).length;
@@ -586,7 +649,7 @@ export default function ItemsPage() {
         actions={canEditItems ? (
           <button
             type="button"
-            className="btn-primary min-h-10 justify-center bg-emerald-700 shadow-sm transition-all hover:-translate-y-0.5 hover:bg-emerald-800 hover:shadow-md focus-visible:ring-emerald-500/30"
+            className="btn-primary min-h-10 justify-center bg-blue-600 shadow-sm hover:bg-blue-700 focus-visible:ring-blue-500/30"
             onClick={() => {
               setForm({ ...initialForm });
               setErr(null);
@@ -616,33 +679,23 @@ export default function ItemsPage() {
       </section>
 
       {/* Catalogue table */}
-      <section className="card overflow-hidden">
-        <div className="flex flex-col gap-4 border-b border-slate-100 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <section className="items-table-card card overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-900">Catalogue</h2>
             <p className="mt-1 text-sm text-slate-500" aria-live="polite">
-              {filtered.length.toLocaleString()} {filtered.length === 1 ? 'result' : 'results'}
+              {loading ? 'Loading catalogue…' : `${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'result' : 'results'}`}
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-            <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm font-medium text-slate-600">
-              <input
-                type="checkbox"
-                checked={showInactive}
-                onChange={(e) => setShowInactive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Show inactive
-            </label>
-
-            <div className="relative w-full sm:w-72">
+          <div className="items-filter-controls">
+            <div className="relative min-w-0">
               <IconSearch
                 size={17}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
-                className="form-input pl-9 pr-9"
+                className="form-input min-h-10 pl-9 pr-9"
                 placeholder="Search SKU or item name…"
                 aria-label="Search items"
                 value={q}
@@ -659,6 +712,54 @@ export default function ItemsPage() {
                 </button>
               )}
             </div>
+
+            <label>
+              <span className="sr-only">Item status</span>
+              <select
+                className="form-input min-h-10"
+                aria-label="Filter by item status"
+                value={activeFilter}
+                onChange={(event) => setActiveFilter(event.target.value as ActiveFilter)}
+              >
+                <option value="active">Active items</option>
+                <option value="inactive">Inactive items</option>
+                <option value="all">All statuses</option>
+              </select>
+            </label>
+
+            <label>
+              <span className="sr-only">Student billing availability</span>
+              <select
+                className="form-input min-h-10"
+                aria-label="Filter by Student Billing availability"
+                value={billingFilter}
+                onChange={(event) => setBillingFilter(event.target.value as BillingFilter)}
+              >
+                <option value="all">All billing states</option>
+                <option value="enabled">Student Billing enabled</option>
+                <option value="disabled">Student Billing disabled</option>
+              </select>
+            </label>
+
+            <label>
+              <span className="sr-only">Stock availability</span>
+              <select
+                className="form-input min-h-10"
+                aria-label="Filter by stock availability"
+                value={stockFilter}
+                onChange={(event) => setStockFilter(event.target.value as StockFilter)}
+              >
+                <option value="all">All stock</option>
+                <option value="low">Low stock</option>
+                <option value="out">Out of stock</option>
+              </select>
+            </label>
+
+            {hasFilters && (
+              <button type="button" className="btn-secondary btn-sm" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
           </div>
         </div>
 
@@ -686,11 +787,21 @@ export default function ItemsPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<IconBox size={32} />}
-            title={q.trim() ? 'No items match your search' : 'No items yet'}
+            title={hasFilters ? 'No items match these filters' : items.length ? 'No active items' : 'No items yet'}
+            description={hasFilters ? 'Adjust the search or filters to see more items.' : items.length ? 'The catalogue contains only inactive items.' : 'Add an item to start building the catalogue.'}
+            action={hasFilters ? (
+              <button type="button" className="btn-secondary btn-sm" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : items.length ? (
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setActiveFilter('all')}>
+                Show all statuses
+              </button>
+            ) : undefined}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table-base min-w-[980px]">
+          <div className="items-table-scroll overflow-x-auto">
+            <table className="table-base min-w-[1160px]">
               <thead>
                 <tr>
                   <th>SKU</th>
@@ -698,7 +809,9 @@ export default function ItemsPage() {
                   <th className="table-num">Cost (LKR)</th>
                   <th className="table-num">Market (LKR)</th>
                   <th className="table-num">Selling (LKR)</th>
+                  <th className="table-num">Available stock</th>
                   <th>Student billing</th>
+                  <th>Status</th>
                   {canEditItems && <th className="w-36 text-right">Actions</th>}
                 </tr>
               </thead>
@@ -719,16 +832,13 @@ export default function ItemsPage() {
                         {item.sku}
                       </td>
 
-                      <td className="min-w-48">
-                        <div className="sinhala text-sm font-semibold text-slate-900">
+                      <td className="item-name-cell">
+                        <div className="sinhala truncate text-sm font-semibold text-slate-900" title={item.nameSi}>
                           {item.nameSi}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
+                        <div className="mt-0.5 truncate text-xs text-slate-500" title={item.nameEn}>
                           {item.nameEn}
                         </div>
-                        <span className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${inactive ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}`}>
-                          {inactive ? 'Inactive' : 'Active'}
-                        </span>
                       </td>
 
                       <td className="table-num whitespace-nowrap text-slate-600">
@@ -761,9 +871,19 @@ export default function ItemsPage() {
                         </span>
                       </td>
 
+                      <td className="table-num whitespace-nowrap font-semibold tabular-nums text-slate-800">
+                        {Number(item.inventory?.quantity ?? 0).toLocaleString()}
+                      </td>
+
                       <td>
                         <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200'}`}>
                           {item.studentBillingEnabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </td>
+
+                      <td>
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${inactive ? 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200'}`}>
+                          {inactive ? 'Inactive' : 'Active'}
                         </span>
                       </td>
 
@@ -825,7 +945,7 @@ export default function ItemsPage() {
               type="submit"
               form="add-item-form"
               disabled={saving}
-              className="btn-primary min-w-32 justify-center bg-emerald-700 transition-all hover:bg-emerald-800 hover:shadow-md"
+              className="btn-primary min-w-32 justify-center bg-blue-600 hover:bg-blue-700"
             >
               <IconPlus size={16} />
               {saving ? 'Adding…' : 'Add Item'}
@@ -869,8 +989,11 @@ export default function ItemsPage() {
             </div>
           </FormSection>
 
-          <FormSection number="03" title="Appearance and inventory">
+          <FormSection number="03" title="Appearance">
             <ColorFields idPrefix="item" colorCode={form.colorCode} onChange={(value) => updateField('colorCode', value)} />
+          </FormSection>
+
+          <FormSection number="04" title="Inventory">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="item-opening-stock" className="form-label">Opening stock quantity</label>
@@ -884,13 +1007,19 @@ export default function ItemsPage() {
             </div>
           </FormSection>
 
-          <FormSection number="04" title="Availability">
-            <AvailabilityFields
+          <FormSection number="05" title="Billing availability">
+            <StudentBillingField
+              idPrefix="item"
+              enabled={form.studentBillingEnabled}
+              onChange={(checked) => updateItemBoolean('studentBillingEnabled', checked)}
+            />
+          </FormSection>
+
+          <FormSection number="06" title="Status">
+            <ItemStatusField
               idPrefix="item"
               isActive={form.isActive}
-              studentBillingEnabled={form.studentBillingEnabled}
-              onActiveChange={(checked) => setForm((current) => ({ ...current, isActive: checked }))}
-              onStudentBillingChange={(checked) => setForm((current) => ({ ...current, studentBillingEnabled: checked }))}
+              onActiveChange={(checked) => updateItemBoolean('isActive', checked)}
             />
           </FormSection>
 
@@ -923,7 +1052,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-primary justify-center bg-emerald-700 hover:bg-emerald-800"
+              className="btn-primary justify-center bg-blue-600 hover:bg-blue-700"
               onClick={() => void submitEdit()}
               disabled={editSaving}
             >
@@ -946,7 +1075,7 @@ export default function ItemsPage() {
                     id="edit-name-si"
                     className="form-input sinhala"
                     value={editForm.nameSi}
-                    onChange={(event) => setEditForm((current) => ({ ...current, nameSi: event.target.value }))}
+                    onChange={(event) => updateEditField('nameSi', event.target.value)}
                     maxLength={200}
                     required
                   />
@@ -957,7 +1086,7 @@ export default function ItemsPage() {
                     id="edit-name-en"
                     className="form-input"
                     value={editForm.nameEn}
-                    onChange={(event) => setEditForm((current) => ({ ...current, nameEn: event.target.value }))}
+                    onChange={(event) => updateEditField('nameEn', event.target.value)}
                     maxLength={200}
                     required
                   />
@@ -977,7 +1106,7 @@ export default function ItemsPage() {
                     step="0.01"
                     className="form-input"
                     value={editForm.costPrice}
-                    onChange={(event) => setEditForm((current) => ({ ...current, costPrice: event.target.value }))}
+                    onChange={(event) => updateEditField('costPrice', event.target.value)}
                     required
                   />
                 </div>
@@ -991,7 +1120,7 @@ export default function ItemsPage() {
                     step="0.01"
                     className="form-input"
                     value={editForm.marketPrice}
-                    onChange={(event) => setEditForm((current) => ({ ...current, marketPrice: event.target.value }))}
+                    onChange={(event) => updateEditField('marketPrice', event.target.value)}
                     placeholder="Leave empty if unknown"
                   />
                 </div>
@@ -1005,19 +1134,22 @@ export default function ItemsPage() {
                     step="0.01"
                     className="form-input"
                     value={editForm.sellingPrice}
-                    onChange={(event) => setEditForm((current) => ({ ...current, sellingPrice: event.target.value }))}
+                    onChange={(event) => updateEditField('sellingPrice', event.target.value)}
                     required
                   />
                 </div>
               </div>
             </FormSection>
 
-            <FormSection number="03" title="Appearance and inventory">
+            <FormSection number="03" title="Appearance">
               <ColorFields
                 idPrefix="edit-item"
                 colorCode={editForm.colorCode}
-                onChange={(value) => setEditForm((current) => ({ ...current, colorCode: value }))}
+                onChange={(value) => updateEditField('colorCode', value)}
               />
+            </FormSection>
+
+            <FormSection number="04" title="Inventory">
               <div className="max-w-sm">
                 <label htmlFor="edit-threshold" className="form-label">Low-stock alert at</label>
                 <input
@@ -1028,19 +1160,25 @@ export default function ItemsPage() {
                   step="1"
                   className="form-input"
                   value={editForm.lowStockThreshold}
-                  onChange={(event) => setEditForm((current) => ({ ...current, lowStockThreshold: event.target.value }))}
+                  onChange={(event) => updateEditField('lowStockThreshold', event.target.value)}
                   required
                 />
               </div>
             </FormSection>
 
-            <FormSection number="04" title="Availability">
-              <AvailabilityFields
+            <FormSection number="05" title="Billing availability">
+              <StudentBillingField
+                idPrefix="edit-item"
+                enabled={editForm.studentBillingEnabled}
+                onChange={(checked) => updateEditField('studentBillingEnabled', checked)}
+              />
+            </FormSection>
+
+            <FormSection number="06" title="Status">
+              <ItemStatusField
                 idPrefix="edit-item"
                 isActive={editForm.isActive}
-                studentBillingEnabled={editForm.studentBillingEnabled}
-                onActiveChange={(checked) => setEditForm((current) => ({ ...current, isActive: checked }))}
-                onStudentBillingChange={(checked) => setEditForm((current) => ({ ...current, studentBillingEnabled: checked }))}
+                onActiveChange={(checked) => updateEditField('isActive', checked)}
               />
             </FormSection>
 
@@ -1075,7 +1213,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-danger justify-center transition-colors"
+              className="btn-secondary justify-center border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300 hover:bg-rose-100"
               onClick={() => void submitDelete()}
               disabled={deleting}
             >

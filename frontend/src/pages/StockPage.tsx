@@ -2,6 +2,9 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import './StockPage.css';
+import { useAuth } from '../lib/auth';
+import { hasPermission } from '../lib/permissions';
+import { isStockHistoryMovement } from '../lib/stock-history';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -42,6 +45,7 @@ interface StockMovement {
   id: string;
   quantityDelta: number;
   reason: string;
+  referenceId: string | null;
   note: string | null;
   createdAt: string;
   item: {
@@ -63,48 +67,97 @@ interface AdjustState {
   quantity: number;
   reason: MovementReason;
   note: string;
+  confirmedDestructiveChange: boolean;
 }
 
 const reasonLabels: Record<string, string> = {
-  purchase: 'Purchase / restock',
+  purchase: 'Purchase',
   return: 'Return',
-  adjustment: 'Stock correction',
+  adjustment: 'Adjustment',
   opening_stock: 'Opening stock',
+  void_reversal: 'Void reversal',
 };
 
-function isSaleMovement(movement: StockMovement) {
-  const reason = movement.reason.toLowerCase();
+const MAX_STOCK_QUANTITY = 2147483647;
 
-  return (
-    reason.includes('sale') ||
-    reason.includes('bill') ||
-    reason.includes('invoice')
-  );
+function formatMovementDate(value: string): string {
+  return new Date(value).toLocaleString(undefined, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+}
+
+function getStockError(
+  reason: unknown,
+  fallback: string,
+  context: 'view' | 'adjust' = 'view',
+): string {
+  const failure = reason && typeof reason === 'object'
+    ? reason as { status?: unknown; message?: unknown }
+    : {};
+
+  if (failure.status === 403) {
+    return context === 'adjust'
+      ? 'You do not have permission to adjust stock.'
+      : 'You do not have permission to view this stock information.';
+  }
+  if (
+    failure.status === 400 &&
+    typeof failure.message === 'string' &&
+    /cannot reduce stock below zero/i.test(failure.message)
+  ) {
+    return 'The stock changed before this update. Reload the page and check the current quantity.';
+  }
+  if (failure.status === 400 && context === 'adjust') {
+    return 'Please check the quantity and adjustment reason.';
+  }
+  if (failure.status === 404 && context === 'adjust') return 'This item is no longer available.';
+  return fallback;
 }
 
 export default function StockPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const canAdjustStock = hasPermission(user, 'stock:adjust');
 
   const [items, setItems] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
 
   const [adjust, setAdjust] = useState<AdjustState | null>(null);
   const [saving, setSaving] = useState(false);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
 
   // Stock history
   const [historyItem, setHistoryItem] = useState<StockItem | null>(null);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyReason, setHistoryReason] = useState('all');
+  const [historyType, setHistoryType] = useState<'all' | 'increase' | 'decrease'>('all');
+  const [historyPerformer, setHistoryPerformer] = useState('all');
+  const [historyFrom, setHistoryFrom] = useState('');
+  const [historyTo, setHistoryTo] = useState('');
 
-  async function load() {
+  const skuCollator = useMemo(
+    () => new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }),
+    [],
+  );
+
+  async function load(): Promise<StockItem[] | null> {
+    setLoadError(null);
     try {
       const rows = await api.get<StockItem[]>('/stock');
-
       setItems(rows);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to load stock');
+      setHistoryItem((current) =>
+        current ? rows.find((item) => item.id === current.id) ?? current : null,
+      );
+      return rows;
+    } catch (e: unknown) {
+      setLoadError(getStockError(e, 'Unable to load stock. Please try again.'));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -138,40 +191,30 @@ export default function StockPage() {
         return matchesQuery && matchesFilter;
       })
       .sort((a, b) =>
-      a.sku.localeCompare(b.sku, undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      })
+        skuCollator.compare(a.sku, b.sku) || a.nameEn.localeCompare(b.nameEn)
       );
-  }, [items, q, filter]);
+  }, [items, q, filter, skuCollator]);
 
   // Open history for one SKU
-  async function openHistory(item: StockItem) {
+  async function openHistory(item: StockItem, resetFilters = true) {
     setHistoryItem(item);
     setMovements([]);
+    setHistoryError(null);
+    if (resetFilters) clearHistoryFilters();
     setHistoryLoading(true);
 
     try {
       const rows = await api.get<StockMovement[]>(
         `/stock/movements?itemId=${encodeURIComponent(item.id)}&limit=500`
       );
-
-      // Hide sales and bill-related movements.
-      // Keep manual stock additions and removals.
-      const manualMovements = rows.filter(
-        (movement) => !isSaleMovement(movement)
-      );
-
-      // Newest first
-      manualMovements.sort(
+      rows.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() -
           new Date(a.createdAt).getTime()
       );
-
-      setMovements(manualMovements);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to load stock history');
+      setMovements(rows.filter(isStockHistoryMovement));
+    } catch (e: unknown) {
+      setHistoryError(getStockError(e, 'Unable to load movement history. Please try again.'));
     } finally {
       setHistoryLoading(false);
     }
@@ -180,22 +223,22 @@ export default function StockPage() {
   const stats = useMemo(() => {
     let low = 0;
     let out = 0;
-    let ok = 0;
+    let units = 0;
 
     for (const item of items) {
       const qty = item.inventory?.quantity ?? 0;
       const threshold = item.inventory?.lowStockThreshold ?? 10;
+      units += qty;
 
       if (qty <= 0) out++;
       else if (qty <= threshold) low++;
-      else ok++;
     }
 
     return {
       low,
       out,
-      ok,
       total: items.length,
+      units,
     };
   }, [items]);
 
@@ -203,15 +246,30 @@ export default function StockPage() {
     item: StockItem,
     direction: AdjustState['direction']
   ) {
+    if (!canAdjustStock) return;
     const current = item.inventory?.quantity ?? 0;
 
+    setAdjustError(null);
     setAdjust({
       item,
       direction,
       quantity: direction === 'set' ? current : 1,
       reason: direction === 'in' ? 'purchase' : 'adjustment',
       note: '',
+      confirmedDestructiveChange: false,
     });
+  }
+
+  function changeAdjustmentDirection(direction: AdjustState['direction']) {
+    if (!adjust) return;
+    setAdjust({
+      ...adjust,
+      direction,
+      quantity: direction === 'set' ? currentQuantity : 1,
+      reason: direction === 'in' ? 'purchase' : 'adjustment',
+      confirmedDestructiveChange: false,
+    });
+    setAdjustError(null);
   }
 
   async function submitAdjust(e?: FormEvent) {
@@ -222,22 +280,22 @@ export default function StockPage() {
     const { item, direction, quantity, reason, note } = adjust;
     const current = item.inventory?.quantity ?? 0;
 
-    if (!Number.isInteger(quantity)) {
-      toast.error('Enter a whole number');
+    if (!Number.isSafeInteger(quantity) || quantity > MAX_STOCK_QUANTITY) {
+      setAdjustError('Enter a whole number within the supported stock range.');
       return;
     }
 
     if (direction === 'set' ? quantity < 0 : quantity < 1) {
-      toast.error(
+      setAdjustError(
         direction === 'set'
-          ? 'Quantity cannot be negative'
-          : 'Quantity must be at least 1'
+          ? 'Stock quantity cannot be negative.'
+          : 'Adjustment quantity must be at least 1.'
       );
       return;
     }
 
     if (direction === 'out' && quantity > current) {
-      toast.error(`Only ${current} units are available`);
+      setAdjustError(`Only ${current.toLocaleString()} units are available.`);
       return;
     }
 
@@ -248,11 +306,22 @@ export default function StockPage() {
     else delta = quantity - current;
 
     if (delta === 0) {
-      toast.error('Stock quantity has not changed');
+      setAdjustError('Stock quantity has not changed.');
+      return;
+    }
+
+    if (previewQuantity < current && !adjust.confirmedDestructiveChange) {
+      setAdjustError('Confirm the stock decrease before applying this change.');
+      return;
+    }
+
+    if (!Number.isSafeInteger(current + delta) || current + delta < 0 || current + delta > MAX_STOCK_QUANTITY) {
+      setAdjustError('The resulting stock quantity is outside the supported range.');
       return;
     }
 
     setSaving(true);
+    setAdjustError(null);
 
     try {
       await api.post('/stock/movements', {
@@ -270,26 +339,82 @@ export default function StockPage() {
 
       setAdjust(null);
 
-      await load();
+      const refreshedItems = await load();
 
       // Refresh selected SKU history if it is open.
       if (historyItem?.id === item.id) {
-        await openHistory(item);
+        const refreshedItem = refreshedItems?.find((row) => row.id === item.id) ?? item;
+        await openHistory(refreshedItem);
       }
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to adjust stock');
+    } catch (e: unknown) {
+      setAdjustError(getStockError(e, 'Unable to adjust stock. Please try again.', 'adjust'));
     } finally {
       setSaving(false);
     }
   }
 
+  const historyReasons = useMemo(
+    () => [...new Set([
+      'opening_stock',
+      'purchase',
+      'return',
+      'void_reversal',
+      'adjustment',
+      ...movements.map((movement) => movement.reason),
+    ])].sort(),
+    [movements],
+  );
+  const historyPerformers = useMemo(() => {
+    const performers = new Map<string, string>();
+    for (const movement of movements) {
+      const id = movement.creator?.id ?? 'unknown';
+      const name = movement.creator?.displayName?.trim() ||
+        movement.creator?.username?.trim() ||
+        'Unknown';
+      performers.set(id, name);
+    }
+    return [...performers.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [movements]);
+  const filteredMovements = useMemo(() => movements.filter((movement) => {
+    const date = new Date(movement.createdAt);
+    const movementDate = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+    return (
+      (historyReason === 'all' || movement.reason === historyReason) &&
+      (historyType === 'all' ||
+        (historyType === 'increase' && movement.quantityDelta > 0) ||
+        (historyType === 'decrease' && movement.quantityDelta < 0)) &&
+      (historyPerformer === 'all' ||
+        (movement.creator?.id ?? 'unknown') === historyPerformer) &&
+      (!historyFrom || movementDate >= historyFrom) &&
+      (!historyTo || movementDate <= historyTo)
+    );
+  }), [movements, historyReason, historyType, historyPerformer, historyFrom, historyTo]);
+
+  function clearHistoryFilters() {
+    setHistoryReason('all');
+    setHistoryType('all');
+    setHistoryPerformer('all');
+    setHistoryFrom('');
+    setHistoryTo('');
+  }
+
+  function clearStockFilters() {
+    setQ('');
+    setFilter('all');
+  }
+
+  const inStockCount = stats.total - stats.low - stats.out;
   const filterOptions: {
     value: Filter;
     label: string;
     count: number;
   }[] = [
     { value: 'all', label: 'All items', count: stats.total },
-    { value: 'ok', label: 'In stock', count: stats.ok },
+    { value: 'ok', label: 'In stock', count: inStockCount },
     { value: 'low', label: 'Low stock', count: stats.low },
     { value: 'out', label: 'Out of stock', count: stats.out },
   ];
@@ -303,81 +428,79 @@ export default function StockPage() {
       : adjust.direction === 'out'
         ? currentQuantity - adjust.quantity
         : adjust.quantity;
+  const reducesStock = Boolean(adjust && previewQuantity < currentQuantity);
 
   return (
-    <div className="stock-page space-y-6">
+    <div className="stock-page space-y-4 sm:space-y-5">
       <PageHeader
         title="Stock"
         subtitle="Monitor inventory and record stock changes."
       />
 
-      <section aria-label="Stock overview" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section aria-label="Stock overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {[
           {
-            label: 'Total items',
+            label: 'Active items',
             value: stats.total,
-            hint: 'Tracked in inventory',
+            hint: 'Tracked inventory items',
             color: 'text-slate-900',
             icon: <IconBox size={19} />,
             iconClass: 'bg-slate-100 text-slate-600 ring-slate-200',
           },
           {
-            label: 'In stock',
-            value: stats.ok,
-            hint: 'Above the low-stock level',
+            label: 'Units in stock',
+            value: stats.units,
+            hint: 'Available units across items',
             color: 'text-emerald-700',
             icon: <IconCheck size={19} />,
             iconClass: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
           },
           {
-            label: 'Low stock',
+            label: 'Low-stock items',
             value: stats.low,
-            hint: 'Needs attention soon',
+            hint: 'Positive quantity at or below threshold',
             color: 'text-amber-700',
             icon: <IconWarning size={19} />,
             iconClass: 'bg-amber-50 text-amber-700 ring-amber-100',
           },
           {
-            label: 'Out of stock',
+            label: 'Out-of-stock items',
             value: stats.out,
             hint: 'No units currently available',
             color: 'text-rose-700',
             icon: <IconX size={19} />,
             iconClass: 'bg-rose-50 text-rose-700 ring-rose-100',
           },
-        ].map((stat, index) => (
+        ].map((stat) => (
           <div
             key={stat.label}
-            className="stock-overview-card card relative p-4 sm:p-5"
+            className="stock-overview-card card relative p-3 sm:p-3.5"
           >
-            <div
-              className="stock-overview-content"
-              style={{ animationDelay: `${index * 55}ms` }}
-            >
+            <div className="stock-overview-content">
             <div className="flex items-start justify-between gap-3">
               <span className="pt-1 text-xs font-semibold text-slate-500">
                 {stat.label}
               </span>
               <span
                 aria-hidden="true"
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${stat.iconClass}`}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${stat.iconClass}`}
               >
                 {stat.icon}
               </span>
             </div>
 
             <div
-              className={`mt-3 text-3xl font-semibold leading-none tabular-nums ${stat.color}`}
+              className={`mt-2 text-2xl font-semibold leading-none tabular-nums ${stat.color}`}
             >
-              {stat.value}
+              {loading ? '—' : Number(stat.value).toLocaleString()}
             </div>
-            <p className="mt-2 text-xs leading-5 text-slate-500">{stat.hint}</p>
+            <p className="mt-1 text-[11px] leading-4 text-slate-500">{stat.hint}</p>
             </div>
           </div>
         ))}
       </section>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="stock-status-toolbar flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-sm font-semibold text-slate-800">Stock status</h2>
           <p className="mt-0.5 text-xs text-slate-500">Filter the inventory by availability.</p>
@@ -388,16 +511,16 @@ export default function StockPage() {
 
           const colors: Record<Filter, string> = {
             all: active
-              ? 'border-slate-800 bg-slate-800 text-white shadow-sm'
+              ? 'border-blue-200 bg-blue-50 text-blue-800'
               : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50',
             ok: active
-              ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
               : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/60',
             low: active
-              ? 'border-amber-600 bg-amber-500 text-white shadow-sm'
+              ? 'border-amber-200 bg-amber-50 text-amber-800'
               : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60',
             out: active
-              ? 'border-rose-700 bg-rose-700 text-white shadow-sm'
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
               : 'border-slate-200 bg-white text-slate-600 hover:border-rose-300 hover:bg-rose-50/60',
           };
 
@@ -406,25 +529,31 @@ export default function StockPage() {
               key={option.value}
               type="button"
               aria-pressed={active}
+              disabled={loading}
               onClick={() => setFilter(option.value)}
               className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-2 motion-reduce:transition-none ${colors[option.value]}`}
             >
               {option.label}
               <span
                 className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
-                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                  active ? 'bg-white/80 text-current' : 'bg-slate-100 text-slate-500'
                 }`}
               >
-                {option.count}
+                {loading ? '—' : option.count.toLocaleString()}
               </span>
             </button>
           );
         })}
         </div>
+        {(q || filter !== 'all') && (
+          <button type="button" className="btn-secondary btn-sm" onClick={clearStockFilters}>
+            Clear filters
+          </button>
+        )}
       </div>
 
       <section className="card overflow-hidden" aria-labelledby="inventory-heading">
-        <div className="flex flex-col gap-4 border-b border-slate-100 bg-gradient-to-r from-white to-emerald-50/40 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="inventory-heading" className="text-base font-semibold text-slate-900">Inventory</h2>
@@ -433,25 +562,51 @@ export default function StockPage() {
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-500">
-              {stats.total} {stats.total === 1 ? 'item' : 'items'} in inventory · Sorted by SKU
+              {stats.total} active {stats.total === 1 ? 'item' : 'items'} · Sorted by SKU
             </p>
           </div>
 
           <div className="relative w-full sm:max-w-sm">
             <IconSearch
               size={17}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
             />
             <input
-              className="form-input min-h-11 pl-10"
+              className="form-input min-h-10 pl-9 pr-9"
               placeholder="Search items or SKU..."
               value={q}
               onChange={(e) => setQ(e.target.value)}
               aria-label="Search inventory"
             />
+            {q && (
+              <button
+                type="button"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Clear inventory search"
+                onClick={() => setQ('')}
+              >
+                <IconX size={15} />
+              </button>
+            )}
           </div>
         </div>
+
+        {loadError && !loading && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setLoading(true);
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="space-y-3 p-4 sm:p-5" aria-label="Loading inventory" role="status">
@@ -471,20 +626,17 @@ export default function StockPage() {
         ) : sortedItems.length === 0 ? (
           <EmptyState
             icon={<IconBox size={30} />}
-            title={
-              q || filter !== 'all'
-                ? 'No matching items'
-                : 'No inventory yet'
-            }
-            description={
-              q || filter !== 'all'
-                ? 'Try another search or stock filter.'
-                : 'Add items from the Items page to manage stock.'
-            }
+            title={q || filter !== 'all' ? 'No matching items' : 'No inventory yet'}
+            description={q || filter !== 'all' ? 'Try another search or stock filter.' : 'Add items from the Items page to manage stock.'}
+            action={q || filter !== 'all' ? (
+              <button type="button" className="btn-secondary btn-sm" onClick={clearStockFilters}>
+                Clear filters
+              </button>
+            ) : undefined}
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base min-w-[1020px]">
+            <table className="table-base min-w-[820px]">
               <thead>
                 <tr>
                   <th>SKU</th>
@@ -492,7 +644,7 @@ export default function StockPage() {
                   <th className="table-num">Available</th>
                   <th className="table-num">Low at</th>
                   <th>Status</th>
-                  <th className="min-w-[350px] text-right">Stock actions</th>
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
 
@@ -522,11 +674,11 @@ export default function StockPage() {
                         </span>
                       </td>
 
-                      <td>
-                        <div className="sinhala text-sm font-semibold text-slate-900">
+                      <td className="stock-item-name">
+                        <div className="sinhala truncate text-sm font-semibold text-slate-900" title={item.nameSi}>
                           {item.nameSi}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
+                        <div className="mt-0.5 truncate text-xs text-slate-500" title={item.nameEn}>
                           {item.nameEn}
                         </div>
                       </td>
@@ -541,7 +693,7 @@ export default function StockPage() {
                                 : 'bg-emerald-50 text-emerald-800'
                           }`}
                         >
-                          {qty}
+                          {qty.toLocaleString()}
                         </span>
                       </td>
 
@@ -570,7 +722,9 @@ export default function StockPage() {
                       </td>
 
                       <td>
-                        <div className="flex justify-end gap-1.5">
+                        <div className={`flex justify-end gap-1 ${canAdjustStock ? 'stock-action-group' : ''}`}>
+                          {canAdjustStock && (
+                            <>
                           <button
                             type="button"
                             className={`${actionButtonClass} border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100 focus-visible:ring-emerald-500`}
@@ -604,6 +758,8 @@ export default function StockPage() {
                             <IconSettings size={14} />
                             Set
                           </button>
+                            </>
+                          )}
 
                           <button
                             type="button"
@@ -656,8 +812,8 @@ export default function StockPage() {
             <button
               type="submit"
               form="stock-adjust-form"
-              className="btn-primary"
-              disabled={saving || !adjust}
+              className="btn-primary justify-center bg-blue-600 hover:bg-blue-700"
+              disabled={saving || !adjust || (reducesStock && !adjust.confirmedDestructiveChange)}
             >
               {saving ? (
                 <>
@@ -672,9 +828,9 @@ export default function StockPage() {
         }
       >
         {adjust && (
-          <form id="stock-adjust-form" onSubmit={submitAdjust} className="space-y-5">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-100 bg-gradient-to-r from-emerald-50/80 to-white p-4">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-100">
+          <form id="stock-adjust-form" onSubmit={submitAdjust} className="stock-adjust-form space-y-4">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-700 ring-1 ring-slate-200">
                 <IconBox size={20} />
               </div>
 
@@ -687,21 +843,35 @@ export default function StockPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 border-l border-emerald-100 pl-3 sm:ml-auto sm:pl-4">
+              <div className="flex items-center gap-3 border-l border-slate-200 pl-3 sm:ml-auto sm:pl-4">
                 <div>
                   <div className="text-[11px] font-semibold uppercase text-slate-500">SKU</div>
                   <div className="mt-1 font-mono text-xs font-semibold text-slate-700">{adjust.item.sku}</div>
                 </div>
                 <div className="border-l border-emerald-100 pl-3 text-right sm:pl-4">
                   <div className="text-[11px] font-semibold uppercase text-slate-500">Current quantity</div>
-                  <div className="mt-0.5 text-xl font-bold tabular-nums text-slate-900">
-                    {currentQuantity}
+                  <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+                    {currentQuantity.toLocaleString()}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="form-label" htmlFor="stock-adjust-type">Adjustment type</label>
+                <select
+                  id="stock-adjust-type"
+                  className="form-input min-h-10"
+                  value={adjust.direction}
+                  onChange={(event) => changeAdjustmentDirection(event.target.value as AdjustState['direction'])}
+                >
+                  <option value="in">Increase stock</option>
+                  <option value="out">Decrease stock</option>
+                  <option value="set">Set exact quantity</option>
+                </select>
+              </div>
+
               <div>
                 <label className="form-label" htmlFor="stock-adjust-quantity">
                   {adjust.direction === 'set'
@@ -717,33 +887,34 @@ export default function StockPage() {
                   max={adjust.direction === 'out' ? currentQuantity : undefined}
                   step={1}
                   required
-                  className="form-input min-h-14 text-2xl font-semibold tabular-nums"
+                  className="form-input min-h-10 text-base font-semibold tabular-nums"
                   value={adjust.quantity}
                   onChange={(e) =>
-                    setAdjust({
-                      ...adjust,
-                      quantity:
-                        e.target.value === ''
-                          ? 0
-                          : Number(e.target.value),
-                    })
+                    {
+                      setAdjust({
+                        ...adjust,
+                        quantity: e.target.value === '' ? 0 : Number(e.target.value),
+                        confirmedDestructiveChange: false,
+                      });
+                      setAdjustError(null);
+                    }
                   }
-                  autoFocus
+                  aria-invalid={Boolean(adjustError)}
                 />
               </div>
 
               <div>
-                <label className="form-label" htmlFor="stock-adjust-reason">Reason</label>
+                <label className="form-label" htmlFor="stock-adjust-reason">Reason <span className="text-rose-500">*</span></label>
 
                 <select
                   id="stock-adjust-reason"
-                  className="form-input min-h-14"
+                  className="form-input min-h-10"
                   value={adjust.reason}
                   onChange={(e) =>
-                    setAdjust({
-                      ...adjust,
-                      reason: e.target.value as MovementReason,
-                    })
+                    {
+                      setAdjust({ ...adjust, reason: e.target.value as MovementReason });
+                      setAdjustError(null);
+                    }
                   }
                 >
                   {adjust.direction === 'in' && (
@@ -784,9 +955,10 @@ export default function StockPage() {
                 id="stock-adjust-note"
                 className="form-input"
                 value={adjust.note}
-                onChange={(e) =>
-                  setAdjust({ ...adjust, note: e.target.value })
-                }
+                onChange={(e) => {
+                  setAdjust({ ...adjust, note: e.target.value });
+                  setAdjustError(null);
+                }}
                 placeholder="Invoice number or remark"
                 maxLength={500}
                 aria-describedby="stock-adjust-note-limit"
@@ -796,7 +968,31 @@ export default function StockPage() {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4" aria-live="polite">
+            {reducesStock && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-700 focus:ring-amber-500"
+                  checked={adjust.confirmedDestructiveChange}
+                  onChange={(event) => {
+                    setAdjust({ ...adjust, confirmedDestructiveChange: event.target.checked });
+                    setAdjustError(null);
+                  }}
+                />
+                <span>
+                  Confirm the stock decrease to <strong className="tabular-nums">{previewQuantity.toLocaleString()}</strong> units.
+                </span>
+              </label>
+            )}
+
+            {adjustError && (
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">
+                <IconWarning size={17} className="mt-0.5 shrink-0" />
+                <span>{adjustError}</span>
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3" aria-live="polite">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Quantity preview</h3>
@@ -809,7 +1005,9 @@ export default function StockPage() {
               <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2 sm:gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-medium text-slate-500">Current</p>
-                  <p className="mt-1 text-lg font-semibold tabular-nums text-slate-800">{currentQuantity}</p>
+                  <p className="mt-1 text-lg font-semibold tabular-nums text-slate-800">
+                    {currentQuantity.toLocaleString()}
+                  </p>
                 </div>
                 <span className="text-slate-300" aria-hidden="true">{adjust.direction === 'set' ? '→' : '＋'}</span>
                 <div className="min-w-0">
@@ -817,14 +1015,14 @@ export default function StockPage() {
                     {adjust.direction === 'set' ? 'New quantity' : adjust.direction === 'in' ? 'Adding' : 'Removing'}
                   </p>
                   <p className={`mt-1 text-lg font-semibold tabular-nums ${adjust.direction === 'out' ? 'text-rose-700' : adjust.direction === 'in' ? 'text-emerald-700' : 'text-indigo-700'}`}>
-                    {adjust.direction === 'out' ? '−' : adjust.direction === 'in' ? '+' : ''}{adjust.quantity}
+                    {adjust.direction === 'out' ? '−' : adjust.direction === 'in' ? '+' : ''}{adjust.quantity.toLocaleString()}
                   </p>
                 </div>
                 <span className="text-slate-300" aria-hidden="true">→</span>
                 <div className="min-w-0 border-l border-slate-200 pl-2 sm:pl-3">
                   <p className="text-[11px] font-semibold text-slate-600">Expected final</p>
                   <p className={`mt-1 text-2xl font-bold leading-none tabular-nums ${previewQuantity < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                    {previewQuantity}
+                    {previewQuantity.toLocaleString()}
                   </p>
                 </div>
               </div>
@@ -839,6 +1037,7 @@ export default function StockPage() {
           if (!historyLoading) {
             setHistoryItem(null);
             setMovements([]);
+            setHistoryError(null);
           }
         }}
         title={
@@ -861,7 +1060,7 @@ export default function StockPage() {
             <p className="text-xs text-slate-500" aria-live="polite">
               {historyLoading
                 ? 'Loading stock records...'
-                : `${movements.length} manual stock movement records`}
+                : `${movements.length} movement records`}
             </p>
             <button
               type="button"
@@ -869,6 +1068,7 @@ export default function StockPage() {
               onClick={() => {
                 setHistoryItem(null);
                 setMovements([]);
+                setHistoryError(null);
               }}
               disabled={historyLoading}
             >
@@ -878,7 +1078,7 @@ export default function StockPage() {
         }
       >
         {historyItem && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                 <p className="text-xs font-medium text-slate-500">SKU</p>
@@ -891,7 +1091,7 @@ export default function StockPage() {
                 </p>
               </div>
               <div className="col-span-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3.5 sm:col-span-1">
-                <p className="text-xs font-medium text-blue-700">Recorded manual changes</p>
+                <p className="text-xs font-medium text-blue-700">Movement records</p>
                 <p className="mt-1 text-xl font-bold tabular-nums text-blue-800">{movements.length}</p>
               </div>
             </div>
@@ -899,14 +1099,91 @@ export default function StockPage() {
             <div>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Stock In / Stock Out Records</h3>
+                  <h3 className="text-sm font-semibold text-slate-900">Stock movement records</h3>
                   <p className="mt-1 text-xs leading-5 text-slate-500">
-                    Manual stock changes only. Sales and bill movements are excluded.
+                    Stock-in and stock-out activity, including returns from voided bills. Sales are listed separately.
                   </p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                  Newest first
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => historyItem && void openHistory(historyItem, false)}
+                    disabled={historyLoading}
+                  >
+                    Refresh
+                  </button>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                    Newest first
+                  </span>
+                </div>
+              </div>
+
+              <div className="stock-history-filters">
+                <label>
+                  <span className="form-label">From date</span>
+                  <input
+                    className="form-input min-h-9"
+                    type="date"
+                    value={historyFrom}
+                    max={historyTo || undefined}
+                    onChange={(event) => setHistoryFrom(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span className="form-label">To date</span>
+                  <input
+                    className="form-input min-h-9"
+                    type="date"
+                    value={historyTo}
+                    min={historyFrom || undefined}
+                    onChange={(event) => setHistoryTo(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span className="form-label">Reason</span>
+                  <select
+                    className="form-input min-h-9"
+                    value={historyReason}
+                    onChange={(event) => setHistoryReason(event.target.value)}
+                  >
+                    <option value="all">All reasons</option>
+                    {historyReasons.map((reason) => (
+                      <option key={reason} value={reason}>{reasonLabels[reason] ?? reason}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="form-label">Movement type</span>
+                  <select
+                    className="form-input min-h-9"
+                    value={historyType}
+                    onChange={(event) => setHistoryType(event.target.value as 'all' | 'increase' | 'decrease')}
+                  >
+                    <option value="all">All movements</option>
+                    <option value="increase">Stock increases</option>
+                    <option value="decrease">Stock decreases</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="form-label">Performed by</span>
+                  <select
+                    className="form-input min-h-9"
+                    value={historyPerformer}
+                    onChange={(event) => setHistoryPerformer(event.target.value)}
+                  >
+                    <option value="all">Everyone</option>
+                    {historyPerformers.map(([id, name]) => (
+                      <option key={id} value={id}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                {(historyReason !== 'all' || historyType !== 'all' ||
+                  historyPerformer !== 'all' || historyFrom || historyTo) && (
+                  <button type="button" className="btn-secondary btn-sm" onClick={clearHistoryFilters}>
+                    Clear filters
+                  </button>
+                )}
               </div>
 
               {historyLoading ? (
@@ -922,17 +1199,33 @@ export default function StockPage() {
                     </div>
                   ))}
                 </div>
-              ) : movements.length === 0 ? (
+              ) : historyError ? (
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-800">
+                  <span>{historyError}</span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => historyItem && void openHistory(historyItem, false)}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : filteredMovements.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4">
                   <EmptyState
                     icon={<IconBox size={30} />}
-                    title="No stock changes found"
-                    description="Manual stock additions and removals for this SKU will appear here."
+                    title={movements.length ? 'No movements match these filters' : 'No movements found'}
+                    description={movements.length ? 'Try another date range or clear the movement filters.' : 'Stock-in and stock-out changes for this item will appear here.'}
+                    action={movements.length ? (
+                      <button type="button" className="btn-secondary btn-sm" onClick={clearHistoryFilters}>
+                        Clear filters
+                      </button>
+                    ) : undefined}
                   />
                 </div>
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-200">
-                  <table className="table-base min-w-[820px]">
+                  <table className="table-base min-w-[720px]">
                     <thead>
                       <tr>
                         <th>Date & Time</th>
@@ -944,17 +1237,14 @@ export default function StockPage() {
                     </thead>
 
                     <tbody>
-                      {movements.map((movement) => {
+                      {filteredMovements.map((movement) => {
                         const added = movement.quantityDelta > 0;
 
                         return (
                           <tr key={movement.id}>
                             <td className="whitespace-nowrap">
                               <div className="text-sm font-semibold text-slate-800">
-                                {new Date(movement.createdAt).toLocaleDateString()}
-                              </div>
-                              <div className="mt-1 text-xs text-slate-500">
-                                {new Date(movement.createdAt).toLocaleTimeString()}
+                                {formatMovementDate(movement.createdAt)}
                               </div>
                             </td>
 
@@ -978,9 +1268,8 @@ export default function StockPage() {
                                 }`}
                               >
                                 {added ? '+' : ''}
-                                {movement.quantityDelta}
+                                {movement.quantityDelta.toLocaleString()}
                               </span>
-                              <span className="ml-1 text-xs text-slate-400">units</span>
                             </td>
 
                             <td>
@@ -991,10 +1280,9 @@ export default function StockPage() {
 
                             <td>
                               <div className="text-sm font-semibold text-slate-800">
-                                {movement.creator?.displayName || 'Unknown'}
-                              </div>
-                              <div className="mt-0.5 text-xs text-slate-500">
-                                @{movement.creator?.username || 'No username'}
+                                {movement.creator?.displayName?.trim() ||
+                                  movement.creator?.username?.trim() ||
+                                  'Unknown'}
                               </div>
                             </td>
                           </tr>
