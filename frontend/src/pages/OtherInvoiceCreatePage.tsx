@@ -196,7 +196,7 @@ export default function OtherInvoiceCreatePage() {
                   ...line,
                   item: { ...line.item, stockQuantity: null },
                   inventoryRefreshError:
-                    'Stock could not be refreshed. Search for this item by SKU or remove it.',
+                    'Remove and re-add this item before submitting.',
                 };
                 changed = true;
               } else {
@@ -214,7 +214,7 @@ export default function OtherInvoiceCreatePage() {
           if (refreshCartInventoryRef.current) {
             setStockRefreshPending(true);
             setStockRefreshError(
-              'Stock information could not be refreshed. Retry before creating this invoice.',
+              'The selected items could not be refreshed.',
             );
           }
         }
@@ -299,10 +299,11 @@ export default function OtherInvoiceCreatePage() {
     if (!Number.isInteger(quantity) || quantity < 1) return 'Enter a whole quantity of at least 1.';
     if (quantity > 1000000) return 'Maximum quantity per item is 1,000,000.';
     if (line.inventoryRefreshError) return line.inventoryRefreshError;
-    if (line.item.stockQuantity === null) return 'Inventory is unavailable for this item.';
-    if (line.item.stockQuantity < 1) return 'No stock is currently available. Remove this item.';
+    if (line.item.stockQuantity === null || line.item.stockQuantity < 1) {
+      return 'Remove and re-add this item before submitting.';
+    }
     if (quantity > line.item.stockQuantity) {
-      return `Only ${line.item.stockQuantity} available.`;
+      return 'Enter a lower quantity for this item.';
     }
     return null;
   }
@@ -324,7 +325,7 @@ export default function OtherInvoiceCreatePage() {
       stockRefreshPending ||
       stockRefreshError
     ) {
-      setSubmitError('Stock information must be refreshed before creating this invoice.');
+      setSubmitError('The item catalogue is being refreshed. Please wait before submitting.');
       return;
     }
 
@@ -402,7 +403,7 @@ export default function OtherInvoiceCreatePage() {
         'Could not create the invoice. Please try again.',
       );
       const conflictHint = getStatus(reason) === 409
-        ? `${message} Inventory may have changed; review the available stock before retrying.`
+        ? 'Some invoice details changed while you were working. Review the items and try again.'
         : message;
       setSubmitError(conflictHint);
       toast.error(conflictHint);
@@ -430,7 +431,7 @@ export default function OtherInvoiceCreatePage() {
     <div className="space-y-5">
       <PageHeader
         title="New Others Invoice"
-        subtitle="Create an invoice for a customer or outlet."
+        subtitle="Enter customer details, select items, and review the invoice total."
         actions={(
           <Link to="/other-invoices" className="btn-secondary">
             Back to invoices
@@ -448,23 +449,6 @@ export default function OtherInvoiceCreatePage() {
       {submitError && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
           {submitError}
-        </div>
-      )}
-
-      {stockRefreshPending && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-          {stockRefreshError || 'Refreshing stock information. Invoice creation is disabled until it finishes.'}
-          {stockRefreshError && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="ml-3"
-              onClick={retryStockRefresh}
-            >
-              Retry stock refresh
-            </Button>
-          )}
         </div>
       )}
 
@@ -527,14 +511,22 @@ export default function OtherInvoiceCreatePage() {
               </div>
 
               <div className="p-4 sm:p-5">
-                <Input
-                  id="other-invoice-item-search"
-                  label="Search items"
-                  type="search"
-                  value={itemQuery}
-                  onChange={(event) => setItemQuery(event.target.value)}
-                  placeholder="Search by English/Sinhala name or SKU"
-                />
+                <div className="relative">
+                  <IconSearch
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-[2.4rem] text-slate-400"
+                  />
+                  <Input
+                    id="other-invoice-item-search"
+                    label="Search items"
+                    type="search"
+                    value={itemQuery}
+                    onChange={(event) => setItemQuery(event.target.value)}
+                    className="pl-9"
+                    placeholder="Search by English/Sinhala name or SKU"
+                  />
+                </div>
 
                 <div className="mt-4" aria-live="polite">
                   {itemsLoading ? (
@@ -567,16 +559,17 @@ export default function OtherInvoiceCreatePage() {
                         );
 
                         return (
-                          <article key={item.id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-slate-200 p-3">
+                          <article key={item.id} className={`flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3 transition-colors ${
+                            selected
+                              ? 'border-brand-300 bg-brand-50/40'
+                              : 'border-slate-200 hover:border-slate-300'
+                          }`}>
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold text-slate-900">{item.nameEn}</p>
                               {item.nameSi && <p className="sinhala mt-0.5 truncate text-xs text-slate-600">{item.nameSi}</p>}
                               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                                 <span className="font-mono text-slate-500">{item.sku}</span>
                                 <span className="font-semibold tabular-nums text-slate-800">{formatMoney(item.sellingPrice)}</span>
-                                <span className={unavailable ? 'text-red-700' : 'text-slate-500'}>
-                                  {item.stockQuantity === null ? 'Stock unavailable' : `${item.stockQuantity} in stock`}
-                                </span>
                               </div>
                             </div>
                             <Button
@@ -584,7 +577,7 @@ export default function OtherInvoiceCreatePage() {
                               variant={selected ? 'secondary' : 'primary'}
                               size="sm"
                               aria-label={`Add ${item.nameEn}`}
-                              title={atLimit ? 'Available stock limit reached' : 'Add item'}
+                              title={selected ? 'Add another' : 'Add item'}
                               disabled={unavailable || atLimit}
                               onClick={() => addItem(item)}
                               className="shrink-0"
@@ -609,7 +602,14 @@ export default function OtherInvoiceCreatePage() {
               {selectedLines.length === 0 ? (
                 <EmptyState icon={<IconBox size={28} />} title="No items added" description="Choose items from the catalogue to start this invoice." />
               ) : (
-                <div className="divide-y divide-slate-100">
+                <>
+                  <div className="hidden grid-cols-[minmax(0,1fr)_120px_140px_40px] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:grid">
+                    <span>Item</span>
+                    <span className="text-center">Quantity</span>
+                    <span className="text-right">Line total</span>
+                    <span className="sr-only">Actions</span>
+                  </div>
+                  <div className="divide-y divide-slate-100">
                   {selectedLines.map((line) => {
                     const issue = quantityError(line);
                     const unitCents = parseCents(line.item.sellingPrice) ?? 0n;
@@ -658,7 +658,8 @@ export default function OtherInvoiceCreatePage() {
                       </div>
                     );
                   })}
-                </div>
+                  </div>
+                </>
               )}
             </section>
           </div>
@@ -749,7 +750,7 @@ export default function OtherInvoiceCreatePage() {
                   {submitting ? 'Creating invoice...' : 'Create invoice'}
                 </Button>
                 <p className="text-xs leading-5 text-slate-500">
-                  Prices and stock are verified by the server when this invoice is saved.
+                  Prices and item quantities are verified when this invoice is saved.
                 </p>
               </div>
             </section>
