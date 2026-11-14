@@ -5,6 +5,7 @@ import { useCompany } from '../lib/company';
 import { validateSaleEditForm } from '../lib/sale-edit-validation';
 import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
+import './SaleEditPage.css';
 
 interface ItemOption {
   id: string;
@@ -55,29 +56,24 @@ const money = (value: string | number) => {
 function getUpdateError(reason: unknown): { status?: number; message: string } {
   const failure: {
     status?: unknown;
-    body?: { issues?: unknown };
+    message?: unknown;
+    body?: { error?: unknown };
   } =
     reason && typeof reason === 'object'
-      ? reason as { status?: unknown; body?: { issues?: unknown } }
+      ? reason as { status?: unknown; message?: unknown; body?: { error?: unknown } }
       : {};
-  const issueMessages = Array.isArray(failure.body?.issues)
-    ? failure.body.issues.flatMap((issue: unknown) => {
-        if (!issue || typeof issue !== 'object' || !('message' in issue)) {
-          return [];
-        }
-        const path = 'path' in issue && Array.isArray(issue.path)
-          ? issue.path.join('.')
-          : '';
-        const message = String(issue.message);
-        return [path ? `${path}: ${message}` : message];
-      })
-    : [];
-  const baseMessage =
-    reason instanceof Error ? reason.message : 'Unable to update the sale.';
-  const message =
-    issueMessages.length > 0
-      ? `Validation failed: ${issueMessages.join('; ')}`
-      : baseMessage;
+  const apiMessage = typeof failure.body?.error === 'string'
+    ? failure.body.error
+    : typeof failure.message === 'string'
+      ? failure.message
+      : '';
+  const message = /student number or barcode already exists/i.test(apiMessage)
+    ? 'That student number or barcode is already in use for this company.'
+    : failure.status === 403
+      ? 'You do not have permission to edit this sale.'
+      : failure.status === 400
+        ? 'Please check the sale details and try again.'
+        : 'Unable to update the sale. Please try again.';
 
   return {
     status: typeof failure.status === 'number' ? failure.status : undefined,
@@ -94,8 +90,10 @@ export default function SaleEditPage() {
   const [sale, setSale] = useState<SaleDetail | null>(null);
   const [items, setItems] = useState<ItemOption[]>([]);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [staleConflict, setStaleConflict] = useState(false);
   const [studentNumber, setStudentNumber] = useState('');
   const [barcode, setBarcode] = useState('');
   const [fullName, setFullName] = useState('');
@@ -183,10 +181,15 @@ export default function SaleEditPage() {
 
   const grandTotal = useMemo(() => subtotal + Number(packingCharge || 0), [packingCharge, subtotal]);
 
+  function clearError() {
+    setError(null);
+    setStaleConflict(false);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!id || !sale || !active) return;
+    if (!id || !sale || !active || saving || saved) return;
 
     const validationError = validateSaleEditForm({
       studentNumber,
@@ -201,7 +204,6 @@ export default function SaleEditPage() {
 
     if (validationError) {
       setError(validationError);
-      toast.error(validationError);
       return;
     }
 
@@ -216,7 +218,7 @@ export default function SaleEditPage() {
     }
 
     setSaving(true);
-    setError(null);
+    clearError();
 
     try {
       await api.patch(`/sales/${id}`, {
@@ -233,16 +235,17 @@ export default function SaleEditPage() {
         })),
       });
 
-      toast.success('Sale updated successfully.');
-      navigate(`/sales/${id}`);
+      setSaved(true);
     } catch (reason: unknown) {
       const { status, message: errorMessage } = getUpdateError(reason);
-      const message =
-        status === 409 && /sale changed since it was loaded/i.test(errorMessage)
-          ? 'This sale changed after you opened it. Reload the sale before making another edit.'
-          : errorMessage;
+      const isStale = status === 409 && /sale changed since it was loaded/i.test(
+        reason instanceof Error ? reason.message : '',
+      );
+      const message = isStale
+        ? 'This sale changed after you opened it. Reload the sale before making another edit.'
+        : errorMessage;
+      setStaleConflict(isStale);
       setError(message);
-      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -257,53 +260,82 @@ export default function SaleEditPage() {
   if (!sale.canEdit) return <Navigate to={`/sales/${sale.id}`} replace />;
   if (sale.status === 'void') {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="sale-edit-page mx-auto max-w-5xl space-y-4">
         <PageHeader title={`Edit sale — ${sale.saleNumber}`} />
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div role="alert" className="sale-edit-notice sale-edit-error">
           Voided sales cannot be edited.
         </div>
-        <Link to={`/sales/${sale.id}`} className="btn-secondary">Back to invoice</Link>
+        <Link to={`/sales/${sale.id}`} className="btn-secondary btn-sm">Back to invoice</Link>
+      </div>
+    );
+  }
+
+  if (saved) {
+    return (
+      <div className="sale-edit-page mx-auto max-w-5xl space-y-4">
+        <PageHeader title={`Edit sale — ${sale.saleNumber}`} />
+        <div className="sale-edit-notice sale-edit-success" role="status" aria-live="polite">
+          <span>
+            <strong className="block">Sale updated successfully</strong>
+            <span className="mt-0.5 block text-xs">Your changes have been saved to the invoice.</span>
+          </span>
+          <Link to={`/sales/${sale.id}`} className="btn-secondary btn-sm">View invoice</Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="sale-edit-page mx-auto max-w-5xl space-y-4">
       <PageHeader
         title={`Edit sale — ${sale.saleNumber}`}
-        subtitle="Update the student record and sale details while preserving the original invoice metadata."
+        subtitle="Update student details and sale items."
+        actions={<Link to={`/sales/${sale.id}`} className="btn-secondary btn-sm">Back to invoice</Link>}
       />
 
-      <div className="flex flex-wrap gap-2">
-        <Link to={`/sales/${sale.id}`} className="btn-secondary">
-          Back to invoice
-        </Link>
-      </div>
+      <form onSubmit={submit} aria-busy={saving} className="sale-edit-form card space-y-4 p-3 sm:p-4">
+        {error && (
+          <div role="alert" className="sale-edit-notice sale-edit-error">
+            <span className="min-w-0 flex-1">{error}</span>
+            {staleConflict && (
+              <button type="button" className="btn-secondary btn-sm" onClick={() => window.location.reload()}>
+                Reload sale
+              </button>
+            )}
+          </div>
+        )}
 
-      <form onSubmit={submit} className="card space-y-6 p-5 sm:p-6">
-        <section className="space-y-4">
+        {saving && (
+          <div className="sale-edit-saving" role="status" aria-live="polite">
+            <span className="sale-edit-spinner" aria-hidden="true" />
+            Updating sale…
+          </div>
+        )}
+
+        <fieldset disabled={saving || staleConflict} className="sale-edit-fields space-y-3">
+        <section className="sale-edit-section space-y-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Student details</h2>
             <p className="mt-1 text-xs text-slate-500">These values update the Student record for all related sales.</p>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="form-label">Student number</label>
-              <input className="form-input" value={studentNumber} onChange={(e) => setStudentNumber(e.target.value)} />
+              <label htmlFor="sale-edit-student-number" className="form-label">Student number</label>
+              <input id="sale-edit-student-number" className="form-input" value={studentNumber} onChange={(e) => { setStudentNumber(e.target.value); clearError(); }} />
             </div>
             <div>
-              <label className="form-label">Barcode</label>
-              <input className="form-input" value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Optional" />
+              <label htmlFor="sale-edit-barcode" className="form-label">Barcode</label>
+              <input id="sale-edit-barcode" className="form-input" value={barcode} onChange={(e) => { setBarcode(e.target.value); clearError(); }} placeholder="Optional" />
             </div>
-            <div className="sm:col-span-2">
-              <label className="form-label">Full name</label>
-              <input className="form-input" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Optional" />
+            <div>
+              <label htmlFor="sale-edit-full-name" className="form-label">Full name</label>
+              <input id="sale-edit-full-name" className="form-input" value={fullName} onChange={(e) => { setFullName(e.target.value); clearError(); }} placeholder="Optional" />
             </div>
           </div>
         </section>
 
-        <section className="space-y-4">
+        <section className="sale-edit-section space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Sale items</h2>
@@ -321,13 +353,14 @@ export default function SaleEditPage() {
                 const available = option?.inventory?.quantity ?? 0;
 
                 return (
-                  <div key={`${line.itemId}-${index}`} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-[1.8fr_0.8fr_1fr_auto]">
+                  <div key={`${line.itemId}-${index}`} className="sale-edit-line grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.8fr)_minmax(5rem,0.65fr)_minmax(7rem,0.85fr)_auto]">
                     <div>
-                      <label className="form-label">Item</label>
+                      <label htmlFor={`sale-edit-item-${index}`} className="form-label">Item</label>
                       <select
+                        id={`sale-edit-item-${index}`}
                         className="form-input"
                         value={line.itemId}
-                        onChange={(e) => adjustLine(index, { itemId: e.target.value, unitPrice: itemMap.get(e.target.value)?.sellingPrice ?? '0' })}
+                        onChange={(e) => { adjustLine(index, { itemId: e.target.value, unitPrice: itemMap.get(e.target.value)?.sellingPrice ?? '0' }); clearError(); }}
                       >
                         <option value="">Select item</option>
                         {items.map((item) => (
@@ -337,33 +370,35 @@ export default function SaleEditPage() {
                     </div>
 
                     <div>
-                      <label className="form-label">Qty</label>
+                      <label htmlFor={`sale-edit-quantity-${index}`} className="form-label">Qty</label>
                       <input
+                        id={`sale-edit-quantity-${index}`}
                         className="form-input"
                         type="number"
                         min={1}
                         value={line.quantity}
-                        onChange={(e) => adjustLine(index, { quantity: Number(e.target.value || 0) })}
+                        onChange={(e) => { adjustLine(index, { quantity: Number(e.target.value || 0) }); clearError(); }}
                       />
                     </div>
 
                     <div>
-                      <label className="form-label">Unit price</label>
+                      <label htmlFor={`sale-edit-price-${index}`} className="form-label">Unit price</label>
                       <input
+                        id={`sale-edit-price-${index}`}
                         className="form-input"
                         type="number"
                         min={0}
                         step="0.01"
                         value={line.unitPrice}
-                        onChange={(e) => adjustLine(index, { unitPrice: e.target.value })}
+                        onChange={(e) => { adjustLine(index, { unitPrice: e.target.value }); clearError(); }}
                       />
                     </div>
 
-                    <div className="flex items-end justify-end gap-2">
-                      <div className="text-right text-xs text-slate-500 md:mb-2">
+                    <div className="sale-edit-line-actions">
+                      <div className="text-xs text-slate-500">
                         {option ? `Stock: ${available}` : '—'}
                       </div>
-                      <button type="button" className="btn-danger btn-sm" onClick={() => removeLine(index)}>
+                      <button type="button" className="btn-danger btn-sm sale-edit-remove" onClick={() => { removeLine(index); clearError(); }}>
                         Remove
                       </button>
                     </div>
@@ -374,25 +409,30 @@ export default function SaleEditPage() {
           )}
         </section>
 
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <section className="sale-edit-section grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
-            <label className="form-label">Packing charge</label>
+            <label htmlFor="sale-edit-packing" className="form-label">Packing charge</label>
             <input
+              id="sale-edit-packing"
               type="number"
               min={0}
               step="0.01"
               className="form-input"
               value={packingCharge}
-              onChange={(e) => setPackingCharge(e.target.value)}
+              disabled={!sale.student.company.packingChargeEnabled}
+              onChange={(e) => { setPackingCharge(e.target.value); clearError(); }}
             />
+            {!sale.student.company.packingChargeEnabled && (
+              <p className="form-hint">Packing charges are disabled for this company.</p>
+            )}
           </div>
           <div>
-            <label className="form-label">Notes</label>
-            <textarea className="form-input min-h-24" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <label htmlFor="sale-edit-notes" className="form-label">Notes</label>
+            <textarea id="sale-edit-notes" className="form-input min-h-20" value={notes} onChange={(e) => { setNotes(e.target.value); clearError(); }} />
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <section className="sale-edit-summary">
           <div className="flex items-center justify-between text-sm text-slate-600">
             <span>Subtotal</span>
             <strong className="font-semibold text-slate-900">{money(subtotal)}</strong>
@@ -406,17 +446,12 @@ export default function SaleEditPage() {
             <span>{money(grandTotal)}</span>
           </div>
         </section>
+        </fieldset>
 
-        {error && (
-          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={() => navigate(`/sales/${sale.id}`)} disabled={saving}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? 'Saving…' : 'Save changes'}
+        <div className="sale-edit-actions flex justify-end gap-2">
+          <button type="button" className="btn-secondary btn-sm" onClick={() => navigate(`/sales/${sale.id}`)} disabled={saving}>Cancel</button>
+          <button type="submit" className="btn-primary btn-sm" disabled={saving || staleConflict}>
+            {saving ? 'Updating sale…' : 'Save changes'}
           </button>
         </div>
       </form>

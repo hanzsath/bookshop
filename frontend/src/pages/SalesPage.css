@@ -1,0 +1,114 @@
+.sales-page {
+  min-width: 0;
+}
+
+.sales-page .btn-primary {
+  border: 1px solid #d5e2fb;
+  background: #eaf1ff;
+  color: #284f91;
+  box-shadow: none;
+}
+
+.sales-page .btn-primary:hover {
+  background: #dce8ff;
+}
+
+.sales-overview-card {
+  box-shadow: 0 1px 3px rgb(15 23 42 / 4%);
+}
+
+.sales-page .table-base thead th {
+  padding: 0.625rem 0.75rem;
+  white-space: nowrap;
+}
+
+.sales-page .table-base tbody td {
+  padding: 0.625rem 0.75rem;
+}
+
+.sales-table-scroll {
+  overscroll-behavior-x: contain;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.sales-table-scroll .table-base {
+  min-width: 1040px;
+  table-layout: fixed;
+}
+
+.sales-table-scroll th:nth-child(1),
+.sales-table-scroll td:nth-child(1) {
+  width: 15%;
+}
+
+.sales-table-scroll th:nth-child(2),
+.sales-table-scroll td:nth-child(2),
+.sales-table-scroll th:nth-child(3),
+.sales-table-scroll td:nth-child(3) {
+  width: 12%;
+}
+
+.sales-table-scroll th:nth-child(4),
+.sales-table-scroll td:nth-child(4) {
+  width: 12%;
+}
+
+.sales-table-scroll th:nth-child(5),
+.sales-table-scroll td:nth-child(5) {
+  width: 13%;
+}
+
+.sales-table-scroll th:nth-child(6),
+.sales-table-scroll td:nth-child(6) {
+  width: 10%;
+}
+
+.sales-table-scroll th:nth-child(7),
+.sales-table-scroll td:nth-child(7) {
+  width: 10%;
+}
+
+.sales-table-scroll th:nth-child(8),
+.sales-table-scroll td:nth-child(8) {
+  width: 16%;
+}
+
+.sales-identity-cell,
+.sales-invoice-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sales-company-cell {
+  max-width: 0;
+}
+
+.sales-page .table-base tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.sales-page .sales-filters button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px rgb(148 163 184 / 12%);
+}
+
+.sales-page .sales-status {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .sales-overview-card .text-2xl {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+
+  .sales-table-scroll {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sales-page .table-base tbody tr {
+    transition: none;
+  }
+}

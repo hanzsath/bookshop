@@ -9,6 +9,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
+import './SalesPage.css';
 import {
   IconReceipt,
   IconPlus,
@@ -33,6 +34,7 @@ interface SaleListItem {
   student: {
     fullName: string;
     studentNumber: string;
+    barcode: string | null;
     company: { name: string; code: string };
   };
   items: {
@@ -161,7 +163,7 @@ export default function SalesPage() {
     'inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1';
 
   return (
-    <div className="space-y-5">
+    <div className="sales-page space-y-4">
       <PageHeader
         title={`Sales — ${active.name}`}
         subtitle="Bills and sales history for this company."
@@ -178,7 +180,7 @@ export default function SalesPage() {
 
       {/* Overview */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="card p-4">
+        <div className="card sales-overview-card p-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Total bills
@@ -195,7 +197,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="card p-4">
+        <div className="card sales-overview-card p-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed bills
@@ -212,7 +214,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="card p-4">
+        <div className="card sales-overview-card p-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed sales value
@@ -234,21 +236,21 @@ export default function SalesPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-2">
+      <div className="sales-filters flex flex-wrap gap-2">
         {filterOptions.map((option) => {
           const selected = filter === option.key;
 
           const colorClass =
             option.key === 'completed'
               ? selected
-                ? 'border-emerald-600 bg-emerald-600 text-white'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                 : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-200'
               : option.key === 'void'
                 ? selected
-                  ? 'border-red-600 bg-red-600 text-white'
+                  ? 'border-red-200 bg-red-50 text-red-800'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-red-200'
                 : selected
-                  ? 'border-slate-800 bg-slate-800 text-white'
+                  ? 'border-slate-200 bg-slate-100 text-slate-800'
                   : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300';
 
           return (
@@ -275,8 +277,8 @@ export default function SalesPage() {
       </div>
 
       {/* Sales table */}
-      <div className="card overflow-hidden">
-        <div className="flex flex-col gap-2 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="sales-table-card card overflow-hidden">
+        <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               Sales history
@@ -287,13 +289,6 @@ export default function SalesPage() {
             </p>
           </div>
 
-          <Link
-            to="/sales/new"
-            className="btn-secondary btn-sm inline-flex items-center gap-1.5 self-start sm:self-auto"
-          >
-            <IconPlus size={14} />
-            Create sale
-          </Link>
         </div>
 
         {fetching ? (
@@ -328,26 +323,20 @@ export default function SalesPage() {
                 ? 'New bills will appear here after you create a sale.'
                 : `There are no ${filter === 'void' ? 'voided' : 'completed'} bills for this company.`
             }
-            action={
-              filter === 'all' ? (
-                <Link to="/sales/new" className="btn-secondary btn-sm">
-                  <IconPlus size={14} />
-                  Create sale
-                </Link>
-              ) : undefined
-            }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="sales-table-scroll overflow-x-auto">
             <table className="table-base">
               <thead>
                 <tr>
-                  <th>Bill</th>
-                  <th>Student</th>
+                  <th>Invoice / Sale number</th>
+                  <th>Student number</th>
+                  <th>Barcode number</th>
+                  <th>Company</th>
                   <th className="table-num">Total</th>
                   <th>Status</th>
                   <th>Date</th>
-                  <th className="min-w-[190px] text-right">Actions</th>
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
 
@@ -361,7 +350,7 @@ export default function SalesPage() {
                       key={sale.id}
                       className={isVoid ? 'bg-red-50/30' : ''}
                     >
-                      <td>
+                      <td className="sales-invoice-cell">
                         <Link
                           to={`/sales/${sale.id}`}
                           className={`font-mono text-sm font-semibold transition-colors hover:underline ${
@@ -372,33 +361,25 @@ export default function SalesPage() {
                         >
                           {sale.saleNumber}
                         </Link>
-                        <div className="mt-1 text-xs text-slate-400">
+                        <div className="mt-0.5 text-xs text-slate-400">
                           {sale.items.length}{' '}
                           {sale.items.length === 1 ? 'item' : 'items'}
                         </div>
                       </td>
 
-                      <td>
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold ${
-                              isVoid
-                                ? 'bg-red-100 text-red-700'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            {initials(getStudentDisplayName(sale.student.fullName))}
-                          </div>
+                      <td className="sales-identity-cell font-mono text-xs text-slate-700" title={sale.student.studentNumber}>
+                        {sale.student.studentNumber}
+                      </td>
 
-                          <div className="min-w-0">
-                            <div className="max-w-[220px] truncate text-sm font-medium text-slate-900">
-                              {getStudentDisplayName(sale.student.fullName)}
-                            </div>
-                            <div className="mt-0.5 font-mono text-xs text-slate-500">
-                              {sale.student.studentNumber}
-                            </div>
-                          </div>
-                        </div>
+                      <td className="sales-identity-cell font-mono text-xs text-slate-600" title={sale.student.barcode || 'No barcode'}>
+                        {sale.student.barcode || <span className="font-sans text-slate-400">—</span>}
+                      </td>
+
+                      <td className="sales-company-cell">
+                        <span className="block truncate text-xs font-medium text-slate-700" title={sale.student.company.name}>
+                          {sale.student.company.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400">{sale.student.company.code}</span>
                       </td>
 
                       <td className="table-num">
@@ -419,7 +400,7 @@ export default function SalesPage() {
 
                       <td>
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
+                          className={`sales-status inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
                             isVoid
                               ? 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/10'
                               : isCompleted
@@ -453,7 +434,7 @@ export default function SalesPage() {
                       </td>
 
                       <td>
-                        <div className="flex flex-wrap justify-end gap-1.5">
+                        <div className="flex flex-wrap justify-end gap-1">
                           <Link
                             to={`/sales/${sale.id}`}
                             className={`${actionButtonClass} border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300`}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import './NewSalePage.css';
 import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
@@ -15,7 +15,6 @@ import {
   IconX,
   IconWarning,
   IconUsers,
-  IconBox,
   IconCheck,
   IconPackage,
   IconReceipt,
@@ -61,6 +60,27 @@ interface StockShortage {
 }
 
 type StudentMode = 'new' | 'existing';
+
+function getCreateError(reason: unknown): string {
+  const failure = reason && typeof reason === 'object'
+    ? reason as { status?: unknown; message?: unknown }
+    : {};
+
+  if (failure.status === 403) {
+    return 'You do not have permission to create a sale for this company.';
+  }
+  if (
+    failure.status === 409 &&
+    typeof failure.message === 'string' &&
+    /student number or barcode already exists/i.test(failure.message)
+  ) {
+    return 'That student number or barcode is already in use for this company.';
+  }
+  if (failure.status === 400) {
+    return 'Please check the sale details and try again.';
+  }
+  return 'Unable to create the sale. Please try again.';
+}
 
 export default function NewSalePage() {
   const { active, loading } = useCompany();
@@ -118,6 +138,8 @@ export default function NewSalePage() {
   const [lines, setLines] = useState<Record<string, number>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [createdSale, setCreatedSale] = useState<{ id: string; saleNumber: string } | null>(null);
+  const [studentAttempted, setStudentAttempted] = useState(false);
   const [stockWarning, setStockWarning] = useState<StockShortage[]>([]);
   const [overrideReason, setOverrideReason] = useState('');
 
@@ -227,6 +249,7 @@ export default function NewSalePage() {
     setExistingResults([]);
     setStudentSearchLoading(false);
     setErr(null);
+    setStudentAttempted(false);
     setStockWarning([]);
     setOverrideReason('');
 
@@ -366,6 +389,9 @@ export default function NewSalePage() {
   const packingCents = active?.packingChargeEnabled
     ? parseMoneyToCents(packingCharge)
     : 0;
+  const packingChargeError = Boolean(
+    active?.packingChargeEnabled && !isValidPackingCharge(packingCharge, true),
+  );
 
   const grandCents = subtotalCents + packingCents;
   const hasItems = selectedLines.length > 0;
@@ -540,6 +566,7 @@ export default function NewSalePage() {
     if (busy) return;
 
     setErr(null);
+    if (mode === 'new') setStudentAttempted(true);
 
     if (stockRefreshPending || stockRefreshError) {
       setErr('Refresh the item catalogue successfully before submitting this sale.');
@@ -568,7 +595,7 @@ export default function NewSalePage() {
       mode === 'new' &&
       (!newStudent.studentNumber.trim() || !newStudent.barcode.trim())
     ) {
-      setErr('Student number and barcode are required.');
+      setErr('Please enter a student number and barcode.');
       return;
     }
 
@@ -641,11 +668,13 @@ export default function NewSalePage() {
     };
 
     try {
-      await api.post('/sales/with-student', payload);
-
-      toast.success('Sale saved — ready for the next.');
+      const created = await api.post<{ id: string; saleNumber: string }>(
+        '/sales/with-student',
+        payload,
+      );
 
       resetForm();
+      setCreatedSale(created);
 
       requestAnimationFrame(() => {
         studentSearchRef.current?.focus();
@@ -669,15 +698,11 @@ export default function NewSalePage() {
       if (apiError.status === 409 && apiError.body?.shortages) {
         setStockWarning(apiError.body.shortages);
         setOverrideReason('');
-        setErr(null);
+        setErr('Insufficient stock for one or more items. Adjust quantities or request an administrator override.');
         await refreshItemsAfterConflict();
       } else {
-        const message =
-          apiError.message ||
-          'Unable to complete the sale. Please try again.';
-
+        const message = getCreateError(error);
         setErr(message);
-        toast.error(message);
       }
     } finally {
       setBusy(false);
@@ -712,7 +737,7 @@ export default function NewSalePage() {
   const activeCompanyTone = companyColor(active.code);
 
   return (
-    <div className="new-sale-page space-y-6">
+    <div className="new-sale-page space-y-4">
       <PageHeader
         title="New Sale"
         subtitle="Creating a sale for the currently selected company."
@@ -728,6 +753,45 @@ export default function NewSalePage() {
           </div>
         }
       />
+
+      {createdSale && (
+        <div className="sale-notice sale-notice-success" role="status" aria-live="polite">
+          <IconCheck size={18} className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">Sale created successfully</p>
+            <p className="mt-0.5 text-xs">Invoice {createdSale.saleNumber} is ready.</p>
+          </div>
+          <Link to={`/sales/${createdSale.id}`} className="btn-secondary btn-sm sale-notice-action">
+            View bill
+          </Link>
+          <button
+            type="button"
+            className="btn-primary btn-sm sale-notice-create"
+            onClick={() => {
+              setCreatedSale(null);
+              resetForm();
+              requestAnimationFrame(() => studentSearchRef.current?.focus());
+            }}
+          >
+            Create another sale
+          </button>
+        </div>
+      )}
+
+      {err && (
+        <div className="sale-notice sale-notice-error" role="alert">
+          <IconWarning size={18} className="mt-0.5 shrink-0" />
+          <span className="min-w-0 flex-1">{err}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setErr(null)}
+            className="shrink-0 rounded-md p-1 text-rose-600 hover:bg-rose-100"
+          >
+            <IconX size={15} />
+          </button>
+        </div>
+      )}
 
       {(stockRefreshPending || stockRefreshError) && (
         <div
@@ -773,7 +837,7 @@ export default function NewSalePage() {
       <fieldset
         disabled={busy || stockRefreshPending}
         aria-busy={busy || stockRefreshPending}
-        className="new-sale-workspace grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,420px)] 2xl:grid-cols-[minmax(0,1fr)_440px]"
+        className="new-sale-workspace grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(340px,380px)] 2xl:grid-cols-[minmax(0,1fr)_400px]"
       >
 
         {/* ==========================================
@@ -784,7 +848,7 @@ export default function NewSalePage() {
 
           {/* Student details */}
 
-          <section className="sale-section card card-pad space-y-5" aria-labelledby="student-details-heading">
+          <section className="sale-section card card-pad space-y-4" aria-labelledby="student-details-heading">
 
             <div className="flex items-center gap-3">
                 <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
@@ -964,19 +1028,27 @@ export default function NewSalePage() {
 
                   <input
                     id="student-number"
-                    className="form-input"
+                    className={`form-input ${studentAttempted && !newStudent.studentNumber.trim() ? 'error' : ''}`}
+                    aria-invalid={studentAttempted && !newStudent.studentNumber.trim()}
+                    aria-describedby={studentAttempted && !newStudent.studentNumber.trim() ? 'student-number-error' : undefined}
                     autoComplete="off"
                     required
                     maxLength={50}
                     value={newStudent.studentNumber}
                     onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        studentNumber: event.target.value,
-                      }))
+                      {
+                        setNewStudent((current) => ({
+                          ...current,
+                          studentNumber: event.target.value,
+                        }));
+                        setErr(null);
+                      }
                     }
                     placeholder="e.g. STU-001"
                   />
+                  {studentAttempted && !newStudent.studentNumber.trim() && (
+                    <p id="student-number-error" className="form-error">Please enter a student number.</p>
+                  )}
                 </div>
 
                 <div>
@@ -986,19 +1058,27 @@ export default function NewSalePage() {
 
                   <input
                     id="student-barcode"
-                    className="form-input"
+                    className={`form-input ${studentAttempted && !newStudent.barcode.trim() ? 'error' : ''}`}
+                    aria-invalid={studentAttempted && !newStudent.barcode.trim()}
+                    aria-describedby={studentAttempted && !newStudent.barcode.trim() ? 'student-barcode-error' : undefined}
                     autoComplete="off"
                     required
                     maxLength={100}
                     value={newStudent.barcode}
                     onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        barcode: event.target.value,
-                      }))
+                      {
+                        setNewStudent((current) => ({
+                          ...current,
+                          barcode: event.target.value,
+                        }));
+                        setErr(null);
+                      }
                     }
                     placeholder="Scan or enter barcode"
                   />
+                  {studentAttempted && !newStudent.barcode.trim() && (
+                    <p id="student-barcode-error" className="form-error">Please enter a barcode.</p>
+                  )}
                 </div>
 
                 <div>
@@ -1360,11 +1440,11 @@ export default function NewSalePage() {
 
         <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
 
-          <section className="sale-bill-panel card overflow-hidden border-slate-200/80 shadow-[0_12px_36px_rgba(15,23,42,0.08)]" aria-labelledby="bill-summary-heading">
+          <section className="sale-bill-panel card overflow-hidden border-slate-200/80 shadow-sm" aria-labelledby="bill-summary-heading">
 
             {/* Bill header */}
 
-            <div className="flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 to-white px-5 py-4">
+            <div className="sale-bill-header flex items-center justify-between gap-3 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-100">
                   <IconReceipt size={20} />
@@ -1386,7 +1466,7 @@ export default function NewSalePage() {
 
             {/* Selected items */}
 
-            <div className="max-h-[420px] overflow-y-auto px-5 py-2">
+            <div className="sale-bill-lines max-h-[360px] overflow-y-auto px-4 py-1">
 
               {!hasItems ? (
                 <div className="py-10 text-center">
@@ -1527,7 +1607,7 @@ export default function NewSalePage() {
 
             {/* Price summary */}
 
-              <div className="space-y-4 border-t border-slate-100 bg-slate-50/70 px-5 py-5">
+              <div className="sale-bill-total space-y-3 border-t border-slate-100 bg-slate-50/70 px-4 py-4">
 
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500">
@@ -1567,17 +1647,26 @@ export default function NewSalePage() {
                         max="100000"
                         step="0.01"
                         value={packingCharge}
-                        onChange={(event) =>
-                          setPackingCharge(event.target.value)
-                        }
+                        onChange={(event) => {
+                          setPackingCharge(event.target.value);
+                          setErr(null);
+                        }}
                         disabled={busy}
-                        className="form-input h-9 pl-9 text-right text-sm tabular-nums"
+                        aria-invalid={packingChargeError}
+                        aria-describedby={packingChargeError ? 'packing-charge-error' : undefined}
+                        className={`form-input h-9 pl-9 text-right text-sm tabular-nums ${packingChargeError ? 'error' : ''}`}
                         aria-label="Packing charge"
                       />
 
                     </div>
 
                   </div>
+
+                  {packingChargeError && (
+                    <p id="packing-charge-error" className="form-error text-right">
+                      Enter a valid packing charge with up to 2 decimal places.
+                    </p>
+                  )}
 
                   <p className="text-right text-[10px] text-slate-400">
                     Default: Rs {formatCents(parseMoneyToCents(active.packingCharge))}
@@ -1599,7 +1688,7 @@ export default function NewSalePage() {
 
               {/* Grand total */}
 
-              <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-teal-50/70 p-4 shadow-sm">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
 
                 <div className="flex items-center justify-between gap-3">
 
@@ -1613,7 +1702,7 @@ export default function NewSalePage() {
                   </p>
                 </div>
 
-                <p className="text-2xl font-bold tabular-nums text-emerald-800 sm:text-3xl">
+                <p className="text-xl font-bold tabular-nums text-emerald-800 sm:text-2xl">
                   Rs {formatCents(grandCents)}
                 </p>
 
@@ -1625,11 +1714,11 @@ export default function NewSalePage() {
 
             {/* Complete sale */}
 
-            <div className="bg-white p-4">
+            <div className="sale-bill-actions border-t border-slate-100 bg-white p-3">
 
               <button
                 type="button"
-                className="sale-complete-button btn-primary flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-indigo-700 px-5 text-base shadow-md shadow-indigo-700/20 transition duration-200 hover:-translate-y-0.5 hover:bg-indigo-800 hover:shadow-lg hover:shadow-indigo-700/25 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                className="sale-complete-button btn-primary flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-indigo-600 px-4 text-sm shadow-sm hover:bg-indigo-700"
                 aria-busy={busy}
                 disabled={
                   !hasItems ||
@@ -1762,32 +1851,6 @@ export default function NewSalePage() {
               </div>
 
             </section>
-          )}
-
-          {/* General errors */}
-
-          {err && (
-            <div
-              role="alert"
-              className="sale-error mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
-            >
-
-              <IconWarning size={17} className="mt-0.5 shrink-0" />
-
-              <span className="min-w-0 flex-1 leading-5">
-                {err}
-              </span>
-
-              <button
-                type="button"
-                aria-label="Dismiss error"
-                onClick={() => setErr(null)}
-                className="shrink-0 rounded-md p-1 text-rose-500 hover:bg-rose-100"
-              >
-                <IconX size={15} />
-              </button>
-
-            </div>
           )}
 
         </aside>
