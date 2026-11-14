@@ -7,6 +7,17 @@ import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 import {
+  assertSaleEditAllowed,
+  assertStudentIdentityAvailable,
+  getSaleEditInventoryAdjustments,
+  getSaleEditRevision,
+  resolveSaleEditItemSnapshot,
+  UpdateSaleItemSchema,
+  UpdateSaleSchema,
+} from './sale-edit-rules.js';
+import { persistSaleEdit } from './sale-edit-persistence.js';
+import { lockSaleForUpdate, voidSaleInTransaction } from './sale-transactions.js';
+import {
   calculateSaleTotals,
   getStockShortages,
   getStudentBillingDisabledItems,
@@ -625,7 +636,7 @@ router.get(
   authorizeCompany('students:view', (req) =>
     (req.query as any).companyId
   ),
-  async (req, res) => {
+  async (req: AuthRequest, res) => {
     const { companyId, studentId } = req.query as {
       companyId: string;
       studentId?: string;
@@ -644,7 +655,321 @@ router.get(
       take: 100,
     });
 
-    res.json(sales);
+    const canEdit = await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId,
+      permission: 'sales:edit',
+    });
+
+    res.json(sales.map((sale) => ({ ...sale, canEdit })));
+  },
+);
+
+router.patch(
+  '/:id',
+  validate(SaleIdSchema, 'params'),
+  validate(UpdateSaleSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const saleForAccess = await prisma.sale.findUnique({
+        where: { id: req.params.id },
+        select: { companyId: true },
+      });
+
+      if (!saleForAccess) {
+        return res.status(404).json({ error: 'Not found' });
+      }
+
+      const allowed = await hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: saleForAccess.companyId,
+        permission: 'sales:edit',
+      });
+
+      if (!allowed) {
+        return res.status(403).json({
+          error: 'You do not have permission to edit this sale',
+        });
+      }
+
+      const updatedSale = await prisma.$transaction(async (tx) => {
+        const existing = await lockSaleForUpdate(tx, req.params.id);
+
+        if (!existing) {
+          throw Object.assign(new Error('Sale not found'), { status: 404 });
+        }
+
+        assertSaleEditAllowed(
+          existing.status,
+          getSaleEditRevision(existing),
+          req.body.expectedRevision,
+        );
+
+        if (existing.student.companyId !== existing.companyId) {
+          throw Object.assign(
+            new Error('Sale and student company relationship is invalid'),
+            { status: 409 },
+          );
+        }
+
+        const nextStudentNumber =
+          req.body.studentNumber ?? existing.student.studentNumber;
+        const nextBarcode =
+          req.body.barcode !== undefined
+            ? req.body.barcode || null
+            : existing.student.barcode;
+        const nextFullName = req.body.fullName ?? existing.student.fullName;
+        const nextNotes =
+          req.body.notes !== undefined ? req.body.notes : existing.notes;
+        const requestedPackingCharge =
+          req.body.packingCharge ?? Number(existing.packingCharge);
+
+        if (
+          !existing.company.packingChargeEnabled &&
+          requestedPackingCharge !== 0
+        ) {
+          throw Object.assign(
+            new Error('Packing charge is disabled for this company'),
+            { status: 400 },
+          );
+        }
+
+        await assertStudentIdentityAvailable(tx, {
+          companyId: existing.companyId,
+          studentId: existing.studentId,
+          studentNumber: nextStudentNumber,
+          barcode: nextBarcode,
+        });
+
+        const requestedLines =
+          req.body.items ??
+          existing.items.map((line) => ({
+            itemId: line.itemId,
+            quantity: line.quantity,
+            unitPrice: Number(line.unitPrice),
+          }));
+        const parsedLines = z.array(UpdateSaleItemSchema).min(1).safeParse(requestedLines);
+        if (!parsedLines.success) {
+          throw Object.assign(new Error('One or more sale item lines are invalid'), {
+            status: 400,
+          });
+        }
+        const merged = new Map<
+          string,
+          { quantity: number; unitPrice: number; marketPrice?: number | null }
+        >();
+
+        for (const line of parsedLines.data) {
+          const previous = merged.get(line.itemId);
+          const quantity = (previous?.quantity ?? 0) + line.quantity;
+          if (!Number.isSafeInteger(quantity)) {
+            throw Object.assign(new Error('Combined item quantity is too large'), {
+              status: 400,
+            });
+          }
+          merged.set(line.itemId, {
+            quantity,
+            unitPrice: line.unitPrice,
+            marketPrice:
+              line.marketPrice !== undefined
+                ? line.marketPrice
+                : previous?.marketPrice,
+          });
+        }
+
+        const itemIds = [...merged.keys()].sort();
+        const itemRecords = await tx.item.findMany({
+          where: { id: { in: itemIds }, isActive: true },
+          include: { inventory: true },
+        });
+
+        if (itemRecords.length !== itemIds.length) {
+          throw Object.assign(
+            new Error('One or more items are invalid or inactive'),
+            { status: 400 },
+          );
+        }
+
+        const studentBillingDisabled =
+          getStudentBillingDisabledItems(itemRecords);
+        if (studentBillingDisabled.length > 0) {
+          const skus = studentBillingDisabled
+            .map((item) => item.sku)
+            .join(', ');
+          throw Object.assign(
+            new Error(`Items are disabled for Student Billing: ${skus}`),
+            { status: 400 },
+          );
+        }
+
+        const itemById = new Map(itemRecords.map((item) => [item.id, item]));
+        const existingItemById = new Map(
+          existing.items.map((line) => [line.itemId, line]),
+        );
+        const finalLines = itemIds.map((itemId) => {
+          const item = itemById.get(itemId)!;
+          const selected = merged.get(itemId)!;
+          return {
+            ...resolveSaleEditItemSnapshot(
+              item,
+              selected,
+              existingItemById.get(itemId),
+            ),
+            quantity: selected.quantity,
+          };
+        });
+        const totals = calculateSaleTotals(
+          finalLines.map(({ unitPrice, quantity }) => ({ unitPrice, quantity })),
+          requestedPackingCharge,
+        );
+
+        if (
+          !Number.isFinite(totals.subtotal) ||
+          totals.subtotal > 9999999999.99 ||
+          totals.grandTotal > 9999999999.99
+        ) {
+          throw Object.assign(new Error('Sale total exceeds the supported limit'), {
+            status: 400,
+          });
+        }
+
+        const oldItems = existing.items.map(({ itemId, quantity }) => ({
+          itemId,
+          quantity,
+        }));
+        const newItems = finalLines.map(({ itemId, quantity }) => ({
+          itemId,
+          quantity,
+        }));
+        const adjustments = getSaleEditInventoryAdjustments(oldItems, newItems);
+        return persistSaleEdit(tx, {
+          saleId: existing.id,
+          studentId: existing.studentId,
+          saleNumber: existing.saleNumber,
+          userId: req.user!.id,
+          student: {
+            studentNumber: nextStudentNumber,
+            barcode: nextBarcode,
+            fullName: nextFullName,
+          },
+          sale: {
+            subtotal: totals.subtotal,
+            packingCharge: requestedPackingCharge,
+            grandTotal: totals.grandTotal,
+            notes: nextNotes,
+          },
+          lines: finalLines.map((line, index) => ({
+            ...line,
+            lineTotal: totals.lineTotals[index],
+          })),
+          adjustments,
+          itemById,
+          auditDetails: {
+            saleNumber: existing.saleNumber,
+            before: {
+              studentNumber: existing.student.studentNumber,
+              barcode: existing.student.barcode,
+              fullName: existing.student.fullName,
+              notes: existing.notes,
+              packingCharge: Number(existing.packingCharge),
+              subtotal: Number(existing.subtotal),
+              grandTotal: Number(existing.grandTotal),
+              items: existing.items.map((line) => ({
+                itemId: line.itemId,
+                quantity: line.quantity,
+                unitCost: Number(line.unitCost),
+                unitMarketPrice: line.unitMarketPrice == null
+                  ? null
+                  : Number(line.unitMarketPrice),
+                unitPrice: Number(line.unitPrice),
+                lineTotal: Number(line.lineTotal),
+              })),
+            },
+            after: {
+              studentNumber: nextStudentNumber,
+              barcode: nextBarcode,
+              fullName: nextFullName,
+              notes: nextNotes,
+              packingCharge: requestedPackingCharge,
+              subtotal: totals.subtotal,
+              grandTotal: totals.grandTotal,
+              items: finalLines.map((line, index) => ({
+                itemId: line.itemId,
+                quantity: line.quantity,
+                unitCost: line.unitCost,
+                unitMarketPrice: line.unitMarketPrice,
+                unitPrice: line.unitPrice,
+                lineTotal: totals.lineTotals[index],
+              })),
+            },
+          },
+        });
+      });
+
+      res.json(updatedSale);
+    } catch (error: unknown) {
+      if (error && typeof error === 'object' && 'status' in error) {
+        const status = Number(error.status);
+        const message = error instanceof Error ? error.message : 'Sale edit failed';
+        if ('shortages' in error) {
+          return res.status(status).json({ error: message, shortages: error.shortages });
+        }
+        return res.status(status).json({ error: message });
+      }
+
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'P2002'
+      ) {
+        return res.status(409).json({
+          error: 'Student number or barcode already exists in this company.',
+        });
+      }
+
+      next(error);
+    }
+  },
+);
+
+router.get(
+  '/:id/edit-items',
+  validate(SaleIdSchema, 'params'),
+  async (req: AuthRequest, res) => {
+    const sale = await prisma.sale.findUnique({
+      where: { id: req.params.id },
+      select: { companyId: true, status: true },
+    });
+
+    if (!sale) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+
+    const allowed = await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId: sale.companyId,
+      permission: 'sales:edit',
+    });
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'You do not have permission to edit this sale',
+      });
+    }
+    if (sale.status === 'void') {
+      return res.status(400).json({ error: 'Voided sales cannot be edited' });
+    }
+
+    const items = await prisma.item.findMany({
+      where: { isActive: true },
+      include: { inventory: true },
+      orderBy: { nameSi: 'asc' },
+      take: 500,
+    });
+    res.json(items);
   },
 );
 
@@ -678,14 +1003,25 @@ router.get(
       });
     }
 
-    res.json(sale);
+    const canEdit = await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId: sale.companyId,
+      permission: 'sales:edit',
+    });
+
+    res.json({
+      ...sale,
+      canEdit,
+      editVersion: getSaleEditRevision(sale),
+    });
   },
 );
 
 router.post(
   '/:id/void',
   validate(SaleIdSchema, 'params'),
-  async (req: AuthRequest, res) => {
+  async (req: AuthRequest, res, next) => {
     const reason = (req.body?.reason as string | undefined)?.trim();
 
     if (!reason) {
@@ -696,19 +1032,19 @@ router.post(
 
     const userId = req.user!.id;
 
-    const sale = await prisma.sale.findUnique({
+    const saleForAccess = await prisma.sale.findUnique({
       where: { id: req.params.id },
-      include: { items: true },
+      select: { companyId: true },
     });
 
-    if (!sale) {
+    if (!saleForAccess) {
       return res.status(404).json({ error: 'Not found' });
     }
 
     const allowed = await hasCompanyPermission({
       userId,
       role: req.user!.role,
-      companyId: sale.companyId,
+      companyId: saleForAccess.companyId,
       permission: 'sales:void',
     });
 
@@ -718,58 +1054,24 @@ router.post(
       });
     }
 
-    if (sale.status === 'void') {
-      return res.status(400).json({ error: 'Already voided' });
-    }
-
-    if (sale.status !== 'completed') {
-      return res.status(400).json({
-        error: 'Only completed sales can be voided',
-      });
-    }
-
-    await prisma.$transaction(async (tx) => {
-      for (const line of sale.items) {
-        await tx.inventory.update({
-          where: { itemId: line.itemId },
-          data: {
-            quantity: { increment: line.quantity },
-          },
+    try {
+      await prisma.$transaction(async (tx) => {
+        await voidSaleInTransaction(tx, {
+          saleId: req.params.id,
+          userId,
+          reason,
         });
+      });
 
-        await tx.stockMovement.create({
-          data: {
-            itemId: line.itemId,
-            quantityDelta: line.quantity,
-            reason: 'void_reversal',
-            referenceId: sale.id,
-            createdBy: userId,
-          },
+      res.json({ ok: true });
+    } catch (error: unknown) {
+      if (error && typeof error === 'object' && 'status' in error) {
+        return res.status(Number(error.status)).json({
+          error: error instanceof Error ? error.message : 'Unable to void sale',
         });
       }
-
-      await tx.sale.update({
-        where: { id: sale.id },
-        data: {
-          status: 'void',
-          voidedAt: new Date(),
-          voidedBy: userId,
-          voidReason: reason,
-        },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: 'sale.voided',
-          entityType: 'sale',
-          entityId: sale.id,
-          details: { reason },
-        },
-      });
-    });
-
-    res.json({ ok: true });
+      next(error);
+    }
   },
 );
 

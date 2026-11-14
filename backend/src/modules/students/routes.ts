@@ -90,7 +90,7 @@ router.get(
       prisma.student.findMany({
         where,
         include: { company: true },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { studentNumber: 'asc' },
         take: limit,
         skip: offset,
       }),
@@ -182,7 +182,15 @@ router.post(
 router.get('/:id', async (req: AuthRequest, res) => {
   const student = await prisma.student.findUnique({
     where: { id: req.params.id },
-    include: { company: true },
+    include: {
+      company: true,
+      sales: {
+        orderBy: { createdAt: 'desc' },
+        include: {
+          items: { include: { item: true } },
+        },
+      },
+    },
   });
 
   if (!student) return res.status(404).json({ error: 'Not found' });

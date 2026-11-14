@@ -11,6 +11,7 @@ import {
 export const PERMISSIONS: Record<string, string[]> = {
   'users:manage': ['superadmin'],
   'audit:view': ['superadmin', 'admin'],
+  'sales:edit': ['superadmin', 'admin', 'user'],
   'sales:void': ['superadmin', 'admin'],
   'stock:adjust': ['superadmin', 'admin', 'user'],
   'sales:create': ['superadmin', 'admin', 'user'],
@@ -38,6 +39,7 @@ const COMPANY_SCOPED_PERMISSIONS = new Set([
   'students:view',
   'students:edit',
   'sales:create',
+  'sales:edit',
   'sales:void',
 ]);
 

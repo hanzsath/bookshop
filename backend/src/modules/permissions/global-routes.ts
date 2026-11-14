@@ -6,6 +6,7 @@ import type { AuthRequest } from '../../middleware/authenticate.js';
 
 export interface PermissionManagementApi {
   listDefinitions(actorId: string): Promise<unknown>;
+  listManageableUsers(actorId: string): Promise<unknown>;
   getRoleDefaults(actorId: string, roleName: string): Promise<unknown>;
   setRoleDefault(actorId: string, roleName: string, permissionKey: string, effect: string): Promise<unknown>;
   removeRoleDefault(actorId: string, roleName: string, permissionKey: string): Promise<unknown>;
@@ -49,7 +50,7 @@ export function createPermissionManagementRouter(
   // Protect only the new global permission API paths.
   // Do not block the existing company permission manager.
   router.use(
-    ['/definitions', '/roles', '/users'],
+    ['/definitions', '/roles', '/users', '/manageable-users'],
     (_req: Request, res: Response, next: NextFunction) => {
       if (!enabled) {
         return res.status(503).json({
@@ -61,6 +62,16 @@ export function createPermissionManagementRouter(
       next();
     },
   );
+
+  router.get('/manageable-users', async (req, res, next) => {
+    try {
+      const actorId = (req as AuthRequest).user!.id;
+      const users = await service.listManageableUsers(actorId);
+      res.json(users);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get('/definitions', asyncHandler(async (req, res) => {
     res.json(await service.listDefinitions(actorId(req)));

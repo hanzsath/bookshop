@@ -9,6 +9,7 @@ export const COMPANY_OVERRIDEABLE_PERMISSIONS = [
   'students:view',
   'students:edit',
   'sales:create',
+  'sales:edit',
   'sales:void',
 ] as const;
 

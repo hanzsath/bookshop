@@ -12,6 +12,7 @@ const companyPermissions = new Set([
   'students:view',
   'students:edit',
   'sales:create',
+  'sales:edit',
   'sales:void',
 ]);
 
@@ -217,6 +218,31 @@ test('company grant overrides a role-default deny', async () => {
     allowed: true,
     reason: 'company-allow',
   });
+});
+
+test('sales:edit allows its configured roles, denies viewers, and honors company deny overrides', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+
+  for (const role of ['superadmin', 'admin', 'user', 'viewer']) {
+    const userId = `sales-edit-${role}`;
+    const roleId = fixture.addUser(userId, role);
+    fixture.addMembership(userId);
+    if (role !== 'superadmin' && role !== 'viewer') {
+      fixture.grantRole(roleId, 'sales:edit');
+    }
+
+    const result = await evaluator.evaluateCompany(userId, 'sales:edit', companyId);
+    assert.equal(result.allowed, role !== 'viewer', role);
+  }
+
+  const adminRoleId = fixture.addUser('sales-edit-denied-admin', 'admin');
+  fixture.grantRole(adminRoleId, 'sales:edit');
+  fixture.addMembership('sales-edit-denied-admin', { 'sales:edit': 'deny' });
+  assert.deepEqual(
+    await evaluator.evaluateCompany('sales-edit-denied-admin', 'sales:edit', companyId),
+    { allowed: false, reason: 'company-deny' },
+  );
 });
 
 test('company evaluation requires membership and never reads global assignments', async () => {

@@ -13,6 +13,7 @@ interface SaleDetail {
   id: string;
   saleNumber: string;
   status: string;
+  canEdit: boolean;
   subtotal: string;
   packingCharge: string;
   grandTotal: string;
@@ -256,7 +257,6 @@ export default function BillPage() {
   const issueDate = sale.completedAt || sale.createdAt;
   const status = getStatus(sale.status);
   const isVoid = sale.status.toLowerCase() === 'void';
-
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       {/* Breadcrumb and actions */}
@@ -275,6 +275,12 @@ export default function BillPage() {
           <Link to="/sales" className="btn-secondary">
             Back to sales
           </Link>
+
+          {sale.canEdit && !isVoid && (
+            <Link to={`/sales/${sale.id}/edit`} className="btn-secondary">
+              Edit sale
+            </Link>
+          )}
 
           <button
             type="button"

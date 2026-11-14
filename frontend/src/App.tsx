@@ -12,10 +12,12 @@ import AlertsPage from './pages/AlertsPage';
 import CompaniesPage from './pages/CompaniesPage';
 import StudentsPage from './pages/StudentsPage';
 import StudentCreatePage from './pages/StudentCreatePage';
+import StudentDetailPage from './pages/StudentDetailPage';
 import ItemsPage from './pages/ItemsPage';
 import StockPage from './pages/StockPage';
 import SalesPage from './pages/SalesPage';
 import NewSalePage from './pages/NewSalePage';
+import SaleEditPage from './pages/SaleEditPage';
 import BillPage from './pages/BillPage';
 import UsersPage from './pages/UsersPage';
 import PermissionsPage from './pages/PermissionsPage';
@@ -82,6 +84,7 @@ export default function App() {
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/students" element={<StudentsPage />} />
             <Route path="/students/new" element={<StudentCreatePage />} />
+            <Route path="/students/:id" element={<StudentDetailPage />} />
             <Route
               path="/items"
               element={
@@ -93,6 +96,7 @@ export default function App() {
             <Route path="/stock" element={<StockPage />} />
             <Route path="/sales" element={<SalesPage />} />
             <Route path="/sales/new" element={<NewSalePage />} />
+            <Route path="/sales/:id/edit" element={<SaleEditPage />} />
             <Route path="/sales/:id" element={<BillPage />} />
             <Route
               path="/other-invoices"
@@ -193,9 +197,9 @@ export default function App() {
             <Route
               path="/permissions"
               element={
-                <SuperadminOnly>
+                <AdminOnly>
                   <PermissionsPage />
-                </SuperadminOnly>
+                </AdminOnly>
               }
             />
           </Route>

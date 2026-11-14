@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { IconBuilding, IconCheck, IconLock, IconUsers } from '../components/icons';
+import { useAuth } from '../lib/auth';
 import './PermissionsPage.css';
 
 type RoleName = 'superadmin' | 'admin' | 'user' | 'viewer';
@@ -11,8 +12,522 @@ type PermissionKey =
   | 'students:view'
   | 'students:edit'
   | 'sales:create'
+  | 'sales:edit'
   | 'sales:void';
 type Effect = 'inherit' | 'grant' | 'deny';
+type GlobalEffect = 'allow' | 'deny';
+type Section = 'global' | 'company';
+
+interface PermissionDefinition {
+  id: string;
+  key: string;
+  module: string;
+  action: string;
+  scope: string;
+  isProtected: boolean;
+  isActive: boolean;
+  effect?: GlobalEffect | null;
+  updatedAt?: string | null;
+}
+
+interface GlobalUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: { name: RoleName };
+}
+
+interface RoleDefaultsResponse {
+  role: RoleName;
+  permissions: PermissionDefinition[];
+}
+
+interface UserAssignment {
+  effect: GlobalEffect;
+  updatedAt: string;
+  permission: PermissionDefinition;
+}
+
+interface EffectivePermission extends PermissionDefinition {
+  allowed: boolean;
+  reason: string;
+}
+
+interface EffectivePermissionsResponse {
+  user: { id: string; username: string; role: RoleName };
+  companyId: string | null;
+  permissions: EffectivePermission[];
+}
+
+type GlobalLoadState = 'loading' | 'ready' | 'disabled' | 'error';
+
+const ROLE_OPTIONS: RoleName[] = ['superadmin', 'admin', 'user', 'viewer'];
+let globalPermissionManagementDisabled = false;
+
+function permissionGroups(permissions: PermissionDefinition[]) {
+  return permissions.reduce<Record<string, PermissionDefinition[]>>((groups, permission) => {
+    (groups[permission.module] ??= []).push(permission);
+    return groups;
+  }, {});
+}
+
+function errorDetails(error: unknown) {
+  if (typeof error !== 'object' || error === null) return {};
+  const value = error as { status?: number; body?: { code?: string }; message?: string };
+  return {
+    status: value.status,
+    code: value.body?.code,
+    message: value.message,
+  };
+}
+
+function isPermissionManagementDisabled(error: unknown) {
+  const details = errorDetails(error);
+  return details.status === 503 && details.code === 'PERMISSION_MANAGEMENT_DISABLED';
+}
+
+function permissionLabel(permission: PermissionDefinition) {
+  return permission.action.replace(/[-_]/g, ' ');
+}
+
+function formatReason(reason: string) {
+  return reason.replace(/[-_]/g, ' ');
+}
+
+export default function PermissionsPage() {
+  const { user } = useAuth();
+  const isSuperadmin = user?.role === 'superadmin';
+  const [section, setSection] = useState<Section>('global');
+
+  return (
+    <div className="permissions-page space-y-5">
+      <PageHeader
+        title="Permission manager"
+        subtitle="Manage global permission rules and, for Superadmins, company access."
+      />
+
+      <div className="permission-tabs" role="tablist" aria-label="Permission manager sections">
+        <button
+          type="button"
+          role="tab"
+          id="global-permissions-tab"
+          aria-selected={section === 'global'}
+          aria-controls="global-permissions-panel"
+          className={`permission-tab ${section === 'global' ? 'is-active' : ''}`}
+          onClick={() => setSection('global')}
+        >
+          <IconLock size={16} /> Global Permissions
+        </button>
+        {isSuperadmin && (
+          <button
+            type="button"
+            role="tab"
+            id="company-access-tab"
+            aria-selected={section === 'company'}
+            aria-controls="company-access-panel"
+            className={`permission-tab ${section === 'company' ? 'is-active' : ''}`}
+            onClick={() => setSection('company')}
+          >
+            <IconBuilding size={16} /> Company Access
+          </button>
+        )}
+      </div>
+
+      <div
+        id="global-permissions-panel"
+        role="tabpanel"
+        aria-labelledby="global-permissions-tab"
+        hidden={section !== 'global'}
+      >
+        <GlobalPermissionsSection />
+      </div>
+      {section === 'company' && isSuperadmin ? (
+        <div id="company-access-panel" role="tabpanel" aria-labelledby="company-access-tab">
+          <CompanyAccessSection />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function GlobalPermissionsSection() {
+  const toast = useToast();
+  const { user } = useAuth();
+  const isSuperadmin = user?.role === 'superadmin';
+  const disabledRef = useRef(globalPermissionManagementDisabled);
+  const [loadState, setLoadState] = useState<GlobalLoadState>('loading');
+  const [definitions, setDefinitions] = useState<PermissionDefinition[]>([]);
+  const [users, setUsers] = useState<GlobalUser[]>([]);
+  const [selectedRole, setSelectedRole] = useState<RoleName>('admin');
+  const [roleDefaults, setRoleDefaults] = useState<PermissionDefinition[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [assignments, setAssignments] = useState<UserAssignment[]>([]);
+  const [effective, setEffective] = useState<EffectivePermissionsResponse | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
+  const [userLoading, setUserLoading] = useState(false);
+  const [roleDefaultsLoaded, setRoleDefaultsLoaded] = useState(false);
+  const [userDataLoaded, setUserDataLoaded] = useState(false);
+  const [dataError, setDataError] = useState('');
+  const [roleError, setRoleError] = useState('');
+  const [userError, setUserError] = useState('');
+  const [savingKey, setSavingKey] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadGlobalCatalog() {
+      if (disabledRef.current) {
+        setLoadState('disabled');
+        return;
+      }
+
+      try {
+        const permissionDefinitions = await api.get<PermissionDefinition[]>('/permissions/definitions');
+        if (!active) return;
+        setDefinitions(permissionDefinitions);
+
+        const manageableUsers = await api.get<GlobalUser[]>('/permissions/manageable-users');
+        if (!active) return;
+        setUsers(manageableUsers);
+        setSelectedUserId(manageableUsers[0]?.id ?? '');
+        setLoadState('ready');
+      } catch (error) {
+        if (!active) return;
+        if (isPermissionManagementDisabled(error)) {
+          disabledRef.current = true;
+          globalPermissionManagementDisabled = true;
+          setLoadState('disabled');
+        } else {
+          setLoadState('error');
+          setDataError(errorDetails(error).message || 'Unable to load global permissions.');
+        }
+      }
+    }
+
+    void loadGlobalCatalog();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (loadState !== 'ready' || disabledRef.current) return;
+    let active = true;
+    setRoleLoading(true);
+    setRoleDefaultsLoaded(false);
+    setRoleError('');
+    setRoleDefaults([]);
+
+    api.get<RoleDefaultsResponse>(`/permissions/roles/${selectedRole}/defaults`)
+      .then((result) => {
+        if (active) {
+          setRoleDefaults(result.permissions);
+          setRoleDefaultsLoaded(true);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isPermissionManagementDisabled(error)) {
+          disabledRef.current = true;
+          globalPermissionManagementDisabled = true;
+          setLoadState('disabled');
+        } else {
+          setRoleError(errorDetails(error).message || 'Unable to load role defaults.');
+        }
+      })
+      .finally(() => { if (active) setRoleLoading(false); });
+
+    return () => { active = false; };
+  }, [loadState, selectedRole]);
+
+  useEffect(() => {
+    if (loadState !== 'ready' || !selectedUserId || disabledRef.current) {
+      setAssignments([]);
+      setEffective(null);
+      setUserDataLoaded(false);
+      return;
+    }
+
+    let active = true;
+    setUserLoading(true);
+    setAssignments([]);
+    setEffective(null);
+    setUserDataLoaded(false);
+    setUserError('');
+
+    Promise.all([
+      api.get<UserAssignment[]>(`/permissions/users/${selectedUserId}/assignments`),
+      api.get<EffectivePermissionsResponse>(`/permissions/users/${selectedUserId}/effective`),
+    ])
+      .then(([userAssignments, effectivePermissions]) => {
+        if (!active) return;
+        setAssignments(userAssignments);
+        setEffective(effectivePermissions);
+        setUserDataLoaded(true);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (isPermissionManagementDisabled(error)) {
+          disabledRef.current = true;
+          globalPermissionManagementDisabled = true;
+          setLoadState('disabled');
+        } else {
+          setUserError(errorDetails(error).message || 'Unable to load this user’s permissions.');
+        }
+      })
+      .finally(() => { if (active) setUserLoading(false); });
+
+    return () => { active = false; };
+  }, [loadState, selectedUserId]);
+
+  async function saveRoleDefault(permission: PermissionDefinition, effect: string) {
+    if (!isSuperadmin || permission.isProtected || savingKey) return;
+    const key = `role:${permission.key}`;
+    setSavingKey(key);
+    try {
+      const path = `/permissions/roles/${selectedRole}/defaults/${encodeURIComponent(permission.key)}`;
+      if (effect === 'inherit') await api.del(path);
+      else await api.put(path, { effect });
+      const [refreshed, refreshedEffective] = await Promise.all([
+        api.get<RoleDefaultsResponse>(`/permissions/roles/${selectedRole}/defaults`),
+        selectedUserId
+          ? api.get<EffectivePermissionsResponse>(`/permissions/users/${selectedUserId}/effective`)
+          : Promise.resolve(null),
+      ]);
+      setRoleDefaults(refreshed.permissions);
+      if (refreshedEffective) setEffective(refreshedEffective);
+      toast.success('Role default saved.');
+    } catch (error) {
+      if (isPermissionManagementDisabled(error)) {
+        disabledRef.current = true;
+        globalPermissionManagementDisabled = true;
+        setLoadState('disabled');
+      } else {
+        toast.error(errorDetails(error).message || 'Failed to save role default.');
+      }
+    } finally {
+      setSavingKey('');
+    }
+  }
+
+  async function saveUserAssignment(permission: PermissionDefinition, effect: string) {
+    if (!selectedUserId || permission.isProtected || savingKey) return;
+    const key = `user:${permission.key}`;
+    setSavingKey(key);
+    try {
+      const path = `/permissions/users/${selectedUserId}/assignments/${encodeURIComponent(permission.key)}`;
+      if (effect === 'inherit') await api.del(path);
+      else await api.put(path, { effect });
+      const [updatedAssignments, updatedEffective] = await Promise.all([
+        api.get<UserAssignment[]>(`/permissions/users/${selectedUserId}/assignments`),
+        api.get<EffectivePermissionsResponse>(`/permissions/users/${selectedUserId}/effective`),
+      ]);
+      setAssignments(updatedAssignments);
+      setEffective(updatedEffective);
+      toast.success('User assignment saved.');
+    } catch (error) {
+      if (isPermissionManagementDisabled(error)) {
+        disabledRef.current = true;
+        globalPermissionManagementDisabled = true;
+        setLoadState('disabled');
+      } else {
+        toast.error(errorDetails(error).message || 'Failed to save user assignment.');
+      }
+    } finally {
+      setSavingKey('');
+    }
+  }
+
+  const groupedDefinitions = useMemo(() => permissionGroups(definitions), [definitions]);
+  const roleEffectByKey = new Map(roleDefaults.map((permission) => [permission.key, permission.effect ?? 'inherit']));
+  const assignmentByKey = new Map(assignments.map((assignment) => [assignment.permission.key, assignment.effect]));
+  const effectiveByKey = new Map(effective?.permissions.map((permission) => [permission.key, permission]) ?? []);
+
+  if (loadState === 'loading') {
+    return <div className="permission-message" role="status">Loading global permission definitions…</div>;
+  }
+
+  if (loadState === 'disabled') {
+    return (
+      <div className="permission-notice permission-notice-disabled" role="status">
+        <IconLock size={19} />
+        <div>
+          <h2>Global permission management unavailable</h2>
+          <p>Global permission management is currently unavailable. Company Access remains available to Superadmins.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadState === 'error') {
+    return <div className="permission-message permission-message-error" role="alert">{dataError || 'Unable to load global permissions.'}</div>;
+  }
+
+  return (
+    <section className="global-permissions">
+      <div className="permission-toolbar">
+        <label>
+          <span>Role defaults</span>
+          <select className="form-input" value={selectedRole} disabled={Boolean(savingKey)} onChange={(event) => setSelectedRole(event.target.value as RoleName)}>
+            {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>Individual user</span>
+          <select className="form-input" value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)} disabled={users.length === 0 || Boolean(savingKey)}>
+            {users.length === 0 ? <option value="">No manageable users</option> : users.map((managedUser) => (
+              <option key={managedUser.id} value={managedUser.id}>
+                {managedUser.displayName} (@{managedUser.username}) · {ROLE_LABELS[managedUser.role.name]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {!isSuperadmin && (
+        <p className="permission-inline-note">Role defaults are view-only for Admin accounts. You can manage individual assignments for targets returned by the server.</p>
+      )}
+      {dataError && <p className="permission-message-error" role="alert">{dataError}</p>}
+
+      <div className="permission-global-grid">
+        <section className="permission-panel">
+          <header className="permission-panel-header">
+            <div>
+              <h2>Role defaults</h2>
+              <p>{ROLE_LABELS[selectedRole]} permissions across all modules</p>
+            </div>
+            {roleLoading && <span className="permission-loading-label">Loading…</span>}
+          </header>
+            {roleError && <p className="permission-message-error" role="alert">{roleError}</p>}
+          {definitions.length === 0 && !roleLoading ? (
+            <p className="permission-empty">No permission definitions are available.</p>
+          ) : (
+            <PermissionGroups groups={groupedDefinitions}>
+              {(permission) => {
+                const effect = roleEffectByKey.get(permission.key) ?? 'inherit';
+                return (
+                  <PermissionRow
+                    key={permission.key}
+                    permission={permission}
+                    effect={effect}
+                    disabled={!isSuperadmin || permission.isProtected || !permission.isActive || !roleDefaultsLoaded || roleLoading || Boolean(savingKey)}
+                    saving={savingKey === `role:${permission.key}`}
+                    onChange={(value) => void saveRoleDefault(permission, value)}
+                    kind="role"
+                  />
+                );
+              }}
+            </PermissionGroups>
+          )}
+        </section>
+
+        <section className="permission-panel">
+          <header className="permission-panel-header">
+            <div>
+              <h2>Individual assignments</h2>
+              <p>Explicit user effects override role defaults</p>
+            </div>
+            {userLoading && <span className="permission-loading-label">Loading…</span>}
+          </header>
+          {userError && <p className="permission-message-error" role="alert">{userError}</p>}
+          {users.length === 0 ? (
+            <p className="permission-empty">No users are currently manageable for your account.</p>
+          ) : userLoading && !effective ? (
+            <p className="permission-message" role="status">Loading user assignments…</p>
+          ) : !userDataLoaded ? (
+            <p className="permission-empty">User permission data is unavailable until it can be loaded.</p>
+          ) : (
+            <PermissionGroups groups={groupedDefinitions}>
+              {(permission) => {
+                const effect = assignmentByKey.get(permission.key) ?? 'inherit';
+                const result = effectiveByKey.get(permission.key);
+                return (
+                  <PermissionRow
+                    key={permission.key}
+                    permission={permission}
+                    effect={effect}
+                    disabled={permission.isProtected || !permission.isActive || !userDataLoaded || Boolean(savingKey)}
+                    saving={savingKey === `user:${permission.key}`}
+                    onChange={(value) => void saveUserAssignment(permission, value)}
+                    kind="user"
+                    outcome={result}
+                  />
+                );
+              }}
+            </PermissionGroups>
+          )}
+        </section>
+      </div>
+    </section>
+  );
+}
+
+function PermissionGroups({
+  groups,
+  children,
+}: {
+  groups: Record<string, PermissionDefinition[]>;
+  children: (permission: PermissionDefinition) => React.ReactNode;
+}) {
+  const modules = Object.keys(groups);
+  if (modules.length === 0) return <p className="permission-empty">No permission definitions were returned.</p>;
+  return (
+    <div className="permission-module-list">
+      {modules.map((module) => (
+        <div className="permission-module" key={module}>
+          <h3>{module}</h3>
+          {groups[module].map(children)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PermissionRow({
+  permission,
+  effect,
+  disabled,
+  saving,
+  onChange,
+  kind,
+  outcome,
+}: {
+  permission: PermissionDefinition;
+  effect: string;
+  disabled: boolean;
+  saving: boolean;
+  onChange: (effect: string) => void;
+  kind: 'role' | 'user';
+  outcome?: EffectivePermission;
+}) {
+  return (
+    <article className="permission-row">
+      <div className="permission-row-main">
+        <div className="permission-row-title">
+          <strong>{permissionLabel(permission)}</strong>
+          <code>{permission.key}</code>
+          {permission.isProtected && <span className="permission-protected"><IconLock size={12} /> Protected</span>}
+          {!permission.isActive && <span className="permission-inactive">Inactive</span>}
+        </div>
+        <p>{permission.scope} scope</p>
+        {kind === 'user' && outcome && (
+          <p className={`permission-outcome ${outcome.allowed ? 'is-allowed' : 'is-denied'}`}>
+            <strong>{outcome.allowed ? 'Allowed' : 'Denied'}</strong>
+            <span>Reason: {formatReason(outcome.reason)}</span>
+          </p>
+        )}
+      </div>
+      <label className="permission-effect-control">
+        <span className="sr-only">{kind === 'role' ? 'Role default' : 'User assignment'} for {permission.key}</span>
+        <select className="form-input" value={effect} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+          {kind === 'user' && <option value="inherit">Inherit</option>}
+          {kind === 'role' && <option value="inherit">No override</option>}
+          <option value="allow">Allow</option>
+          <option value="deny">Deny</option>
+        </select>
+        {saving && <span className="permission-saving">Saving…</span>}
+      </label>
+    </article>
+  );
+}
 
 interface ManagerUser {
   id: string;
@@ -62,6 +577,11 @@ const PERMISSION_INFO: {
     description: 'Create bills and sales for this company',
   },
   {
+    key: 'sales:edit',
+    label: 'Edit sales',
+    description: 'Edit sale items and student details for this company',
+  },
+  {
     key: 'sales:void',
     label: 'Void sales',
     description: 'Void existing sales in this company',
@@ -73,24 +593,28 @@ const ROLE_DEFAULTS: Record<RoleName, Record<PermissionKey, boolean>> = {
     'students:view': true,
     'students:edit': true,
     'sales:create': true,
+    'sales:edit': true,
     'sales:void': true,
   },
   admin: {
     'students:view': true,
     'students:edit': true,
     'sales:create': true,
+    'sales:edit': true,
     'sales:void': true,
   },
   user: {
     'students:view': true,
     'students:edit': true,
     'sales:create': true,
+    'sales:edit': true,
     'sales:void': false,
   },
   viewer: {
     'students:view': true,
     'students:edit': false,
     'sales:create': false,
+    'sales:edit': false,
     'sales:void': false,
   },
 };
@@ -114,7 +638,7 @@ function effectLabel(effect: Effect) {
   return 'Inherit';
 }
 
-export default function PermissionsPage() {
+function CompanyAccessSection() {
   const toast = useToast();
 
   const [directory, setDirectory] = useState<Directory | null>(null);
@@ -255,6 +779,7 @@ export default function PermissionsPage() {
               'students:view': 'inherit',
               'students:edit': 'inherit',
               'sales:create': 'inherit',
+              'sales:edit': 'inherit',
               'sales:void': 'inherit',
             },
       };

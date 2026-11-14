@@ -25,6 +25,7 @@ interface SaleListItem {
   subtotal: string;
   packingCharge: string;
   status: 'draft' | 'completed' | 'void';
+  canEdit: boolean;
   createdAt: string;
   completedAt: string | null;
   voidedAt: string | null;
@@ -470,6 +471,17 @@ export default function SalesPage() {
                             <IconPrint size={14} />
                             Print
                           </Link>
+
+                          {sale.canEdit && !isVoid && (
+                            <Link
+                              to={`/sales/${sale.id}/edit`}
+                              className={`${actionButtonClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 focus:ring-emerald-400`}
+                              title="Edit sale"
+                              aria-label={`Edit sale ${sale.saleNumber}`}
+                            >
+                              Edit
+                            </Link>
+                          )}
 
                           {canVoid && !isVoid && (
                             <button

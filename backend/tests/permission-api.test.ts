@@ -39,6 +39,17 @@ async function startApi(
 function makeApi(overrides: Partial<PermissionManagementApi> = {}) {
   const calls: unknown[][] = [];
   const api: PermissionManagementApi = {
+    async listManageableUsers(actorId) {
+      calls.push(['listManageableUsers', actorId]);
+      return [
+        {
+          id: 'target-user',
+          username: 'target',
+          displayName: 'Target User',
+          role: { name: 'user' },
+        },
+      ];
+    },
     async listDefinitions(actorId) { calls.push(['listDefinitions', actorId]); return [{ key: 'reports:view' }]; },
     async getRoleDefaults(actorId, roleName) { calls.push(['getRoleDefaults', actorId, roleName]); return { role: roleName, permissions: [] }; },
     async setRoleDefault(actorId, roleName, key, effect) { calls.push(['setRoleDefault', actorId, roleName, key, effect]); return { changed: true, effect }; },
@@ -51,6 +62,29 @@ function makeApi(overrides: Partial<PermissionManagementApi> = {}) {
   };
   return { api, calls };
 }
+
+test('permission API lists manageable users using authenticated actor identity', async (t) => {
+  const fixture = makeApi();
+  const server = await startApi(fixture.api);
+  t.after(() => server.close());
+
+  const response = await fetch(`${server.baseUrl}/manageable-users`);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [
+    {
+      id: 'target-user',
+      username: 'target',
+      displayName: 'Target User',
+      role: { name: 'user' },
+    },
+  ]);
+
+  assert.deepEqual(fixture.calls[0], [
+    'listManageableUsers',
+    'actor-superadmin',
+  ]);
+});
 
 test('permission API lists definitions and role defaults using authenticated actor identity', async (t) => {
   const fixture = makeApi();
@@ -148,4 +182,12 @@ test('permission API returns 503 when permission management is disabled', async 
   });
 
   assert.equal(fixture.calls.length, 0);
+
+  const usersResponse = await fetch(`${server.baseUrl}/manageable-users`);
+
+  assert.equal(usersResponse.status, 503);
+  assert.deepEqual(await usersResponse.json(), {
+    error: 'Permission management APIs are currently unavailable',
+    code: 'PERMISSION_MANAGEMENT_DISABLED',
+  });
 });

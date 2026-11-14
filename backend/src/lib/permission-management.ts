@@ -14,6 +14,14 @@ export interface ManagedUser {
   role: { name: string };
 }
 
+export interface ManageableUser {
+  id: string;
+  username: string;
+  displayName: string;
+  isActive: boolean;
+  role: { name: string };
+}
+
 export interface ManagedPermission {
   id: string;
   key: string;
@@ -58,6 +66,7 @@ export interface PermissionManagementTransaction {
 
 export interface PermissionManagementStore extends PermissionManagementTransaction {
   listDefinitions(): Promise<ManagedPermission[]>;
+  listActiveUsers(): Promise<ManageableUser[]>;
   listRoleDefaults(roleId: number): Promise<Array<{ permission: ManagedPermission; effect: string; updatedAt: Date }>>;
   listUserAssignments(userId: string): Promise<Array<{ permission: ManagedPermission; effect: string; updatedAt: Date }>>;
   findCompany(companyId: string): Promise<{ id: string; isActive: boolean } | null>;
@@ -81,6 +90,19 @@ const prismaStore: PermissionManagementStore = {
         isActive: true,
         roleId: true,
         username: true,
+        role: { select: { name: true } },
+      },
+    });
+  },
+  async listActiveUsers() {
+    return prisma.user.findMany({
+      where: { isActive: true },
+      orderBy: { displayName: 'asc' },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        isActive: true,
         role: { select: { name: true } },
       },
     });
@@ -334,6 +356,25 @@ export function createPermissionManagementService(store: PermissionManagementSto
   }
 
   return {
+    async listManageableUsers(actorId: string) {
+      const actor = await requireManager(actorId);
+      const users = await store.listActiveUsers();
+
+      return users
+        .filter((user) => user.isActive && user.id !== actor.id)
+        .filter((user) =>
+          actor.role.name === 'superadmin'
+            ? true
+            : ['user', 'viewer'].includes(user.role.name),
+        )
+        .map(({ id, username, displayName, role }) => ({
+          id,
+          username,
+          displayName,
+          role,
+        }));
+    },
+
     async listDefinitions(actorId: string) {
       await requireManager(actorId);
       return store.listDefinitions();

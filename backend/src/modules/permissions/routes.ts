@@ -20,6 +20,7 @@ const UpdateCompanyAccessSchema = z.object({
     'students:view': PermissionEffectSchema,
     'students:edit': PermissionEffectSchema,
     'sales:create': PermissionEffectSchema,
+    'sales:edit': PermissionEffectSchema,
     'sales:void': PermissionEffectSchema,
   }).strict(),
 }).strict();
@@ -268,6 +269,7 @@ router.put(
                       'students:view': 'inherit',
                       'students:edit': 'inherit',
                       'sales:create': 'inherit',
+                      'sales:edit': 'inherit',
                       'sales:void': 'inherit',
                     },
               },

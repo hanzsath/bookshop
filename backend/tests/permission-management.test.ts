@@ -13,7 +13,7 @@ import {
 } from '../src/lib/permission-management.js';
 
 const companyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const companyKeys = new Set(['students:view', 'students:edit', 'sales:create', 'sales:void']);
+const companyKeys = new Set(['students:view', 'students:edit', 'sales:create', 'sales:edit', 'sales:void']);
 const permissionKeys = [
   'users:manage', 'audit:view', 'sales:void', 'stock:adjust', 'sales:create',
   'items:edit', 'salaries:enter', 'reports:view', 'finance:view', 'exports:create',
@@ -103,6 +103,17 @@ function makeManagementFixture() {
   const store: PermissionManagementStore = {
     ...transactionView(state),
     async listDefinitions() { return permissions; },
+    async listActiveUsers() {
+      return users
+        .filter((user) => user.isActive)
+        .map((user) => ({
+          id: user.id,
+          username: user.username,
+          displayName: user.username,
+          isActive: user.isActive,
+          role: user.role,
+        }));
+    },
     async listRoleDefaults(roleId) { return roleDefaultsFor(state, roleId); },
     async listUserAssignments(userId) { return assignmentsFor(state, userId); },
     async findCompany(id) { return id === companyId ? { id, isActive: true } : null; },
@@ -147,6 +158,45 @@ async function expectStatus(operation: Promise<unknown>, status: number) {
     error instanceof PermissionManagementError && error.status === status,
   );
 }
+
+test('Admin can list only active user and viewer accounts, excluding self', async () => {
+  const fixture = makeManagementFixture();
+
+  const users = await fixture.service.listManageableUsers('user-admin') as Array<{
+    id: string;
+    role: { name: string };
+  }>;
+
+  assert.deepEqual(
+    users.map((user) => user.id),
+    ['user-user', 'user-viewer', 'target-user'],
+  );
+
+  assert.ok(users.every((user) =>
+    ['user', 'viewer'].includes(user.role.name),
+  ));
+
+  assert.ok(users.every((user) => user.id !== 'user-admin'));
+  assert.ok(users.every((user) => user.id !== 'user-superadmin'));
+  assert.ok(users.every((user) => user.id !== 'inactive-user'));
+});
+
+test('Superadmin can list all other active roles but not self or inactive accounts', async () => {
+  const fixture = makeManagementFixture();
+
+  const users = await fixture.service.listManageableUsers('user-superadmin') as Array<{
+    id: string;
+    role: { name: string };
+  }>;
+
+  assert.deepEqual(
+    users.map((user) => user.id),
+    ['user-admin', 'user-user', 'user-viewer', 'target-user', 'other-admin'],
+  );
+
+  assert.ok(users.every((user) => user.id !== 'user-superadmin'));
+  assert.ok(users.every((user) => user.id !== 'inactive-user'));
+});
 
 test('all fixed system roles can be read but no custom role is accepted', async () => {
   const fixture = makeManagementFixture();

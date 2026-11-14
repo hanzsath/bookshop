@@ -183,6 +183,10 @@ export default function Sidebar({
             label: 'User Management',
             icon: <IconUsers size={19} />,
           },
+        ]
+      : []),
+    ...(canManageStaff
+      ? [
           {
             to: '/permissions',
             label: 'Permission Manager',
