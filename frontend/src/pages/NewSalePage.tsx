@@ -95,10 +95,6 @@ export default function NewSalePage() {
   const [newStudent, setNewStudent] = useState({
     studentNumber: '',
     barcode: '',
-    fullName: '',
-    phone: '',
-    email: '',
-    address: '',
   });
 
   const [existingSearch, setExistingSearch] = useState('');
@@ -144,6 +140,17 @@ export default function NewSalePage() {
   const [overrideReason, setOverrideReason] = useState('');
 
   const [packingCharge, setPackingCharge] = useState('0.00');
+
+  useEffect(() => {
+    if (!createdSale) return;
+
+    const saleId = createdSale.id;
+    const timeout = window.setTimeout(() => {
+      setCreatedSale((current) => current?.id === saleId ? null : current);
+    }, 5000);
+
+    return () => window.clearTimeout(timeout);
+  }, [createdSale]);
 
   // --------------------------------------------------
   // Load items
@@ -484,10 +491,6 @@ export default function NewSalePage() {
     setNewStudent({
       studentNumber: '',
       barcode: '',
-      fullName: '',
-      phone: '',
-      email: '',
-      address: '',
     });
 
     setStockWarning([]);
@@ -649,10 +652,6 @@ export default function NewSalePage() {
               mode: 'new',
               studentNumber: newStudent.studentNumber.trim(),
               barcode: newStudent.barcode.trim(),
-              fullName: newStudent.fullName.trim(),
-              phone: newStudent.phone.trim() || null,
-              email: newStudent.email.trim() || null,
-              address: newStudent.address.trim() || null,
             },
       items: selectedLines.map(({ item, quantity }) => ({
         itemId: item.id,
@@ -915,11 +914,6 @@ export default function NewSalePage() {
                         Barcode: {existingSelected.barcode || 'Not assigned'}
                       </p>
 
-                      {existingSelected.phone && (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {existingSelected.phone}
-                        </p>
-                      )}
                     </div>
 
                     <button
@@ -1079,89 +1073,6 @@ export default function NewSalePage() {
                   {studentAttempted && !newStudent.barcode.trim() && (
                     <p id="student-barcode-error" className="form-error">Please enter a barcode.</p>
                   )}
-                </div>
-
-                <div>
-                  <label htmlFor="student-name" className="form-label">
-                    Full name <span className="text-xs font-normal text-slate-400">(optional)</span>
-                  </label>
-
-                  <input
-                    id="student-name"
-                    className="form-input"
-                    autoComplete="name"
-                    maxLength={200}
-                    value={newStudent.fullName}
-                    onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        fullName: event.target.value,
-                      }))
-                    }
-                    placeholder="Student's full name"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="student-phone" className="form-label">
-                    Phone
-                  </label>
-
-                  <input
-                    id="student-phone"
-                    className="form-input"
-                    type="tel"
-                    autoComplete="tel"
-                    value={newStudent.phone}
-                    onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        phone: event.target.value,
-                      }))
-                    }
-                    placeholder="Phone number"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="student-email" className="form-label">
-                    Email
-                  </label>
-
-                  <input
-                    id="student-email"
-                    className="form-input"
-                    type="email"
-                    autoComplete="email"
-                    value={newStudent.email}
-                    onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        email: event.target.value,
-                      }))
-                    }
-                    placeholder="name@example.com"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label htmlFor="student-address" className="form-label">
-                    Address
-                  </label>
-
-                  <input
-                    id="student-address"
-                    className="form-input"
-                    autoComplete="street-address"
-                    value={newStudent.address}
-                    onChange={(event) =>
-                      setNewStudent((current) => ({
-                        ...current,
-                        address: event.target.value,
-                      }))
-                    }
-                    placeholder="Optional address"
-                  />
                 </div>
 
               </div>
@@ -1353,8 +1264,8 @@ export default function NewSalePage() {
                         type="button"
                         onClick={() => addItem(item.id)}
                         disabled={!item.isActive || !item.studentBillingEnabled}
-                        aria-label={`Add ${item.nameEn} to bill. ${lines[item.id] ?? 0} selected.`}
-                        title={`${item.nameEn} · ${item.sku}`}
+                        aria-label={`Add ${item.nameSi || item.sku} to bill. ${lines[item.id] ?? 0} selected.`}
+                        title={item.sku || item.nameSi}
                         style={{
                           animationDelay: `${Math.min(index, 8) * 24}ms`,
                           backgroundColor: itemColor,
@@ -1387,9 +1298,6 @@ export default function NewSalePage() {
                             <span className="sinhala block truncate text-xs font-semibold leading-5" style={{ color: itemTextColor }}>
                               {item.nameSi}
                             </span>
-                            <span className="mt-0.5 block truncate text-[10px] leading-4 opacity-75" style={{ color: itemTextColor }}>
-                              {item.nameEn}
-                            </span>
                           </span>
 
                           <IconPlus
@@ -1409,10 +1317,6 @@ export default function NewSalePage() {
                           <p className="truncate text-sm font-bold tabular-nums" style={{ color: itemTextColor }}>
                             Rs {formatCents(parseMoneyToCents(item.sellingPrice))}
                           </p>
-                          <p className={`mt-1 text-[11px] font-medium tabular-nums ${((item.inventory?.quantity ?? 0) <= 0) ? 'text-rose-700' : ''}`} style={(item.inventory?.quantity ?? 0) > 0 ? { color: itemTextColor, opacity: 0.78 } : undefined}>
-                            {(item.inventory?.quantity ?? 0) <= 0 ? 'Out of stock' : `${item.inventory?.quantity ?? 0} available`}
-                          </p>
-
                         </div>
 
                       </button>
@@ -1502,9 +1406,6 @@ export default function NewSalePage() {
                           <p className="sinhala truncate text-sm font-semibold text-slate-900">
                             {item.nameSi}
                           </p>
-                          <p className="mt-0.5 truncate text-xs text-slate-500">
-                            {item.nameEn} · Rs {formatCents(parseMoneyToCents(item.sellingPrice))} each
-                          </p>
                         </div>
 
                         <p className="shrink-0 pt-0.5 text-sm font-bold tabular-nums text-slate-900">
@@ -1526,19 +1427,13 @@ export default function NewSalePage() {
                         <p className="truncate text-[11px] tabular-nums text-slate-500">
                           {quantity} × Rs{' '}
                           {formatCents(parseMoneyToCents(item.sellingPrice))}
-                          {!selectedItemIssue(item.id) && item.isActive && item.studentBillingEnabled && (
-                            <>
-                              {' · '}
-                              {item.inventory?.quantity ?? 0} available
-                            </>
-                          )}
                         </p>
 
                         <div className="flex shrink-0 items-center gap-1">
 
                           <button
                             type="button"
-                            aria-label={`Decrease ${item.nameEn} quantity`}
+                            aria-label={`Decrease ${item.nameSi || item.sku} quantity`}
                             onClick={() =>
                               setQty(item.id, quantity - 1)
                             }
@@ -1548,7 +1443,7 @@ export default function NewSalePage() {
                           </button>
 
                           <input
-                            aria-label={`Quantity for ${item.nameEn}`}
+                            aria-label={`Quantity for ${item.nameSi || item.sku}`}
                             className="h-9 w-14 rounded-lg border border-slate-200 bg-white text-center text-sm font-bold tabular-nums text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10"
                             type="number"
                             inputMode="numeric"
@@ -1573,7 +1468,7 @@ export default function NewSalePage() {
 
                           <button
                             type="button"
-                            aria-label={`Increase ${item.nameEn} quantity`}
+                            aria-label={`Increase ${item.nameSi || item.sku} quantity`}
                             onClick={() =>
                               setQty(item.id, quantity + 1)
                             }
@@ -1584,7 +1479,7 @@ export default function NewSalePage() {
 
                           <button
                             type="button"
-                            aria-label={`Remove ${item.nameEn}`}
+                            aria-label={`Remove ${item.nameSi || item.sku}`}
                             title="Remove item"
                             onClick={() => removeLine(item.id)}
                             className="grid h-9 w-9 place-items-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
