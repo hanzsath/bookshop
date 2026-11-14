@@ -14,7 +14,8 @@ import type {
   OtherInvoiceListResponse,
 } from '../types/otherInvoice';
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
+const DEFAULT_PAGE_SIZE = 50;
 
 const currency = new Intl.NumberFormat('en-LK', {
   minimumFractionDigits: 2,
@@ -77,6 +78,7 @@ export default function OtherInvoicesPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [reloadKey, setReloadKey] = useState(0);
   const [invoices, setInvoices] = useState<OtherInvoiceListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -104,7 +106,7 @@ export default function OtherInvoicesPage() {
     const timer = window.setTimeout(async () => {
       const params = new URLSearchParams({
         status,
-        limit: String(PAGE_SIZE),
+        limit: String(pageSize),
         offset: String(offset),
       });
       const trimmedQuery = query.trim();
@@ -119,6 +121,13 @@ export default function OtherInvoicesPage() {
         );
 
         if (!cancelled) {
+          const lastOffset = response.total === 0
+            ? 0
+            : Math.floor((response.total - 1) / pageSize) * pageSize;
+          if (offset > 0 && offset > lastOffset) {
+            setOffset(lastOffset);
+            return;
+          }
           setInvoices(response.items);
           setTotal(response.total);
         }
@@ -137,12 +146,14 @@ export default function OtherInvoicesPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, status, from, to, offset, invalidDateRange, reloadKey]);
+  }, [query, status, from, to, offset, pageSize, invalidDateRange, reloadKey]);
 
   const firstResult = total === 0 ? 0 : offset + 1;
   const lastResult = Math.min(offset + invoices.length, total);
-  const canGoBack = offset > 0;
-  const canGoForward = offset + PAGE_SIZE < total;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.floor(offset / pageSize) + 1;
+  const canGoBack = currentPage > 1;
+  const canGoForward = currentPage < totalPages;
 
   function resetFilters() {
     setQuery('');
@@ -377,27 +388,46 @@ export default function OtherInvoicesPage() {
           </>
         )}
 
-        {!loading && !error && total > 0 && (
+        {!loading && !error && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5">
             <p className="text-xs text-slate-500">
-              Showing {firstResult}-{lastResult} of {total}
+              Showing {firstResult}–{lastResult} of {total} records
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="other-invoices-page-size" className="text-xs text-slate-500">
+                Per page
+              </label>
+              <select
+                id="other-invoices-page-size"
+                className="form-input h-9 w-[84px] py-1 text-xs"
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setOffset(0);
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setOffset((current) => Math.max(0, current - PAGE_SIZE))}
-                disabled={!canGoBack}
+                onClick={() => setOffset((current) => Math.max(0, current - pageSize))}
+                disabled={loading || !canGoBack}
               >
                 Previous
               </Button>
+              <span className="min-w-[88px] text-center text-xs text-slate-600">
+                Page {currentPage} of {totalPages}
+              </span>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setOffset((current) => current + PAGE_SIZE)}
-                disabled={!canGoForward}
+                onClick={() => setOffset((current) => current + pageSize)}
+                disabled={loading || !canGoForward}
               >
                 Next
               </Button>

@@ -5,6 +5,7 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { PaginationQuerySchema } from '../../lib/pagination.js';
 
 const router = Router();
 
@@ -78,9 +79,7 @@ const OtherInvoiceSearchSchema = z.object({
   status: z.enum(['all', 'completed', 'void']).default('all'),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  offset: z.coerce.number().int().min(0).default(0),
-}).refine((value) => {
+}).merge(PaginationQuerySchema).refine((value) => {
   const validDate = (input?: string) => {
     if (!input) return true;
 
@@ -602,7 +601,8 @@ router.get(
   authorize('other-invoices:view'),
   validate(OtherInvoiceSearchSchema, 'query'),
   async (req, res) => {
-    const { q, status, from, to, limit, offset } = req.query as any;
+    const { q, status, from, to, limit, offset } =
+      OtherInvoiceSearchSchema.parse(req.query);
 
     const where: Prisma.OtherInvoiceWhereInput = {};
 
@@ -645,6 +645,7 @@ router.get(
         orderBy: [
           { invoiceDate: 'desc' },
           { createdAt: 'desc' },
+          { id: 'desc' },
         ],
         take: limit,
         skip: offset,

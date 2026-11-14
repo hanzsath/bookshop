@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
@@ -14,18 +14,8 @@ interface Student {
   fullName: string;
 }
 
-function compareNumericStrings(a: string, b: string) {
-  const lhs = a.trim();
-  const rhs = b.trim();
-  const aNum = Number(lhs);
-  const bNum = Number(rhs);
-
-  if (Number.isFinite(aNum) && Number.isFinite(bNum) && lhs !== '' && rhs !== '') {
-    return aNum - bNum;
-  }
-
-  return lhs.localeCompare(rhs, undefined, { numeric: true, sensitivity: 'base' });
-}
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
+const DEFAULT_PAGE_SIZE = 50;
 
 export default function StudentsPage() {
   const { active, loading } = useCompany();
@@ -37,57 +27,84 @@ export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [q, setQ] = useState(searchParams.get('q') ?? '');
   const [fetching, setFetching] = useState(true);
-
-  async function load(showLoading = true) {
-    if (!active) {
-      setStudents([]);
-      setFetching(false);
-      return;
-    }
-
-    if (showLoading) setFetching(true);
-
-    try {
-      const res = await api.get<{ items: Student[] }>(
-        `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(q)}`,
-      );
-      const sorted = [...res.items].sort((a, b) => compareNumericStrings(a.studentNumber, b.studentNumber));
-      setStudents(sorted);
-    } catch (e: unknown) {
-      const message =
-        e instanceof Error ? e.message : 'Failed to load students';
-      toast.error(message);
-    } finally {
-      setFetching(false);
-    }
-  }
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
 
   useEffect(() => {
     setQ(searchParams.get('q') ?? '');
+    setOffset(0);
   }, [searchParams]);
 
   useEffect(() => {
     if (previousCompanyId.current !== undefined && previousCompanyId.current !== active?.id) {
       setQ('');
+      setOffset(0);
     }
 
     previousCompanyId.current = active?.id;
   }, [active?.id]);
 
   useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, active?.id]);
+    let cancelled = false;
 
-  const filteredStudents = useMemo(() => {
-    const term = q.trim().toLowerCase();
-    if (!term) return students;
+    if (!active) {
+      setStudents([]);
+      setTotal(0);
+      setFetching(false);
+      return () => {
+        cancelled = true;
+      };
+    }
 
-    return students.filter((student) => {
-      const haystacks = [student.studentNumber, student.barcode ?? '', student.fullName].join(' ').toLowerCase();
-      return haystacks.includes(term);
-    });
-  }, [q, students]);
+    setFetching(true);
+    const timer = window.setTimeout(async () => {
+      const params = new URLSearchParams({
+        companyId: active.id,
+        limit: String(pageSize),
+        offset: String(offset),
+      });
+      const search = q.trim();
+      if (search) params.set('q', search);
+
+      try {
+        const response = await api.get<{
+          items: Student[];
+          total: number;
+          limit: number;
+          offset: number;
+        }>(`/students?${params.toString()}`);
+
+        if (cancelled) return;
+        const lastOffset = response.total === 0
+          ? 0
+          : Math.floor((response.total - 1) / pageSize) * pageSize;
+        if (offset > 0 && offset > lastOffset) {
+          setOffset(lastOffset);
+          return;
+        }
+        setStudents(response.items);
+        setTotal(response.total);
+      } catch (error: unknown) {
+        if (cancelled) return;
+        setStudents([]);
+        setTotal(0);
+        toast.error(error instanceof Error ? error.message : 'Failed to load students');
+      } finally {
+        if (!cancelled) setFetching(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [q, active?.id, offset, pageSize]);
+
+  const firstResult = total === 0 ? 0 : offset + 1;
+  const lastResult = Math.min(offset + students.length, total);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.floor(offset / pageSize) + 1;
 
   if (loading) {
     return <div className="p-8 text-sm text-slate-500">Loading company…</div>;
@@ -130,12 +147,18 @@ export default function StudentsPage() {
               placeholder="Student number, barcode or name..."
               aria-label="Search students by number, barcode or name"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setOffset(0);
+              }}
             />
             {q && (
               <button
                 type="button"
-                onClick={() => setQ('')}
+                onClick={() => {
+                  setQ('');
+                  setOffset(0);
+                }}
                 aria-label="Clear search"
                 className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
@@ -158,7 +181,7 @@ export default function StudentsPage() {
               </div>
             ))}
           </div>
-        ) : filteredStudents.length === 0 ? (
+        ) : students.length === 0 ? (
           <EmptyState
             icon={<IconUsers size={32} />}
             title={q.trim() ? 'No students found' : 'No students yet'}
@@ -179,7 +202,7 @@ export default function StudentsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredStudents.map((student) => (
+                {students.map((student) => (
                   <tr key={student.id}>
                     <td className="font-mono text-slate-700">{student.studentNumber}</td>
                     <td className="font-mono text-slate-600">
@@ -198,6 +221,50 @@ export default function StudentsPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {!fetching && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5">
+            <p className="text-xs text-slate-500">
+              Showing {firstResult}–{lastResult} of {total} records
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="students-page-size" className="text-xs text-slate-500">
+                Per page
+              </label>
+              <select
+                id="students-page-size"
+                className="form-input h-9 w-[84px] py-1 text-xs"
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setOffset(0);
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setOffset((current) => Math.max(0, current - pageSize))}
+                disabled={fetching || currentPage <= 1}
+              >
+                Previous
+              </button>
+              <span className="min-w-[88px] text-center text-xs text-slate-600">
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setOffset((current) => current + pageSize)}
+                disabled={fetching || currentPage >= totalPages}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </section>

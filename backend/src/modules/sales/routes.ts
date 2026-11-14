@@ -6,6 +6,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import { PaginationQuerySchema } from '../../lib/pagination.js';
 import {
   assertSaleEditAllowed,
   assertStudentIdentityAvailable,
@@ -108,7 +109,8 @@ const SaleIdSchema = z.object({ id: z.string().uuid() });
 const SalesSearchSchema = z.object({
   companyId: z.string().uuid(),
   studentId: z.string().uuid().optional(),
-});
+  status: z.enum(['all', 'completed', 'void']).default('all'),
+}).merge(PaginationQuerySchema);
 
 // ---- internal: run sale in transaction ----
 
@@ -637,23 +639,45 @@ router.get(
     (req.query as any).companyId
   ),
   async (req: AuthRequest, res) => {
-    const { companyId, studentId } = req.query as {
-      companyId: string;
-      studentId?: string;
+    const { companyId, studentId, status, limit, offset } =
+      SalesSearchSchema.parse(req.query);
+
+    const where: Prisma.SaleWhereInput = {
+      companyId,
+      ...(studentId ? { studentId } : {}),
+      ...(status === 'all' ? {} : { status }),
     };
 
-    const sales = await prisma.sale.findMany({
-      where: {
-        companyId,
-        ...(studentId ? { studentId } : {}),
-      },
-      include: {
-        student: { include: { company: true } },
-        items: { include: { item: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    const [sales, total, statusGroups] = await Promise.all([
+      prisma.sale.findMany({
+        where,
+        include: {
+          student: { include: { company: true } },
+          items: { include: { item: true } },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        skip: offset,
+      }),
+      prisma.sale.count({ where }),
+      prisma.sale.groupBy({
+        by: ['status'],
+        where: {
+          companyId,
+          ...(studentId ? { studentId } : {}),
+        },
+        _count: { _all: true },
+        _sum: { grandTotal: true },
+      }),
+    ]);
+
+    const counts = {
+      all: statusGroups.reduce((totalCount, group) => totalCount + group._count._all, 0),
+      completed: statusGroups.find((group) => group.status === 'completed')?._count._all ?? 0,
+      void: statusGroups.find((group) => group.status === 'void')?._count._all ?? 0,
+    };
+    const completedValue =
+      statusGroups.find((group) => group.status === 'completed')?._sum.grandTotal?.toString() ?? '0.00';
 
     const canEdit = await hasCompanyPermission({
       userId: req.user!.id,
@@ -662,7 +686,14 @@ router.get(
       permission: 'sales:edit',
     });
 
-    res.json(sales.map((sale) => ({ ...sale, canEdit })));
+    res.json({
+      items: sales.map((sale) => ({ ...sale, canEdit })),
+      total,
+      limit,
+      offset,
+      counts,
+      completedValue,
+    });
   },
 );
 

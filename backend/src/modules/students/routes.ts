@@ -5,6 +5,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
+import { PaginationQuerySchema } from '../../lib/pagination.js';
 
 const router = Router();
 router.use(authenticate);
@@ -58,9 +59,7 @@ const SearchSchema = z.object({
     .union([z.boolean(), z.enum(['true', 'false'])])
     .optional()
     .transform((v) => v === true || v === 'true'),
-  limit: z.coerce.number().min(1).max(100).default(20),
-  offset: z.coerce.number().min(0).default(0),
-});
+}).merge(PaginationQuerySchema);
 
 // ----------------------------------------------------------------
 // GET / — list / search students
@@ -73,7 +72,8 @@ router.get(
     (req.query as any).companyId
   ),
   async (req, res) => {
-    const { q, companyId, includeInactive, limit, offset } = req.query as any;
+    const { q, companyId, includeInactive, limit, offset } =
+      SearchSchema.parse(req.query);
 
     const where: any = {};
     if (!includeInactive) where.isActive = true;
@@ -90,7 +90,7 @@ router.get(
       prisma.student.findMany({
         where,
         include: { company: true },
-        orderBy: { studentNumber: 'asc' },
+        orderBy: [{ studentNumber: 'asc' }, { id: 'asc' }],
         take: limit,
         skip: offset,
       }),

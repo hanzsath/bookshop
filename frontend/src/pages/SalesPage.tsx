@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
@@ -47,6 +47,18 @@ interface SaleListItem {
 }
 
 type Filter = 'all' | 'completed' | 'void';
+type SalesListResponse = {
+  items?: SaleListItem[];
+  total?: number;
+  limit?: number;
+  offset?: number;
+  counts?: { all: number; completed: number; void: number };
+  completedValue?: string;
+};
+type SalesCounts = { all: number | null; completed: number | null; void: number | null };
+
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
+const DEFAULT_PAGE_SIZE = 50;
 
 export default function SalesPage() {
   const { active, loading } = useCompany();
@@ -56,6 +68,12 @@ export default function SalesPage() {
   const [sales, setSales] = useState<SaleListItem[]>([]);
   const [fetching, setFetching] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<SalesCounts>({ all: 0, completed: 0, void: 0 });
+  const [completedValue, setCompletedValue] = useState<string | null>('0.00');
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [voidTarget, setVoidTarget] = useState<SaleListItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
@@ -63,31 +81,95 @@ export default function SalesPage() {
 
   const canVoid = user?.role === 'superadmin' || user?.role === 'admin';
 
-  async function load() {
+  useEffect(() => {
+    let cancelled = false;
+
     if (!active) {
       setSales([]);
+      setTotal(0);
+      setCounts({ all: 0, completed: 0, void: 0 });
+      setCompletedValue('0.00');
       setFetching(false);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     setFetching(true);
+    const params = new URLSearchParams({
+      companyId: active.id,
+      status: filter,
+      limit: String(pageSize),
+      offset: String(offset),
+    });
 
-    try {
-      const rows = await api.get<SaleListItem[]>(
-        `/sales?companyId=${active.id}`
-      );
-      setSales(rows);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to load sales');
-    } finally {
-      setFetching(false);
-    }
-  }
+    void api.get<SalesListResponse | SaleListItem[]>(`/sales?${params.toString()}`)
+      .then((response) => {
+        if (cancelled) return;
+        const isLegacyResponse = Array.isArray(response);
+        const allRows = isLegacyResponse ? response : response.items ?? [];
+        const filteredRows = isLegacyResponse && filter !== 'all'
+          ? allRows.filter((sale) => sale.status === filter)
+          : allRows;
+        const responseTotal = isLegacyResponse
+          ? filteredRows.length
+          : typeof response.total === 'number' && Number.isFinite(response.total)
+            ? response.total
+            : filteredRows.length;
+        const pageRows = isLegacyResponse
+          ? filteredRows.slice(offset, offset + pageSize)
+          : filteredRows;
+        const lastOffset = responseTotal === 0
+          ? 0
+          : Math.floor((responseTotal - 1) / pageSize) * pageSize;
+        if (offset > 0 && offset > lastOffset) {
+          setOffset(lastOffset);
+          return;
+        }
+        setSales(pageRows);
+        setTotal(responseTotal);
+        const responseCounts = !isLegacyResponse
+          && typeof response.counts?.all === 'number'
+          && typeof response.counts.completed === 'number'
+          && typeof response.counts.void === 'number'
+          ? response.counts
+          : undefined;
+        setCounts(responseCounts ?? {
+          all: isLegacyResponse ? allRows.length : filter === 'all' ? responseTotal : null,
+          completed: isLegacyResponse
+            ? allRows.filter((sale) => sale.status === 'completed').length
+            : filter === 'completed' ? responseTotal : null,
+          void: isLegacyResponse
+            ? allRows.filter((sale) => sale.status === 'void').length
+            : filter === 'void' ? responseTotal : null,
+        });
+        const serverCompletedValue = isLegacyResponse ? undefined : response.completedValue;
+        setCompletedValue(serverCompletedValue ?? (
+          isLegacyResponse
+            ? allRows
+                .filter((sale) => sale.status === 'completed')
+                .reduce((sum, sale) => sum + Number(sale.grandTotal || 0), 0)
+                .toFixed(2)
+            : null
+        ));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setSales([]);
+        setTotal(0);
+        setCounts({ all: 0, completed: 0, void: 0 });
+        setCompletedValue('0.00');
+        toast.error(error instanceof Error ? error.message : 'Failed to load sales');
+      })
+      .finally(() => {
+        if (!cancelled) setFetching(false);
+      });
 
-  useEffect(() => {
-    load();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id]);
+  }, [active?.id, filter, offset, pageSize, reloadKey]);
 
   function openVoid(sale: SaleListItem) {
     setVoidTarget(sale);
@@ -113,35 +195,13 @@ export default function SalesPage() {
       setVoidTarget(null);
       setVoidReason('');
 
-      await load();
+      setReloadKey((current) => current + 1);
     } catch (e: any) {
       toast.error(e.message || 'Failed to void sale');
     } finally {
       setVoiding(false);
     }
   }
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return sales;
-    return sales.filter((sale) => sale.status === filter);
-  }, [sales, filter]);
-
-  const counts = useMemo(
-    () => ({
-      all: sales.length,
-      completed: sales.filter((sale) => sale.status === 'completed').length,
-      void: sales.filter((sale) => sale.status === 'void').length,
-    }),
-    [sales]
-  );
-
-  const completedValue = useMemo(
-    () =>
-      sales
-        .filter((sale) => sale.status === 'completed')
-        .reduce((total, sale) => total + Number(sale.grandTotal || 0), 0),
-    [sales]
-  );
 
   if (loading) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
@@ -152,7 +212,7 @@ export default function SalesPage() {
   const filterOptions: {
     key: Filter;
     label: string;
-    count: number;
+    count: number | null;
   }[] = [
     { key: 'all', label: 'All bills', count: counts.all },
     { key: 'completed', label: 'Completed', count: counts.completed },
@@ -190,7 +250,7 @@ export default function SalesPage() {
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-            {counts.all}
+            {counts.all ?? '—'}
           </div>
           <p className="mt-1 text-xs text-slate-500">
             All recorded sales
@@ -207,7 +267,7 @@ export default function SalesPage() {
             </span>
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight text-emerald-700">
-            {counts.completed}
+            {counts.completed ?? '—'}
           </div>
           <p className="mt-1 text-xs text-slate-500">
             Successfully completed
@@ -224,7 +284,7 @@ export default function SalesPage() {
             </span>
           </div>
           <div className="mt-2 break-words text-2xl font-semibold tracking-tight text-slate-900">
-            {completedValue.toLocaleString('en-LK', {
+            {completedValue === null ? '—' : Number(completedValue).toLocaleString('en-LK', {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}
@@ -258,7 +318,10 @@ export default function SalesPage() {
               key={option.key}
               type="button"
               aria-pressed={selected}
-              onClick={() => setFilter(option.key)}
+              onClick={() => {
+                setFilter(option.key);
+                setOffset(0);
+              }}
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${colorClass}`}
             >
               {option.label}
@@ -269,7 +332,7 @@ export default function SalesPage() {
                     : 'bg-slate-100 text-slate-500'
                 }`}
               >
-                {option.count}
+                {option.count ?? '—'}
               </span>
             </button>
           );
@@ -284,7 +347,7 @@ export default function SalesPage() {
               Sales history
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              {filtered.length} {filtered.length === 1 ? 'bill' : 'bills'}
+              {total} {total === 1 ? 'bill' : 'bills'}
               {filter !== 'all' ? ` · ${filter === 'void' ? 'voided' : filter}` : ''}
             </p>
           </div>
@@ -308,7 +371,7 @@ export default function SalesPage() {
               </div>
             ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : sales.length === 0 ? (
           <EmptyState
             icon={<IconReceipt size={30} />}
             title={
@@ -341,7 +404,7 @@ export default function SalesPage() {
               </thead>
 
               <tbody>
-                {filtered.map((sale) => {
+                {sales.map((sale) => {
                   const isVoid = sale.status === 'void';
                   const isCompleted = sale.status === 'completed';
 
@@ -482,6 +545,46 @@ export default function SalesPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {!fetching && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5">
+            <p className="text-xs text-slate-500">
+              Showing {total === 0 ? 0 : offset + 1}–{Math.min(offset + sales.length, total)} of {total} records
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="sales-page-size" className="text-xs text-slate-500">Per page</label>
+              <select
+                id="sales-page-size"
+                className="form-input h-9 w-[84px] py-1 text-xs"
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value));
+                  setOffset(0);
+                }}
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setOffset((current) => Math.max(0, current - pageSize))}
+                disabled={fetching || offset === 0}
+              >
+                Previous
+              </button>
+              <span className="min-w-[88px] text-center text-xs text-slate-600">
+                Page {Math.floor(offset / pageSize) + 1} of {Math.max(1, Math.ceil(total / pageSize))}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => setOffset((current) => current + pageSize)}
+                disabled={fetching || offset + pageSize >= total}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>
