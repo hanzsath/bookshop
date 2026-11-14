@@ -1,9 +1,13 @@
 import { Router } from 'express';
-import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  EmployeeCreateSchema,
+  EmployeeUpdateSchema,
+  normalizeNic,
+} from './employee-rules.js';
 
 const router = Router();
 router.use(authenticate);
@@ -21,6 +25,8 @@ router.get('/', authorize('salaries:enter'), async (req, res) => {
       { employeeNumber: { contains: q, mode: 'insensitive' } },
       { fullName: { contains: q, mode: 'insensitive' } },
       { phone: { contains: q, mode: 'insensitive' } },
+      { email: { contains: q, mode: 'insensitive' } },
+      { nic: { contains: q, mode: 'insensitive' } },
     ];
   }
 
@@ -35,28 +41,72 @@ router.get('/', authorize('salaries:enter'), async (req, res) => {
   res.json(employees);
 });
 
-// ---- POST /api/employees ----
-const CreateSchema = z.object({
-  employeeNumber: z.string().min(1).max(40),
-  fullName: z.string().min(1).max(200),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(254).optional().nullable().or(z.literal('')),
-  address: z.string().optional().nullable(),
-  jobTitle: z.string().max(100).optional().nullable(),
-  dateJoined: z.string().optional().nullable(), // YYYY-MM-DD
+router.get('/:id', authorize('salaries:enter'), async (req, res) => {
+  const employee = await prisma.employee.findUnique({
+    where: { id: req.params.id },
+    include: {
+      salaries: {
+        orderBy: { salaryPeriod: 'desc' },
+        take: 12,
+        select: {
+          id: true,
+          salaryPeriod: true,
+          fullDays: true,
+          halfDays: true,
+          garmentDays: true,
+          fullDayRate: true,
+          halfDayRate: true,
+          garmentDayRate: true,
+          bonus: true,
+          amount: true,
+          status: true,
+          paidAt: true,
+        },
+      },
+      _count: { select: { salaries: true } },
+    },
+  });
+  if (!employee) return res.status(404).json({ error: 'Employee not found' });
+
+  const now = new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const attendance = await prisma.employeeAttendance.findMany({
+    where: {
+      employeeId: employee.id,
+      attendanceDate: { gte: start, lt: end },
+    },
+    select: { status: true },
+  });
+  const attendanceSummary = {
+    fullDays: attendance.filter((record) => record.status === 'FULL_DAY').length,
+    halfDays: attendance.filter((record) => record.status === 'HALF_DAY').length,
+    garmentDays: attendance.filter((record) => record.status === 'GARMENT_DAY').length,
+    absentDays: attendance.filter((record) => record.status === 'ABSENT').length,
+  };
+  const salaryPeriod = start.toISOString().slice(0, 10);
+  const currentSalary = employee.salaries.find(
+    (salary) => salary.salaryPeriod.toISOString().slice(0, 10) === salaryPeriod,
+  ) ?? null;
+
+  res.json({ ...employee, attendanceSummary, currentSalary });
 });
 
-router.post('/', authorize('salaries:enter'), validate(CreateSchema), async (req: AuthRequest, res) => {
+// ---- POST /api/employees ----
+router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), async (req: AuthRequest, res) => {
   try {
     const employee = await prisma.employee.create({
       data: {
-        employeeNumber: req.body.employeeNumber.trim(),
-        fullName: req.body.fullName.trim(),
+        employeeNumber: req.body.employeeNumber,
+        fullName: req.body.fullName,
+        nic: normalizeNic(req.body.nic),
         phone: req.body.phone || null,
         email: req.body.email || null,
         address: req.body.address || null,
         jobTitle: req.body.jobTitle || null,
-        dateJoined: req.body.dateJoined ? new Date(req.body.dateJoined) : null,
+        dateJoined: req.body.dateJoined
+          ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
+          : null,
       },
     });
 
@@ -72,33 +122,35 @@ router.post('/', authorize('salaries:enter'), validate(CreateSchema), async (req
 
     res.status(201).json(employee);
   } catch (e: any) {
-    if (e.code === 'P2002') return res.status(409).json({ error: 'Employee number already exists' });
+    if (e.code === 'P2002') {
+      const target = Array.isArray(e.meta?.target) ? e.meta.target.join(',') : String(e.meta?.target ?? '');
+      return res.status(409).json({
+        error: target.includes('nic')
+          ? 'NIC number is already assigned to another employee.'
+          : 'Employee number already exists.',
+      });
+    }
     throw e;
   }
 });
 
 // ---- PATCH /api/employees/:id ----
-const UpdateSchema = z.object({
-  fullName: z.string().min(1).max(200).optional(),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(254).optional().nullable().or(z.literal('')),
-  address: z.string().optional().nullable(),
-  jobTitle: z.string().max(100).optional().nullable(),
-  dateJoined: z.string().optional().nullable(),
-  isActive: z.boolean().optional(),
-});
-
-router.patch('/:id', authorize('salaries:enter'), validate(UpdateSchema), async (req: AuthRequest, res) => {
+router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema), async (req: AuthRequest, res) => {
   try {
     const employee = await prisma.employee.update({
       where: { id: req.params.id },
       data: {
-        fullName: req.body.fullName?.trim(),
+        fullName: req.body.fullName,
+        nic: req.body.nic === undefined ? undefined : normalizeNic(req.body.nic),
         phone: req.body.phone === '' ? null : req.body.phone,
         email: req.body.email === '' ? null : req.body.email,
         address: req.body.address,
         jobTitle: req.body.jobTitle,
-        dateJoined: req.body.dateJoined ? new Date(req.body.dateJoined) : undefined,
+        dateJoined: req.body.dateJoined === undefined
+          ? undefined
+          : req.body.dateJoined
+            ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
+            : null,
         isActive: req.body.isActive,
       },
     });
@@ -116,6 +168,7 @@ router.patch('/:id', authorize('salaries:enter'), validate(UpdateSchema), async 
     res.json(employee);
   } catch (e: any) {
     if (e.code === 'P2025') return res.status(404).json({ error: 'Employee not found' });
+    if (e.code === 'P2002') return res.status(409).json({ error: 'NIC number is already assigned to another employee.' });
     throw e;
   }
 });

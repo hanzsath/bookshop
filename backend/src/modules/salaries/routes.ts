@@ -4,16 +4,17 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  SalaryMonthSchema,
+  SalaryStatusSchema,
+  SalaryUpsertSchema,
+} from './salary-rules.js';
+import { summarizeAttendance } from '../attendance/attendance-rules.js';
 
 const router = Router();
 
 router.use(authenticate);
 router.use(authorize('salaries:enter'));
-
-const MonthSchema = z.string().regex(
-  /^\d{4}-(0[1-9]|1[0-2])$/,
-  'Expected YYYY-MM',
-);
 
 // ---- GET /api/salaries?period=YYYY-MM&status=...&employeeId=... ----
 router.get('/', async (req, res) => {
@@ -27,7 +28,7 @@ router.get('/', async (req, res) => {
   if (status && status !== 'all') where.status = status;
 
   if (period) {
-    const parsed = MonthSchema.safeParse(period);
+    const parsed = SalaryMonthSchema.safeParse(period);
 
     if (!parsed.success) {
       return res.status(400).json({
@@ -68,38 +69,19 @@ router.get('/', async (req, res) => {
 
 // ---- POST /api/salaries — create or update monthly salary ----
 
-const UpsertSchema = z.object({
-  employeeId: z.string().uuid(),
-  salaryPeriod: MonthSchema,
-
-  fullDays: z.coerce.number().int().min(0).max(31),
-  halfDays: z.coerce.number().int().min(0).max(31),
-
-  fullDayRate: z.coerce.number().finite().min(0).max(9999999999.99),
-  halfDayRate: z.coerce.number().finite().min(0).max(9999999999.99),
-
-  bonus: z.coerce.number().finite().min(0).max(9999999999.99),
-
-  notes: z.string().max(500).optional().nullable(),
-}).refine(
-  (data) => data.fullDays + data.halfDays <= 31,
-  {
-    message: 'Full days and half days cannot exceed 31 combined.',
-    path: ['halfDays'],
-  },
-);
-
 router.post(
   '/',
-  validate(UpsertSchema),
+  validate(SalaryUpsertSchema),
   async (req: AuthRequest, res) => {
     const {
       employeeId,
       salaryPeriod,
       fullDays,
       halfDays,
+      garmentDays,
       fullDayRate,
       halfDayRate,
+      garmentDayRate,
       bonus,
       notes,
     } = req.body;
@@ -142,11 +124,32 @@ router.post(
       });
     }
 
+    let effectiveDays = { fullDays, halfDays, garmentDays };
+    if (!existing) {
+      const monthEnd = new Date(Date.UTC(year, month, 1));
+      const attendance = await prisma.employeeAttendance.findMany({
+        where: {
+          employeeId,
+          attendanceDate: { gte: periodDate, lt: monthEnd },
+        },
+        select: { status: true },
+      });
+      const attendanceSummary = summarizeAttendance(
+        attendance,
+        new Date(Date.UTC(year, month, 0)).getUTCDate(),
+      );
+      effectiveDays = {
+        fullDays: attendanceSummary.fullDays,
+        halfDays: attendanceSummary.halfDays,
+        garmentDays: attendanceSummary.garmentDays,
+      };
+    }
+
     const salaryData = {
-      fullDays,
-      halfDays,
+      ...effectiveDays,
       fullDayRate: String(fullDayRate),
       halfDayRate: String(halfDayRate),
+      garmentDayRate: String(garmentDayRate),
       bonus: String(bonus),
       notes: notes || null,
       enteredBy: req.user!.id,
@@ -177,10 +180,10 @@ router.post(
         details: {
           employeeId,
           salaryPeriod,
-          fullDays,
-          halfDays,
+          ...effectiveDays,
           fullDayRate,
           halfDayRate,
+          garmentDayRate,
           bonus,
           amount: entry.amount?.toString() ?? null,
         },
@@ -194,7 +197,7 @@ router.post(
 // ---- PATCH /api/salaries/:id/status ----
 
 const StatusSchema = z.object({
-  status: z.enum(['unpaid', 'paid', 'cancelled']),
+  status: SalaryStatusSchema,
 });
 
 router.patch(

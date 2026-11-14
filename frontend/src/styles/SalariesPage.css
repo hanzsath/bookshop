@@ -459,6 +459,15 @@
   text-overflow: ellipsis;
 }
 
+.salary-attendance-meta {
+  max-width: 185px;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 9px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
 .salary-employee-info {
   display: flex;
   min-width: 0;
@@ -551,6 +560,15 @@
   margin-top: 3px;
   color: #94a3b8;
   font-size: 9px;
+}
+
+.salary-breakdown {
+  display: block;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 9px;
+  line-height: 1.6;
+  white-space: normal;
 }
 
 .salary-status {

@@ -26,6 +26,7 @@ interface Employee {
   id: string;
   employeeNumber: string;
   fullName: string;
+  nic: string | null;
   phone: string | null;
   email: string | null;
   address: string | null;
@@ -40,6 +41,7 @@ type Filter = 'all' | 'active' | 'inactive';
 interface EmpForm {
   employeeNumber: string;
   fullName: string;
+  nic: string;
   phone: string;
   email: string;
   address: string;
@@ -50,6 +52,7 @@ interface EmpForm {
 const EMPTY: EmpForm = {
   employeeNumber: '',
   fullName: '',
+  nic: '',
   phone: '',
   email: '',
   address: '',
@@ -65,6 +68,32 @@ function initialsOf(name: string): string {
     .slice(0, 2)
     .map((word) => word[0]?.toUpperCase() ?? '')
     .join('');
+}
+
+interface SalaryHistory {
+  id: string;
+  salaryPeriod: string;
+  fullDays: number;
+  halfDays: number;
+  garmentDays: number;
+  fullDayRate: string;
+  halfDayRate: string;
+  garmentDayRate: string;
+  bonus: string;
+  amount: string;
+  status: 'unpaid' | 'paid' | 'cancelled';
+  paidAt: string | null;
+}
+
+interface EmployeeDetails extends Employee {
+  attendanceSummary: {
+    fullDays: number;
+    halfDays: number;
+    garmentDays: number;
+    absentDays: number;
+  };
+  salaries: SalaryHistory[];
+  currentSalary: SalaryHistory | null;
 }
 
 function displayDate(value: string | null): string {
@@ -99,6 +128,8 @@ export default function EmployeesPage() {
   const [editTarget, setEditTarget] = useState<Employee | null>(null);
   const [editForm, setEditForm] = useState<EmpForm>(EMPTY);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [detailTarget, setDetailTarget] = useState<EmployeeDetails | null>(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
 
   const [delTarget, setDelTarget] = useState<Employee | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -164,6 +195,7 @@ export default function EmployeesPage() {
       await api.post('/employees', {
         employeeNumber,
         fullName,
+        nic: createForm.nic.trim() || null,
         phone: createForm.phone.trim() || null,
         email: createForm.email.trim() || null,
         address: createForm.address.trim() || null,
@@ -187,6 +219,7 @@ export default function EmployeesPage() {
     setEditForm({
       employeeNumber: employee.employeeNumber,
       fullName: employee.fullName,
+      nic: employee.nic ?? '',
       phone: employee.phone ?? '',
       email: employee.email ?? '',
       address: employee.address ?? '',
@@ -210,6 +243,7 @@ export default function EmployeesPage() {
     try {
       await api.patch(`/employees/${editTarget.id}`, {
         fullName: editForm.fullName.trim(),
+        nic: editForm.nic.trim() || null,
         phone: editForm.phone.trim() || '',
         email: editForm.email.trim() || '',
         address: editForm.address.trim() || '',
@@ -224,6 +258,18 @@ export default function EmployeesPage() {
       toast.error(getErrorMessage(error, 'Failed to update employee'));
     } finally {
       setSavingEdit(false);
+    }
+  }
+
+  async function openDetails(employee: Employee) {
+    setLoadingDetails(true);
+    try {
+      const details = await api.get<EmployeeDetails>(`/employees/${employee.id}`);
+      setDetailTarget(details);
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to load employee details'));
+    } finally {
+      setLoadingDetails(false);
     }
   }
 
@@ -346,7 +392,7 @@ export default function EmployeesPage() {
             />
             <input
               className="form-input pl-9 pr-9"
-              placeholder="Search name, number or phone…"
+              placeholder="Search name, number, NIC, phone or email…"
               aria-label="Search employees"
               value={q}
               onChange={(event) => setQ(event.target.value)}
@@ -501,6 +547,11 @@ export default function EmployeesPage() {
                       </td>
 
                       <td className="text-xs text-slate-600">
+                        {employee.nic && (
+                          <span className="block font-mono text-slate-700">
+                            NIC: {employee.nic}
+                          </span>
+                        )}
                         {employee.phone && (
                           <a
                             href={`tel:${employee.phone}`}
@@ -517,7 +568,7 @@ export default function EmployeesPage() {
                             {employee.email}
                           </a>
                         )}
-                        {!employee.phone && !employee.email && (
+                        {!employee.nic && !employee.phone && !employee.email && (
                           <span className="text-slate-400">No contact details</span>
                         )}
                       </td>
@@ -532,6 +583,14 @@ export default function EmployeesPage() {
 
                       <td>
                         <div className="flex flex-wrap justify-end gap-1">
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm text-slate-700 hover:bg-slate-100"
+                            onClick={() => void openDetails(employee)}
+                            disabled={loadingDetails}
+                          >
+                            Details
+                          </button>
                           <button
                             type="button"
                             className="btn-ghost btn-sm text-indigo-700 hover:bg-indigo-50"
@@ -649,6 +708,19 @@ export default function EmployeesPage() {
                 required
                 autoComplete="name"
                 placeholder="Enter full name"
+              />
+            </Field>
+
+            <Field label="NIC number">
+              <input
+                className="form-input"
+                value={createForm.nic}
+                onChange={(event) =>
+                  setCreateForm({ ...createForm, nic: event.target.value })
+                }
+                maxLength={12}
+                autoComplete="off"
+                placeholder="e.g. 901234567V or 199012345678"
               />
             </Field>
 
@@ -794,6 +866,17 @@ export default function EmployeesPage() {
                 />
               </Field>
 
+              <Field label="NIC number">
+                <input
+                  className="form-input"
+                  value={editForm.nic}
+                  onChange={(event) =>
+                    setEditForm({ ...editForm, nic: event.target.value })
+                  }
+                  maxLength={12}
+                />
+              </Field>
+
               <Field label="Job title">
                 <input
                   className="form-input"
@@ -874,6 +957,103 @@ export default function EmployeesPage() {
         )}
       </Modal>
 
+      <Modal
+        open={!!detailTarget || loadingDetails}
+        onClose={() => {
+          if (!loadingDetails) setDetailTarget(null);
+        }}
+        title="Employee details"
+        footer={
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setDetailTarget(null)}
+            disabled={loadingDetails}
+          >
+            Close
+          </button>
+        }
+      >
+        {loadingDetails ? (
+          <div className="py-8 text-center text-sm text-slate-500" role="status">
+            Loading employee details…
+          </div>
+        ) : detailTarget ? (
+          <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900">{detailTarget.fullName}</h3>
+                  <p className="mt-1 font-mono text-xs text-slate-500">{detailTarget.employeeNumber}</p>
+                </div>
+                <StatusPill active={detailTarget.isActive} />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 p-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Personal information</h4>
+              <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <DetailField label="NIC" value={detailTarget.nic} />
+                <DetailField label="Phone" value={detailTarget.phone} />
+                <DetailField label="Email" value={detailTarget.email} />
+                <DetailField label="Address" value={detailTarget.address} />
+              </dl>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 p-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Employment information</h4>
+              <dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <DetailField label="Employee number" value={detailTarget.employeeNumber} />
+                <DetailField label="Job title" value={detailTarget.jobTitle} />
+                <DetailField label="Date joined" value={displayDate(detailTarget.dateJoined)} />
+                <DetailField label="Status" value={detailTarget.isActive ? 'Active' : 'Inactive'} />
+              </dl>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 p-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Attendance summary · {new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+              </h4>
+              <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                <SummaryValue label="Full days" value={detailTarget.attendanceSummary.fullDays} />
+                <SummaryValue label="Half days" value={detailTarget.attendanceSummary.halfDays} />
+                <SummaryValue label="Garment days" value={detailTarget.attendanceSummary.garmentDays} />
+                <SummaryValue label="Absences" value={detailTarget.attendanceSummary.absentDays} />
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 p-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Salary summary</h4>
+              {detailTarget.currentSalary ? (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>Current month · {detailTarget.currentSalary.status}</span>
+                  <strong className="tabular-nums text-slate-900">
+                    Rs. {Number(detailTarget.currentSalary.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </strong>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-500">No salary entry for the current month.</p>
+              )}
+              {detailTarget.salaries.length > 0 && (
+                <div className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+                  {detailTarget.salaries.map((salary) => (
+                    <div key={salary.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                      <span className="text-slate-600">
+                        {new Date(salary.salaryPeriod).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
+                        <span className="ml-2 capitalize text-slate-400">{salary.status}</span>
+                      </span>
+                      <strong className="tabular-nums text-slate-800">
+                        Rs. {Number(salary.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : null}
+      </Modal>
+
       {/* Delete confirmation */}
       <Modal
         open={!!delTarget}
@@ -941,6 +1121,24 @@ export default function EmployeesPage() {
           </div>
         )}
       </Modal>
+    </div>
+  );
+}
+
+function DetailField({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-1 break-words font-medium text-slate-800">{value || '—'}</dd>
+    </div>
+  );
+}
+
+function SummaryValue({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg bg-slate-50 px-3 py-2">
+      <p className="text-[11px] text-slate-500">{label}</p>
+      <p className="mt-1 font-semibold tabular-nums text-slate-900">{value}</p>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
+import { AttendanceStatusSchema, summarizeAttendance } from './attendance-rules.js';
 
 const router = Router();
 
@@ -13,8 +14,6 @@ const MonthSchema = z.string().regex(
   /^\d{4}-(0[1-9]|1[0-2])$/,
   'Month must use YYYY-MM format',
 );
-
-const StatusSchema = z.enum(['FULL_DAY', 'HALF_DAY', 'ABSENT']);
 
 function getMonthDates(month: string) {
   const [year, monthNumber] = month.split('-').map(Number);
@@ -35,24 +34,6 @@ function isValidCalendarDate(value: string): boolean {
     !Number.isNaN(date.getTime()) &&
     date.toISOString().slice(0, 10) === value
   );
-}
-
-function summarizeAttendance(
-  records: { status: string }[],
-  daysInMonth: number,
-) {
-  const fullDays = records.filter((r) => r.status === 'FULL_DAY').length;
-  const halfDays = records.filter((r) => r.status === 'HALF_DAY').length;
-  const absentDays = records.filter((r) => r.status === 'ABSENT').length;
-  const recordedDays = records.length;
-
-  return {
-    fullDays,
-    halfDays,
-    absentDays,
-    recordedDays,
-    unrecordedDays: daysInMonth - recordedDays,
-  };
 }
 
 // ---- GET /api/attendance?month=YYYY-MM ----
@@ -153,7 +134,7 @@ const BulkUpdateSchema = z.object({
         date: z.string().refine(isValidCalendarDate, {
           message: 'Invalid calendar date. Expected YYYY-MM-DD.',
         }),
-        status: StatusSchema.nullable(),
+        status: AttendanceStatusSchema.nullable(),
       }),
     )
     .min(1)
@@ -228,6 +209,7 @@ router.put('/bulk', async (req: AuthRequest, res) => {
     const statusCounts = {
       FULL_DAY: 0,
       HALF_DAY: 0,
+      GARMENT_DAY: 0,
       ABSENT: 0,
     };
 

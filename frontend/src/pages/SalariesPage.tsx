@@ -27,6 +27,7 @@ interface AttendanceEmployee {
   summary: {
     fullDays: number;
     halfDays: number;
+    garmentDays: number;
     absentDays: number;
     recordedDays: number;
     unrecordedDays: number;
@@ -45,8 +46,10 @@ interface SalaryRow {
   salaryPeriod: string;
   fullDays: number;
   halfDays: number;
+  garmentDays: number;
   fullDayRate: string;
   halfDayRate: string;
+  garmentDayRate: string;
   bonus: string;
   amount: string;
   status: Status;
@@ -68,8 +71,10 @@ interface SalaryRow {
 interface SalaryDraft {
   fullDays: string;
   halfDays: string;
+  garmentDays: string;
   fullDayRate: string;
   halfDayRate: string;
+  garmentDayRate: string;
   bonus: string;
   notes: string;
 }
@@ -114,8 +119,10 @@ function toDraft(salary: SalaryRow | null, employee: AttendanceEmployee): Salary
     return {
       fullDays: String(salary.fullDays),
       halfDays: String(salary.halfDays),
+      garmentDays: String(salary.garmentDays),
       fullDayRate: String(salary.fullDayRate),
       halfDayRate: String(salary.halfDayRate),
+      garmentDayRate: String(salary.garmentDayRate),
       bonus: String(salary.bonus),
       notes: salary.notes ?? '',
     };
@@ -124,8 +131,10 @@ function toDraft(salary: SalaryRow | null, employee: AttendanceEmployee): Salary
   return {
     fullDays: String(employee.summary.fullDays),
     halfDays: String(employee.summary.halfDays),
+    garmentDays: String(employee.summary.garmentDays),
     fullDayRate: '',
     halfDayRate: '',
+    garmentDayRate: '',
     bonus: '0',
     notes: '',
   };
@@ -149,10 +158,12 @@ function formatMoney(cents: number): string {
 function calculateCents(draft: SalaryDraft): number {
   const fullDays = Math.max(0, Number(draft.fullDays) || 0);
   const halfDays = Math.max(0, Number(draft.halfDays) || 0);
+  const garmentDays = Math.max(0, Number(draft.garmentDays) || 0);
 
   return (
     fullDays * moneyCents(draft.fullDayRate) +
     halfDays * moneyCents(draft.halfDayRate) +
+    garmentDays * moneyCents(draft.garmentDayRate) +
     moneyCents(draft.bonus)
   );
 }
@@ -251,28 +262,33 @@ export default function SalariesPage() {
 
     const fullDays = Number(draft.fullDays);
     const halfDays = Number(draft.halfDays);
+    const garmentDays = Number(draft.garmentDays);
     const fullDayRate = Number(draft.fullDayRate);
     const halfDayRate = Number(draft.halfDayRate);
+    const garmentDayRate = Number(draft.garmentDayRate);
     const bonus = Number(draft.bonus);
 
     if (
       !Number.isInteger(fullDays) ||
       !Number.isInteger(halfDays) ||
+      !Number.isInteger(garmentDays) ||
       fullDays < 0 ||
       halfDays < 0 ||
+      garmentDays < 0 ||
       fullDays > 31 ||
-      halfDays > 31
+      halfDays > 31 ||
+      garmentDays > 31
     ) {
-      toast.error('Enter valid full-day and half-day counts.');
+      toast.error('Enter valid attendance day counts.');
       return;
     }
 
-    if (fullDays + halfDays > 31) {
-      toast.error('Full days and half days cannot exceed 31 combined.');
+    if (fullDays + halfDays + garmentDays > 31) {
+      toast.error('Full, half, and garment days cannot exceed 31 combined.');
       return;
     }
 
-    const monetaryValues = [fullDayRate, halfDayRate, bonus];
+    const monetaryValues = [fullDayRate, halfDayRate, garmentDayRate, bonus];
 
     if (
       monetaryValues.some(
@@ -287,11 +303,19 @@ export default function SalariesPage() {
     }
 
     if (
-      [draft.fullDayRate, draft.halfDayRate, draft.bonus].some(
+      [draft.fullDayRate, draft.halfDayRate, draft.garmentDayRate, draft.bonus].some(
         (value) => value.trim() === '',
       )
     ) {
-      toast.error('Enter both day rates and the bonus amount.');
+      toast.error('Enter all day rates and the bonus amount.');
+      return;
+    }
+
+    if (
+      [draft.fullDayRate, draft.halfDayRate, draft.garmentDayRate, draft.bonus]
+        .some((value) => !/^\d{1,10}(?:\.\d{1,2})?$/.test(value.trim()))
+    ) {
+      toast.error('Salary amounts must have no more than two decimal places.');
       return;
     }
 
@@ -303,8 +327,10 @@ export default function SalariesPage() {
         salaryPeriod: period,
         fullDays,
         halfDays,
+        garmentDays,
         fullDayRate,
         halfDayRate,
+        garmentDayRate,
         bonus,
         notes: draft.notes.trim() || null,
       });
@@ -648,8 +674,10 @@ export default function SalariesPage() {
                   <th className="salary-employee-column">Employee</th>
                   <th>Full days</th>
                   <th>Half days</th>
+                  <th>Garment days</th>
                   <th>Full-day rate</th>
                   <th>Half-day rate</th>
+                  <th>Garment-day rate</th>
                   <th>Bonus</th>
                   <th className="salary-total-column">Total</th>
                   <th>Status</th>
@@ -665,13 +693,11 @@ export default function SalariesPage() {
                   const isUpdating = updatingId === employee.id;
                   const isDeleting = deletingId === employee.id;
                   const isBusy = isSaving || isUpdating || isDeleting;
-                  const totalCents = salary
-                    ? moneyCents(salary.amount)
-                    : calculateCents(draft);
+                  const totalCents = calculateCents(draft);
                   const invalidDayTotal =
                     (Number(draft.fullDays) || 0) +
-                    (Number(draft.halfDays) || 0) >
-                    31;
+                    (Number(draft.halfDays) || 0) +
+                    (Number(draft.garmentDays) || 0) > 31;
 
                   return (
                     <tr
@@ -690,6 +716,9 @@ export default function SalariesPage() {
                             <span className="salary-employee-meta block">
                               {employee.employeeNumber}
                               {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                            </span>
+                            <span className="salary-attendance-meta block">
+                              Attendance: {employee.summary.fullDays} full · {employee.summary.halfDays} half · {employee.summary.garmentDays} garment · {employee.summary.absentDays} absent
                             </span>
                           </span>
                         </div>
@@ -723,6 +752,22 @@ export default function SalariesPage() {
                           disabled={isPaid || isBusy}
                           onChange={(event) =>
                             updateDraft(employee.id, 'halfDays', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
+                          aria-label={`${employee.fullName} garment days`}
+                          className="salary-number-input salary-day-input"
+                          type="number"
+                          min="0"
+                          max="31"
+                          step="1"
+                          value={draft.garmentDays}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'garmentDays', event.target.value)
                           }
                         />
                       </td>
@@ -763,6 +808,23 @@ export default function SalariesPage() {
 
                       <td>
                         <input
+                          aria-label={`${employee.fullName} garment-day rate`}
+                          className="salary-number-input salary-money-input"
+                          type="number"
+                          min="0"
+                          max="9999999999.99"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={draft.garmentDayRate}
+                          disabled={isPaid || isBusy}
+                          onChange={(event) =>
+                            updateDraft(employee.id, 'garmentDayRate', event.target.value)
+                          }
+                        />
+                      </td>
+
+                      <td>
+                        <input
                           aria-label={`${employee.fullName} bonus`}
                           className="salary-number-input salary-money-input"
                           type="number"
@@ -782,12 +844,16 @@ export default function SalariesPage() {
                         <strong className="salary-total-value">
                           {formatMoney(totalCents)}
                         </strong>
-                        {salary && (
-                          <span className="salary-total-caption">Saved total</span>
-                        )}
-                        {!salary && (
-                          <span className="salary-total-caption">Preview</span>
-                        )}
+                        <span className="salary-total-caption">{salary ? 'Live total' : 'Preview'}</span>
+                        <span className="salary-breakdown">
+                          {draft.fullDays} × {formatMoney(moneyCents(draft.fullDayRate))} = {formatMoney((Number(draft.fullDays) || 0) * moneyCents(draft.fullDayRate))}
+                          <br />
+                          {draft.halfDays} × {formatMoney(moneyCents(draft.halfDayRate))} = {formatMoney((Number(draft.halfDays) || 0) * moneyCents(draft.halfDayRate))}
+                          <br />
+                          {draft.garmentDays} × {formatMoney(moneyCents(draft.garmentDayRate))} = {formatMoney((Number(draft.garmentDays) || 0) * moneyCents(draft.garmentDayRate))}
+                          <br />
+                          Bonus {formatMoney(moneyCents(draft.bonus))}
+                        </span>
                       </td>
 
                       <td>

@@ -12,7 +12,7 @@ import {
 } from '../components/icons';
 import '../styles/AttendancePage.css';
 
-type AttendanceStatus = 'FULL_DAY' | 'HALF_DAY' | 'ABSENT';
+type AttendanceStatus = 'FULL_DAY' | 'HALF_DAY' | 'GARMENT_DAY' | 'ABSENT';
 
 interface AttendanceRecord {
   date: string;
@@ -28,6 +28,7 @@ interface EmployeeAttendance {
   summary: {
     fullDays: number;
     halfDays: number;
+    garmentDays: number;
     absentDays: number;
     recordedDays: number;
     unrecordedDays: number;
@@ -41,6 +42,7 @@ interface AttendanceResponse {
   summary: {
     fullDays: number;
     halfDays: number;
+    garmentDays: number;
     absentDays: number;
     recordedDays: number;
     unrecordedDays: number;
@@ -87,6 +89,7 @@ function dateKey(employeeId: string, date: string): string {
 function statusLabel(status: AttendanceStatus | null): string {
   if (status === 'FULL_DAY') return 'Full day';
   if (status === 'HALF_DAY') return 'Half day';
+  if (status === 'GARMENT_DAY') return 'Garment day';
   if (status === 'ABSENT') return 'Absent';
   return 'Not recorded';
 }
@@ -200,6 +203,7 @@ export default function AttendancePage() {
     const result = {
       fullDays: 0,
       halfDays: 0,
+      garmentDays: 0,
       absentDays: 0,
       unrecordedDays: 0,
     };
@@ -216,6 +220,7 @@ export default function AttendancePage() {
 
         if (status === 'FULL_DAY') result.fullDays++;
         else if (status === 'HALF_DAY') result.halfDays++;
+        else if (status === 'GARMENT_DAY') result.garmentDays++;
         else if (status === 'ABSENT') result.absentDays++;
         else result.unrecordedDays++;
       }
@@ -367,6 +372,7 @@ export default function AttendancePage() {
           </span>
           <span className="attendance-legend attendance-full">Full day</span>
           <span className="attendance-legend attendance-half">Half day</span>
+          <span className="attendance-legend attendance-garment">Garment day</span>
           <span className="attendance-legend attendance-absent">Absent</span>
           <span className="attendance-legend attendance-blank">Not recorded</span>
         </div>
@@ -385,14 +391,14 @@ export default function AttendancePage() {
           color="amber"
         />
         <SummaryCard
+          label="Garment days"
+          value={totals.garmentDays}
+          color="violet"
+        />
+        <SummaryCard
           label="Absent days"
           value={totals.absentDays}
           color="rose"
-        />
-        <SummaryCard
-          label="Not recorded"
-          value={totals.unrecordedDays}
-          color="slate"
         />
       </section>
 
@@ -479,6 +485,7 @@ export default function AttendancePage() {
 
                   <th className="attendance-total-column">Full</th>
                   <th className="attendance-total-column">Half</th>
+                  <th className="attendance-total-column">Garment</th>
                   <th className="attendance-total-column">Absent</th>
                 </tr>
               </thead>
@@ -487,6 +494,7 @@ export default function AttendancePage() {
                 {data.employees.map((employee) => {
                   let full = 0;
                   let half = 0;
+                  let garment = 0;
                   let absent = 0;
 
                   const statuses = dates.map((date) => {
@@ -494,6 +502,7 @@ export default function AttendancePage() {
 
                     if (status === 'FULL_DAY') full++;
                     if (status === 'HALF_DAY') half++;
+                    if (status === 'GARMENT_DAY') garment++;
                     if (status === 'ABSENT') absent++;
 
                     return { ...date, status };
@@ -531,9 +540,11 @@ export default function AttendancePage() {
                                 ? 'attendance-full'
                                 : item.status === 'HALF_DAY'
                                   ? 'attendance-half'
-                                  : item.status === 'ABSENT'
-                                    ? 'attendance-absent'
-                                    : 'attendance-blank'
+                                  : item.status === 'GARMENT_DAY'
+                                    ? 'attendance-garment'
+                                    : item.status === 'ABSENT'
+                                      ? 'attendance-absent'
+                                      : 'attendance-blank'
                             }`}
                             value={item.status ?? ''}
                             onChange={(event) => {
@@ -552,6 +563,7 @@ export default function AttendancePage() {
                             <option value="">—</option>
                             <option value="FULL_DAY">Full</option>
                             <option value="HALF_DAY">Half</option>
+                            <option value="GARMENT_DAY">Garment</option>
                             <option value="ABSENT">Absent</option>
                           </select>
                         </td>
@@ -562,6 +574,9 @@ export default function AttendancePage() {
                       </td>
                       <td className="attendance-total-cell attendance-half-total">
                         {half}
+                      </td>
+                      <td className="attendance-total-cell attendance-garment-total">
+                        {garment}
                       </td>
                       <td className="attendance-total-cell attendance-absent-total">
                         {absent}
@@ -598,7 +613,7 @@ function SummaryCard({
 }: {
   label: string;
   value: number;
-  color: 'emerald' | 'amber' | 'rose' | 'slate';
+  color: 'emerald' | 'amber' | 'violet' | 'rose' | 'slate';
 }) {
   return (
     <div className={`attendance-summary-card attendance-summary-${color}`}>

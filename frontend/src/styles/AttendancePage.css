@@ -42,6 +42,11 @@
   color: #92400e;
 }
 
+.attendance-garment {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
 .attendance-absent {
   background: #ffe4e6;
   color: #9f1239;
@@ -77,6 +82,12 @@
   border-color: #fde68a;
   background: linear-gradient(135deg, #fffbeb, #fef3c7);
   color: #92400e;
+}
+
+.attendance-summary-violet {
+  border-color: #ddd6fe;
+  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
+  color: #5b21b6;
 }
 
 .attendance-summary-rose {
@@ -264,6 +275,10 @@
   background: #f1f5f9 !important;
 }
 
+.attendance-table thead .attendance-total-column:nth-last-child(4) {
+  right: 174px;
+}
+
 .attendance-table thead .attendance-total-column:nth-last-child(3) {
   right: 116px;
 }
@@ -283,6 +298,11 @@
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.attendance-table tbody .attendance-total-cell:nth-last-child(4) {
+  right: 174px;
+  z-index: 4;
 }
 
 .attendance-table tbody .attendance-total-cell:nth-last-child(3) {
@@ -310,6 +330,10 @@
 
 .attendance-half-total {
   color: #b45309 !important;
+}
+
+.attendance-garment-total {
+  color: #6d28d9 !important;
 }
 
 .attendance-absent-total {
