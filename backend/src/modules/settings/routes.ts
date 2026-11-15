@@ -4,9 +4,11 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import logoRoutes from './logo-routes.js';
 
 const router = Router();
 router.use(authenticate);
+router.use('/logo', logoRoutes);
 
 // Shape of the business info blob in app_settings.
 const BusinessSchema = z.object({

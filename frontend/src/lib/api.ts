@@ -5,7 +5,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     credentials: 'include',
     headers: {
-      'Content-Type': 'application/json',
+      ...(typeof FormData !== 'undefined' && init?.body instanceof FormData
+        ? {}
+        : { 'Content-Type': 'application/json' }),
       ...(init?.headers ?? {}),
     },
   });
@@ -28,6 +30,12 @@ export const api = {
     request<T>(path, {
       method: 'POST',
       body: JSON.stringify(body ?? {}),
+    }),
+
+  upload: <T>(path: string, body: FormData) =>
+    request<T>(path, {
+      method: 'POST',
+      body,
     }),
 
   put: <T>(path: string, body?: any) =>

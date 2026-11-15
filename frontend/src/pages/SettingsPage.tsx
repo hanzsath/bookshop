@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
@@ -13,6 +13,12 @@ interface BusinessInfo {
 }
 
 interface BusinessResponse extends BusinessInfo {}
+
+interface LogoResponse {
+  exists: boolean;
+  url: string | null;
+  updatedAt: string | null;
+}
 
 interface OtherInvoiceSettings {
   prefix: string;
@@ -57,6 +63,15 @@ export default function SettingsPage() {
   const [otherSettingsLoading, setOtherSettingsLoading] = useState(true);
   const [savingOtherSettings, setSavingOtherSettings] = useState(false);
 
+  const [logoInfo, setLogoInfo] = useState<LogoResponse>({
+    exists: false,
+    url: null,
+    updatedAt: null,
+  });
+  const [logoLoading, setLogoLoading] = useState(true);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoRemoving, setLogoRemoving] = useState(false);
+
   async function load() {
     setLoading(true);
 
@@ -76,6 +91,19 @@ export default function SettingsPage() {
       toast.error(errorMessage(error, 'Failed to load settings'));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadLogo() {
+    setLogoLoading(true);
+
+    try {
+      const logo = await api.get<LogoResponse>('/settings/logo');
+      setLogoInfo(logo);
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, 'Failed to load business logo'));
+    } finally {
+      setLogoLoading(false);
     }
   }
 
@@ -106,6 +134,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void load();
+    void loadLogo();
     void loadOtherInvoiceSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -164,6 +193,72 @@ export default function SettingsPage() {
       );
     } finally {
       setSavingOtherSettings(false);
+    }
+  }
+
+  async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Please select a PNG, JPEG or WebP image');
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Logo must not exceed 2 MB');
+      event.target.value = '';
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('logo', file);
+
+    setLogoUploading(true);
+
+    try {
+      const result = await api.upload<LogoResponse>(
+        '/settings/logo',
+        formData,
+      );
+
+      setLogoInfo(result);
+      toast.success('Business logo uploaded successfully');
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, 'Failed to upload business logo'));
+    } finally {
+      setLogoUploading(false);
+      event.target.value = '';
+    }
+  }
+
+  async function removeLogo() {
+    if (!logoInfo.exists || logoRemoving) return;
+
+    if (!window.confirm('Are you sure you want to remove the business logo?')) {
+      return;
+    }
+
+    setLogoRemoving(true);
+
+    try {
+      await api.del('/settings/logo');
+
+      setLogoInfo({
+        exists: false,
+        url: null,
+        updatedAt: null,
+      });
+
+      toast.success('Business logo removed');
+    } catch (error: unknown) {
+      toast.error(errorMessage(error, 'Failed to remove business logo'));
+    } finally {
+      setLogoRemoving(false);
     }
   }
 
@@ -363,6 +458,85 @@ export default function SettingsPage() {
         </form>
       </section>
 
+      {/* Global business logo */}
+      <section className="card overflow-hidden">
+        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600">
+            <LogoIcon />
+          </div>
+
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Business logo
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              One shared logo for your business invoices and documents.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-5 p-4 sm:flex-row sm:items-center sm:p-5">
+          <div className="grid min-h-36 w-full max-w-xs place-items-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
+            {logoLoading ? (
+              <div className="h-24 w-40 animate-pulse rounded-lg bg-slate-200" />
+            ) : logoInfo.exists && logoInfo.url ? (
+              <img
+                src={`${logoInfo.url}?v=${encodeURIComponent(logoInfo.updatedAt ?? '')}`}
+                alt="Business logo preview"
+                className="max-h-28 max-w-full object-contain"
+              />
+            ) : (
+              <div className="text-center">
+                <LogoIcon />
+                <p className="mt-2 text-xs font-medium text-slate-500">
+                  No business logo uploaded
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-semibold text-slate-900">
+              {logoInfo.exists ? 'Current logo' : 'Upload your business logo'}
+            </h3>
+
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Accepted formats: PNG, JPEG and WebP. Maximum file size: 2 MB.
+              This logo is shared globally, not configured separately for
+              individual companies.
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <label className={`btn-primary cursor-pointer justify-center ${
+                logoLoading || logoUploading || logoRemoving
+                  ? 'pointer-events-none opacity-50'
+                  : ''
+              }`}>
+                {logoUploading ? 'Uploading…' : logoInfo.exists ? 'Replace logo' : 'Upload logo'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  disabled={logoLoading || logoUploading || logoRemoving}
+                  onChange={handleLogoChange}
+                />
+              </label>
+
+              {logoInfo.exists && (
+                <button
+                  type="button"
+                  onClick={removeLogo}
+                  disabled={logoLoading || logoUploading || logoRemoving}
+                  className="inline-flex items-center justify-center rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {logoRemoving ? 'Removing…' : 'Remove logo'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Others invoice settings */}
       <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
@@ -558,6 +732,26 @@ export default function SettingsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+function LogoIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="8.5" cy="8.5" r="1.5" />
+      <path d="m21 15-5-5L5 21" />
+    </svg>
   );
 }
 
