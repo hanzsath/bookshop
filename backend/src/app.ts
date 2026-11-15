@@ -22,6 +22,7 @@ import auditRoutes from './modules/audit/routes.js';
 import settingRoutes from './modules/settings/routes.js';
 import searchRoutes from './modules/search/routes.js';
 import alertRoutes from './modules/alerts/routes.js';
+import automationRoutes from './modules/automation/routes.js';
 import dashboardRoutes from './modules/dashboard/routes.js';
 
 export const app = express();
@@ -50,6 +51,7 @@ app.use('/api/audit', auditRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/alerts', alertRoutes);
+app.use('/api/automation', automationRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
 app.use(errorHandler);
