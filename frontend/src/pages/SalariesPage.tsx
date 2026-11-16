@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { initials } from '../lib/companyColor';
+import { resolveGarmentDaysDraft } from '../lib/salary-draft';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
@@ -46,7 +47,7 @@ interface SalaryRow {
   salaryPeriod: string;
   fullDays: number;
   halfDays: number;
-  garmentDays: number;
+  garmentDays?: number;
   fullDayRate: string;
   halfDayRate: string;
   garmentDayRate: string;
@@ -119,7 +120,13 @@ function toDraft(salary: SalaryRow | null, employee: AttendanceEmployee): Salary
     return {
       fullDays: String(salary.fullDays),
       halfDays: String(salary.halfDays),
-      garmentDays: String(salary.garmentDays),
+      garmentDays: String(
+        resolveGarmentDaysDraft(
+          salary.garmentDays,
+          employee.summary.garmentDays,
+          salary.status,
+        ),
+      ),
       fullDayRate: String(salary.fullDayRate),
       halfDayRate: String(salary.halfDayRate),
       garmentDayRate: String(salary.garmentDayRate),
@@ -717,8 +724,22 @@ export default function SalariesPage() {
                               {employee.employeeNumber}
                               {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
                             </span>
-                            <span className="salary-attendance-meta block">
-                              Attendance: {employee.summary.fullDays} full · {employee.summary.halfDays} half · {employee.summary.garmentDays} garment · {employee.summary.absentDays} absent
+                            <span
+                              className="salary-attendance-meta"
+                              aria-label={`Attendance summary: ${employee.summary.fullDays} full days, ${employee.summary.halfDays} half days, ${employee.summary.garmentDays} garment days, ${employee.summary.absentDays} absent days`}
+                            >
+                              <span className="salary-attendance-chip salary-attendance-full">
+                                {employee.summary.fullDays} full
+                              </span>
+                              <span className="salary-attendance-chip salary-attendance-half">
+                                {employee.summary.halfDays} half
+                              </span>
+                              <span className="salary-attendance-chip salary-attendance-garment">
+                                {employee.summary.garmentDays} garment
+                              </span>
+                              <span className="salary-attendance-chip salary-attendance-absent">
+                                {employee.summary.absentDays} absent
+                              </span>
                             </span>
                           </span>
                         </div>

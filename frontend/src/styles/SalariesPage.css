@@ -402,7 +402,7 @@
   z-index: 8;
   background: #f8fafc;
   color: #64748b;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.045em;
   text-transform: uppercase;
@@ -460,12 +460,45 @@
 }
 
 .salary-attendance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   max-width: 185px;
   margin-top: 4px;
-  color: #64748b;
+}
+
+.salary-attendance-chip {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 5px;
   font-size: 9px;
-  line-height: 1.4;
-  white-space: normal;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.salary-attendance-full {
+  border-color: #d1fae5;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.salary-attendance-half {
+  border-color: #dbeafe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.salary-attendance-garment {
+  border-color: #ede9fe;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.salary-attendance-absent {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
 }
 
 .salary-employee-info {
