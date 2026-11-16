@@ -1,9 +1,11 @@
+import type { ChangeEvent } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { initials } from '../lib/companyColor';
 import { resolveGarmentDaysDraft } from '../lib/salary-draft';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
+import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import {
   IconCheck,
@@ -181,12 +183,20 @@ function statusLabel(status: Status | null): string {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
+function hasSalaryDraftChanges(item: SalaryEmployee): boolean {
+  const original = toDraft(item.salary, item.employee);
+  return (Object.keys(original) as (keyof SalaryDraft)[]).some(
+    (field) => item.draft[field] !== original[field],
+  );
+}
+
 export default function SalariesPage() {
   const toast = useToast();
 
   const [period, setPeriod] = useState(currentPeriod());
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [employeeQuery, setEmployeeQuery] = useState('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
 
   const [employees, setEmployees] = useState<SalaryEmployee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -354,10 +364,15 @@ export default function SalariesPage() {
   async function updateStatus(item: SalaryEmployee, status: Status) {
     if (!item.salary) return;
 
-    if (
-      status === 'cancelled' &&
-      !window.confirm(`Cancel the salary entry for ${item.employee.fullName}?`)
-    ) {
+    const hasUnsavedChanges = hasSalaryDraftChanges(item);
+    const confirmation =
+      status === 'cancelled'
+        ? `Cancel the salary entry for ${item.employee.fullName}?${hasUnsavedChanges ? ' Unsaved edits will be discarded.' : ''}`
+        : hasUnsavedChanges
+          ? 'Discard unsaved salary edits and continue?'
+          : null;
+
+    if (confirmation && !window.confirm(confirmation)) {
       return;
     }
 
@@ -385,8 +400,9 @@ export default function SalariesPage() {
   async function deleteSalary(item: SalaryEmployee) {
     if (!item.salary || item.salary.status === 'paid') return;
 
+    const hasUnsavedChanges = hasSalaryDraftChanges(item);
     const confirmed = window.confirm(
-      `Delete the salary entry for ${item.employee.fullName}? This cannot be undone.`,
+      `Delete the salary entry for ${item.employee.fullName}? This cannot be undone.${hasUnsavedChanges ? ' Unsaved edits will also be discarded.' : ''}`,
     );
 
     if (!confirmed) return;
@@ -397,6 +413,7 @@ export default function SalariesPage() {
       await api.del(`/salaries/${item.salary.id}`);
 
       toast.success('Salary entry deleted.');
+      setSelectedEmployeeId(null);
       await loadData(false);
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, 'Failed to delete salary'));
@@ -439,12 +456,53 @@ export default function SalariesPage() {
     return counts;
   }, [employees]);
 
-  const hasDraftChanges = employees.some(({ employee, salary, draft }) => {
-    const original = toDraft(salary, employee);
-    return (Object.keys(original) as (keyof SalaryDraft)[]).some(
-      (field) => draft[field] !== original[field],
+  const hasDraftChanges = employees.some(hasSalaryDraftChanges);
+
+  const selectedEmployee = employees.find(
+    (item) => item.employee.id === selectedEmployeeId,
+  ) ?? null;
+
+  function discardDraft(employeeId: string) {
+    setEmployees((previous) =>
+      previous.map((item) =>
+        item.employee.id === employeeId
+          ? { ...item, draft: toDraft(item.salary, item.employee) }
+          : item,
+      ),
     );
-  });
+  }
+
+  function openSalaryEditor(employeeId: string) {
+    if (employeeId === selectedEmployeeId) return;
+
+    const currentItem = employees.find(
+      (item) => item.employee.id === selectedEmployeeId,
+    );
+    if (currentItem && hasSalaryDraftChanges(currentItem)) {
+      if (!window.confirm('Discard unsaved salary changes and open another employee?')) {
+        return;
+      }
+      discardDraft(currentItem.employee.id);
+    }
+
+    setSelectedEmployeeId(employeeId);
+  }
+
+  function closeSalaryEditor() {
+    if (!selectedEmployeeId) return;
+
+    const item = employees.find(
+      (employee) => employee.employee.id === selectedEmployeeId,
+    );
+    if (item && hasSalaryDraftChanges(item)) {
+      if (!window.confirm('Discard unsaved salary changes and close this salary?')) {
+        return;
+      }
+      discardDraft(item.employee.id);
+    }
+
+    setSelectedEmployeeId(null);
+  }
 
   function changePeriod(nextPeriod: string) {
     if (!nextPeriod || nextPeriod === period) return;
@@ -456,13 +514,16 @@ export default function SalariesPage() {
       return;
     }
 
+    setSelectedEmployeeId(null);
     setPeriod(nextPeriod);
   }
 
   const totals = useMemo(() => {
     const result = {
       paid: 0,
+      paidCount: 0,
       unpaid: 0,
+      unpaidCount: 0,
       cancelled: 0,
       saved: 0,
       notSaved: 0,
@@ -480,9 +541,15 @@ export default function SalariesPage() {
 
       const amount = moneyCents(item.salary.amount);
 
-      if (item.salary.status === 'paid') result.paid += amount;
-      else if (item.salary.status === 'unpaid') result.unpaid += amount;
-      else result.cancelled += amount;
+      if (item.salary.status === 'paid') {
+        result.paid += amount;
+        result.paidCount++;
+      } else if (item.salary.status === 'unpaid') {
+        result.unpaid += amount;
+        result.unpaidCount++;
+      } else {
+        result.cancelled += amount;
+      }
     }
 
     return result;
@@ -496,7 +563,22 @@ export default function SalariesPage() {
     { value: 'cancelled', label: 'Cancelled' },
   ];
 
+  const selectedIsBusy = selectedEmployee
+    ? savingId === selectedEmployee.employee.id ||
+      updatingId === selectedEmployee.employee.id ||
+      deletingId === selectedEmployee.employee.id
+    : false;
+  const selectedIsPaid = selectedEmployee?.salary?.status === 'paid';
+  const selectedDaysTotal = selectedEmployee
+    ? Number(selectedEmployee.draft.fullDays) +
+      Number(selectedEmployee.draft.halfDays) +
+      Number(selectedEmployee.draft.garmentDays)
+    : 0;
+  const selectedHasInvalidDayTotal =
+    Number.isFinite(selectedDaysTotal) && selectedDaysTotal > 31;
+
   return (
+    <>
     <div className="salary-page space-y-6">
       <PageHeader
         title="Salaries"
@@ -579,33 +661,41 @@ export default function SalariesPage() {
         </div>
       </section>
 
-      <section className="salary-summary-grid">
+      <section className="salary-summary-grid" aria-label="Payroll summary">
         <article className="salary-summary-card salary-summary-paid">
-          <span className="salary-summary-label">Paid</span>
+          <span className="salary-summary-icon"><IconCheck size={16} /></span>
+          <span className="salary-summary-label">Paid this month</span>
           <strong>{formatMoney(totals.paid)}</strong>
-          <span className="salary-summary-caption">Completed payments</span>
+          <span className="salary-summary-caption">
+            {totals.paidCount} {totals.paidCount === 1 ? 'employee' : 'employees'} paid
+          </span>
         </article>
 
         <article className="salary-summary-card salary-summary-unpaid">
-          <span className="salary-summary-label">Unpaid</span>
+          <span className="salary-summary-icon"><IconWarning size={16} /></span>
+          <span className="salary-summary-label">Awaiting payment</span>
           <strong>{formatMoney(totals.unpaid)}</strong>
-          <span className="salary-summary-caption">Awaiting payment</span>
+          <span className="salary-summary-caption">
+            {totals.unpaidCount} {totals.unpaidCount === 1 ? 'salary' : 'salaries'} unpaid
+          </span>
         </article>
 
         <article className="salary-summary-card salary-summary-pending">
-          <span className="salary-summary-label">Not saved</span>
+          <span className="salary-summary-icon"><IconReceipt size={16} /></span>
+          <span className="salary-summary-label">Not prepared</span>
           <strong>{totals.notSaved}</strong>
-          <span className="salary-summary-caption">Employees without entries</span>
+          <span className="salary-summary-caption">Employees without a salary entry</span>
         </article>
 
         <article className="salary-summary-card salary-summary-projected">
-          <span className="salary-summary-label">Unsaved estimate</span>
+          <span className="salary-summary-icon"><IconCalendar size={16} /></span>
+          <span className="salary-summary-label">Draft estimate</span>
           <strong>{formatMoney(totals.projected)}</strong>
-          <span className="salary-summary-caption">Based on current draft values</span>
+          <span className="salary-summary-caption">For unprepared salaries only</span>
         </article>
       </section>
 
-      <section className="salary-sheet card">
+      <section className="salary-sheet card" aria-busy={loading}>
         <div className="salary-sheet-header">
           <div>
             <h2>Monthly salary sheet</h2>
@@ -626,7 +716,11 @@ export default function SalariesPage() {
           </label>
         </div>
 
-        <div className="salary-status-filters" aria-label="Filter employees by salary status">
+        <div
+          className="salary-status-filters"
+          role="group"
+          aria-label="Filter employees by salary status"
+        >
           {statusOptions.map((option) => (
             <button
               key={option.value}
@@ -640,6 +734,9 @@ export default function SalariesPage() {
             </button>
           ))}
         </div>
+        <p className="salary-mobile-hint">
+          Scroll the salary sheet horizontally to reach attendance, rates, totals and actions.
+        </p>
 
         {loading ? (
           <div className="salary-loading">
@@ -675,43 +772,33 @@ export default function SalariesPage() {
           />
         ) : (
           <div className="salary-table-scroll">
-            <table className="salary-table">
+            <table className="salary-table" aria-label={`${periodLabel(period)} salary sheet`}>
               <thead>
                 <tr>
-                  <th className="salary-employee-column">Employee</th>
-                  <th>Full days</th>
-                  <th>Half days</th>
-                  <th>Garment days</th>
-                  <th>Full-day rate</th>
-                  <th>Half-day rate</th>
-                  <th>Garment-day rate</th>
-                  <th>Bonus</th>
-                  <th className="salary-total-column">Total</th>
+                  <th>Employee</th>
+                  <th>Attendance</th>
+                  <th className="salary-total-column">Salary amount</th>
                   <th>Status</th>
-                  <th className="salary-actions-column">Actions</th>
+                  <th className="salary-actions-column">Salary details</th>
                 </tr>
               </thead>
 
               <tbody>
                 {filteredEmployees.map((item) => {
                   const { employee, salary, draft } = item;
-                  const isPaid = salary?.status === 'paid';
-                  const isSaving = savingId === employee.id;
-                  const isUpdating = updatingId === employee.id;
-                  const isDeleting = deletingId === employee.id;
-                  const isBusy = isSaving || isUpdating || isDeleting;
-                  const totalCents = calculateCents(draft);
-                  const invalidDayTotal =
-                    (Number(draft.fullDays) || 0) +
-                    (Number(draft.halfDays) || 0) +
-                    (Number(draft.garmentDays) || 0) > 31;
+                  const isDraftChanged = hasSalaryDraftChanges(item);
+                  const totalCents =
+                    salary && !isDraftChanged
+                      ? moneyCents(salary.amount)
+                      : calculateCents(draft);
 
                   return (
                     <tr
                       key={employee.id}
-                      className={isPaid ? 'salary-row-paid' : ''}
+                      className={`salary-table-row ${salary?.status === 'paid' ? 'salary-row-paid' : ''}`}
+                      onClick={() => openSalaryEditor(employee.id)}
                     >
-                      <td className="salary-employee-column">
+                      <td>
                         <div className="salary-employee-info">
                           <span className="salary-employee-avatar">
                             {initials(employee.fullName)}
@@ -721,159 +808,31 @@ export default function SalariesPage() {
                               {employee.fullName}
                             </span>
                             <span className="salary-employee-meta block">
-                              {employee.employeeNumber}
-                              {employee.jobTitle ? ` · ${employee.jobTitle}` : ''}
+                              No. {employee.employeeNumber}
                             </span>
-                            <span
-                              className="salary-attendance-meta"
-                              aria-label={`Attendance summary: ${employee.summary.fullDays} full days, ${employee.summary.halfDays} half days, ${employee.summary.garmentDays} garment days, ${employee.summary.absentDays} absent days`}
-                            >
-                              <span className="salary-attendance-chip salary-attendance-full">
-                                {employee.summary.fullDays} full
-                              </span>
-                              <span className="salary-attendance-chip salary-attendance-half">
-                                {employee.summary.halfDays} half
-                              </span>
-                              <span className="salary-attendance-chip salary-attendance-garment">
-                                {employee.summary.garmentDays} garment
-                              </span>
-                              <span className="salary-attendance-chip salary-attendance-absent">
-                                {employee.summary.absentDays} absent
-                              </span>
+                            <span className="salary-employee-job block">
+                              {employee.jobTitle || 'No job title'}
                             </span>
                           </span>
                         </div>
                       </td>
 
                       <td>
-                        <input
-                          aria-label={`${employee.fullName} full days`}
-                          className="salary-number-input salary-day-input"
-                          type="number"
-                          min="0"
-                          max="31"
-                          step="1"
-                          value={draft.fullDays}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'fullDays', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} half days`}
-                          className="salary-number-input salary-day-input"
-                          type="number"
-                          min="0"
-                          max="31"
-                          step="1"
-                          value={draft.halfDays}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'halfDays', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} garment days`}
-                          className="salary-number-input salary-day-input"
-                          type="number"
-                          min="0"
-                          max="31"
-                          step="1"
-                          value={draft.garmentDays}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'garmentDays', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} full-day rate`}
-                          className="salary-number-input salary-money-input"
-                          type="number"
-                          min="0"
-                          max="9999999999.99"
-                          step="0.01"
-                          placeholder="0.00"
-                          value={draft.fullDayRate}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'fullDayRate', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} half-day rate`}
-                          className="salary-number-input salary-money-input"
-                          type="number"
-                          min="0"
-                          max="9999999999.99"
-                          step="0.01"
-                          placeholder="0.00"
-                          value={draft.halfDayRate}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'halfDayRate', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} garment-day rate`}
-                          className="salary-number-input salary-money-input"
-                          type="number"
-                          min="0"
-                          max="9999999999.99"
-                          step="0.01"
-                          placeholder="0.00"
-                          value={draft.garmentDayRate}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'garmentDayRate', event.target.value)
-                          }
-                        />
-                      </td>
-
-                      <td>
-                        <input
-                          aria-label={`${employee.fullName} bonus`}
-                          className="salary-number-input salary-money-input"
-                          type="number"
-                          min="0"
-                          max="9999999999.99"
-                          step="0.01"
-                          placeholder="0.00"
-                          value={draft.bonus}
-                          disabled={isPaid || isBusy}
-                          onChange={(event) =>
-                            updateDraft(employee.id, 'bonus', event.target.value)
-                          }
-                        />
+                        <div
+                          className="salary-attendance-summary"
+                          aria-label={`Attendance summary: ${employee.summary.fullDays} full days, ${employee.summary.halfDays} half days, ${employee.summary.garmentDays} garment days, ${employee.summary.absentDays} absent days`}
+                        >
+                          <span className="salary-attendance-chip salary-attendance-full">{employee.summary.fullDays} full</span>
+                          <span className="salary-attendance-chip salary-attendance-half">{employee.summary.halfDays} half</span>
+                          <span className="salary-attendance-chip salary-attendance-garment">{employee.summary.garmentDays} garment</span>
+                          <span className="salary-attendance-chip salary-attendance-absent">{employee.summary.absentDays} absent</span>
+                        </div>
                       </td>
 
                       <td className="salary-total-column">
-                        <strong className="salary-total-value">
-                          {formatMoney(totalCents)}
-                        </strong>
-                        <span className="salary-total-caption">{salary ? 'Live total' : 'Preview'}</span>
-                        <span className="salary-breakdown">
-                          {draft.fullDays} × {formatMoney(moneyCents(draft.fullDayRate))} = {formatMoney((Number(draft.fullDays) || 0) * moneyCents(draft.fullDayRate))}
-                          <br />
-                          {draft.halfDays} × {formatMoney(moneyCents(draft.halfDayRate))} = {formatMoney((Number(draft.halfDays) || 0) * moneyCents(draft.halfDayRate))}
-                          <br />
-                          {draft.garmentDays} × {formatMoney(moneyCents(draft.garmentDayRate))} = {formatMoney((Number(draft.garmentDays) || 0) * moneyCents(draft.garmentDayRate))}
-                          <br />
-                          Bonus {formatMoney(moneyCents(draft.bonus))}
+                        <strong className="salary-total-value">{formatMoney(totalCents)}</strong>
+                        <span className="salary-total-caption">
+                          {isDraftChanged || !salary ? 'Draft estimate' : 'Saved amount'}
                         </span>
                       </td>
 
@@ -885,84 +844,20 @@ export default function SalariesPage() {
                           {salary?.status === 'cancelled' && <IconX size={12} />}
                           {statusLabel(salary?.status ?? null)}
                         </span>
-                        {invalidDayTotal && (
-                          <span className="salary-validation-hint">
-                            Maximum 31 days
-                          </span>
-                        )}
                       </td>
 
                       <td className="salary-actions-column">
-                        <div className="salary-row-actions">
-                          {!isPaid && (
-                            <button
-                              type="button"
-                              className="btn-primary btn-sm"
-                              disabled={isBusy || invalidDayTotal}
-                              onClick={() => void saveSalary(item)}
-                            >
-                              {isSaving ? 'Saving…' : salary ? 'Save' : 'Add salary'}
-                            </button>
-                          )}
-
-                          {salary?.status === 'unpaid' && (
-                            <button
-                              type="button"
-                              className="btn-secondary btn-sm"
-                              disabled={isBusy}
-                              onClick={() => void updateStatus(item, 'paid')}
-                            >
-                              <IconCheck size={13} />
-                              Pay
-                            </button>
-                          )}
-
-                          {salary?.status === 'paid' && (
-                            <button
-                              type="button"
-                              className="btn-secondary btn-sm"
-                              disabled={isBusy}
-                              onClick={() => void updateStatus(item, 'unpaid')}
-                            >
-                              Unmark
-                            </button>
-                          )}
-
-                          {salary?.status === 'cancelled' && (
-                            <button
-                              type="button"
-                              className="btn-secondary btn-sm"
-                              disabled={isBusy}
-                              onClick={() => void updateStatus(item, 'unpaid')}
-                            >
-                              Restore
-                            </button>
-                          )}
-
-                          {salary && salary.status !== 'cancelled' && (
-                            <button
-                              type="button"
-                              className="btn-ghost btn-sm"
-                              disabled={isBusy || isPaid}
-                              onClick={() => void updateStatus(item, 'cancelled')}
-                              title="Cancel salary"
-                            >
-                              <IconX size={14} />
-                            </button>
-                          )}
-
-                          {salary && salary.status !== 'paid' && (
-                            <button
-                              type="button"
-                              className="btn-ghost btn-sm salary-delete-button"
-                              disabled={isBusy}
-                              onClick={() => void deleteSalary(item)}
-                              title="Delete salary entry"
-                            >
-                              <IconTrash size={14} />
-                            </button>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm salary-open-button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openSalaryEditor(employee.id);
+                          }}
+                        >
+                          {salary?.status === 'paid' ? 'View salary' : salary ? 'Edit salary' : 'Prepare salary'}
+                          <IconChevronRight size={14} />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -982,6 +877,338 @@ export default function SalariesPage() {
             </span>
           </div>
         )}
+      </section>
+    </div>
+    <Modal
+      open={Boolean(selectedEmployee)}
+      onClose={closeSalaryEditor}
+      title={selectedEmployee?.salary ? 'Salary details' : 'Prepare salary'}
+      description={`Monthly payroll · ${periodLabel(period)}`}
+      size="xl"
+      closeDisabled={selectedIsBusy}
+      footer={selectedEmployee ? (
+        <div className="salary-editor-footer">
+          <div className="salary-editor-management-actions">
+            {selectedEmployee.salary?.status === 'unpaid' && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={selectedIsBusy}
+                onClick={() => void updateStatus(selectedEmployee, 'paid')}
+              >
+                <IconCheck size={14} /> Mark paid
+              </button>
+            )}
+            {selectedEmployee.salary?.status === 'paid' && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={selectedIsBusy}
+                onClick={() => void updateStatus(selectedEmployee, 'unpaid')}
+              >
+                Mark unpaid
+              </button>
+            )}
+            {selectedEmployee.salary?.status === 'cancelled' && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={selectedIsBusy}
+                onClick={() => void updateStatus(selectedEmployee, 'unpaid')}
+              >
+                Restore
+              </button>
+            )}
+            {selectedEmployee.salary && selectedEmployee.salary.status !== 'cancelled' && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                disabled={selectedIsBusy || selectedIsPaid}
+                onClick={() => void updateStatus(selectedEmployee, 'cancelled')}
+              >
+                Cancel salary
+              </button>
+            )}
+            {selectedEmployee.salary && !selectedIsPaid && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm salary-delete-button"
+                disabled={selectedIsBusy}
+                onClick={() => void deleteSalary(selectedEmployee)}
+              >
+                <IconTrash size={14} /> Delete
+              </button>
+            )}
+          </div>
+          <div className="salary-editor-form-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={closeSalaryEditor}
+              disabled={selectedIsBusy}
+            >
+              {selectedIsPaid ? 'Close' : 'Cancel'}
+            </button>
+            {!selectedIsPaid && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void saveSalary(selectedEmployee)}
+                disabled={selectedIsBusy || selectedHasInvalidDayTotal}
+              >
+                {savingId === selectedEmployee.employee.id ? 'Saving…' : 'Save salary'}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
+    >
+      {selectedEmployee && (
+        <SalaryEditor
+          item={selectedEmployee}
+          period={period}
+          readOnly={selectedIsPaid}
+          busy={selectedIsBusy}
+          invalidDayTotal={selectedHasInvalidDayTotal}
+          updateDraft={updateDraft}
+        />
+      )}
+    </Modal>
+    </>
+  );
+}
+
+function SalaryEditor({
+  item,
+  period,
+  readOnly,
+  busy,
+  invalidDayTotal,
+  updateDraft,
+}: {
+  item: SalaryEmployee;
+  period: string;
+  readOnly: boolean;
+  busy: boolean;
+  invalidDayTotal: boolean;
+  updateDraft: (employeeId: string, field: keyof SalaryDraft, value: string) => void;
+}) {
+  const { employee, salary, draft } = item;
+  const fullPay = (Number(draft.fullDays) || 0) * moneyCents(draft.fullDayRate);
+  const halfPay = (Number(draft.halfDays) || 0) * moneyCents(draft.halfDayRate);
+  const garmentPay = (Number(draft.garmentDays) || 0) * moneyCents(draft.garmentDayRate);
+  const bonusPay = moneyCents(draft.bonus);
+  const total = calculateCents(draft);
+  const update = (field: keyof SalaryDraft) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    updateDraft(employee.id, field, event.target.value);
+
+  return (
+    <div className="salary-editor">
+      {readOnly && (
+        <div className="salary-readonly-notice">
+          <IconCheck size={16} />
+          This salary is marked paid. Salary details are read-only.
+        </div>
+      )}
+
+      <section className="salary-editor-section">
+        <div className="salary-editor-section-heading">
+          <span>01</span>
+          <div>
+            <h3>Employee information</h3>
+            <p>Payroll record for {periodLabel(period)}</p>
+          </div>
+        </div>
+        <div className="salary-editor-employee">
+          <div className="salary-editor-employee-avatar">{initials(employee.fullName)}</div>
+          <div className="min-w-0">
+            <strong>{employee.fullName}</strong>
+            <p>{employee.employeeNumber} <span>·</span> {employee.jobTitle || 'No job title'}</p>
+          </div>
+          <span className={`salary-status salary-status-${salary?.status ?? 'new'}`}>
+            {statusLabel(salary?.status ?? null)}
+          </span>
+        </div>
+      </section>
+
+      <section className="salary-editor-section">
+        <div className="salary-editor-section-heading">
+          <span>02</span>
+          <div>
+            <h3>Attendance details</h3>
+            <p>Update payable days; absences are shown from attendance records.</p>
+          </div>
+        </div>
+        <div className="salary-editor-fields salary-editor-attendance-fields">
+          <label className="salary-editor-field">
+            Full days
+            <input
+              className="form-input"
+              type="number"
+              min="0"
+              max="31"
+              step="1"
+              value={draft.fullDays}
+              disabled={readOnly || busy}
+              onChange={update('fullDays')}
+            />
+          </label>
+          <label className="salary-editor-field">
+            Half days
+            <input
+              className="form-input"
+              type="number"
+              min="0"
+              max="31"
+              step="1"
+              value={draft.halfDays}
+              disabled={readOnly || busy}
+              onChange={update('halfDays')}
+            />
+          </label>
+          <label className="salary-editor-field">
+            Garment days
+            <input
+              className="form-input"
+              type="number"
+              min="0"
+              max="31"
+              step="1"
+              value={draft.garmentDays}
+              disabled={readOnly || busy}
+              onChange={update('garmentDays')}
+            />
+          </label>
+          <div className="salary-editor-field salary-editor-absent">
+            <span>Absent days</span>
+            <strong>{employee.summary.absentDays}</strong>
+          </div>
+        </div>
+        {invalidDayTotal && (
+          <p className="salary-validation-hint">Full, half, and garment days cannot exceed 31 combined.</p>
+        )}
+      </section>
+
+      <section className="salary-editor-section">
+        <div className="salary-editor-section-heading">
+          <span>03</span>
+          <div>
+            <h3>Salary rates</h3>
+            <p>Enter the applicable rate and any additional bonus.</p>
+          </div>
+        </div>
+        <div className="salary-editor-fields">
+          <label className="salary-editor-field">
+            Full-day rate
+            <span className="salary-editor-input-prefix">
+              <span>Rs.</span>
+              <input
+                className="form-input"
+                type="number"
+                min="0"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="0.00"
+                value={draft.fullDayRate}
+                disabled={readOnly || busy}
+                onChange={update('fullDayRate')}
+              />
+            </span>
+          </label>
+          <label className="salary-editor-field">
+            Half-day rate
+            <span className="salary-editor-input-prefix">
+              <span>Rs.</span>
+              <input
+                className="form-input"
+                type="number"
+                min="0"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="0.00"
+                value={draft.halfDayRate}
+                disabled={readOnly || busy}
+                onChange={update('halfDayRate')}
+              />
+            </span>
+          </label>
+          <label className="salary-editor-field">
+            Garment-day rate
+            <span className="salary-editor-input-prefix">
+              <span>Rs.</span>
+              <input
+                className="form-input"
+                type="number"
+                min="0"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="0.00"
+                value={draft.garmentDayRate}
+                disabled={readOnly || busy}
+                onChange={update('garmentDayRate')}
+              />
+            </span>
+          </label>
+          <label className="salary-editor-field">
+            Bonus
+            <span className="salary-editor-input-prefix">
+              <span>Rs.</span>
+              <input
+                className="form-input"
+                type="number"
+                min="0"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="0.00"
+                value={draft.bonus}
+                disabled={readOnly || busy}
+                onChange={update('bonus')}
+              />
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="salary-editor-calculation">
+        <div className="salary-editor-section-heading">
+          <span>04</span>
+          <div>
+            <h3>Salary calculation</h3>
+            <p>Live estimate calculated using integer cents.</p>
+          </div>
+        </div>
+        <dl className="salary-calculation-lines">
+          <div><dt>{draft.fullDays || 0} full days × {formatMoney(moneyCents(draft.fullDayRate))}</dt><dd>{formatMoney(fullPay)}</dd></div>
+          <div><dt>{draft.halfDays || 0} half days × {formatMoney(moneyCents(draft.halfDayRate))}</dt><dd>{formatMoney(halfPay)}</dd></div>
+          <div><dt>{draft.garmentDays || 0} garment days × {formatMoney(moneyCents(draft.garmentDayRate))}</dt><dd>{formatMoney(garmentPay)}</dd></div>
+          <div><dt>Bonus</dt><dd>{formatMoney(bonusPay)}</dd></div>
+        </dl>
+        <div className="salary-calculation-total">
+          <span>{salary ? 'Salary total' : 'Estimated salary total'}</span>
+          <strong>{formatMoney(total)}</strong>
+        </div>
+      </section>
+
+      <section className="salary-editor-section">
+        <div className="salary-editor-section-heading">
+          <span>05</span>
+          <div>
+            <h3>Notes</h3>
+            <p>Optional notes for this salary entry.</p>
+          </div>
+        </div>
+        <label className="salary-editor-field">
+          <span className="sr-only">Salary notes</span>
+          <textarea
+            className="form-input salary-editor-notes"
+            rows={3}
+            maxLength={2000}
+            value={draft.notes}
+            disabled={readOnly || busy}
+            onChange={(event) => updateDraft(employee.id, 'notes', event.target.value)}
+            placeholder="Add an optional note..."
+          />
+        </label>
       </section>
     </div>
   );
