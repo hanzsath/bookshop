@@ -211,12 +211,12 @@ export default function Sidebar({
     <aside
       aria-hidden={isMobile && !mobileOpen}
       hidden={isMobile && !mobileOpen}
-      className={`app-sidebar relative z-40 flex h-screen shrink-0 flex-col
+      className={`app-sidebar relative z-40 flex h-dvh shrink-0 flex-col
         overflow-visible border-r transition-[width,background-color,border-color,transform]
         duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]
         ${
           isMobile
-            ? `fixed inset-y-0 left-0 z-[60] h-dvh w-[min(18rem,calc(100vw-3rem))] shadow-pop ${
+            ? `fixed inset-y-0 left-0 z-[60] w-[min(18rem,calc(100vw-3rem))] shadow-pop ${
                 mobileOpen ? 'translate-x-0' : '-translate-x-full'
               }`
             : open
