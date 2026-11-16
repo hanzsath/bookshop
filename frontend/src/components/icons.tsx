@@ -123,6 +123,12 @@ export const IconTrash = (p: IconProps) => (
   </svg>
 );
 
+export const IconEdit = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="m16 4 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" />
+  </svg>
+);
+
 export const IconLogout = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
