@@ -1011,7 +1011,7 @@ function SalaryEditor({
         </div>
       )}
 
-      <section className="salary-editor-section">
+      <section className="salary-editor-section salary-editor-employee-section">
         <div className="salary-editor-section-heading">
           <span>01</span>
           <div>
@@ -1026,12 +1026,15 @@ function SalaryEditor({
             <p>{employee.employeeNumber} <span>·</span> {employee.jobTitle || 'No job title'}</p>
           </div>
           <span className={`salary-status salary-status-${salary?.status ?? 'new'}`}>
+            {salary?.status === 'paid' && <IconCheck size={13} />}
+            {salary?.status === 'unpaid' && <IconWarning size={13} />}
+            {salary?.status === 'cancelled' && <IconX size={13} />}
             {statusLabel(salary?.status ?? null)}
           </span>
         </div>
       </section>
 
-      <section className="salary-editor-section">
+      <section className="salary-editor-section salary-editor-attendance-section">
         <div className="salary-editor-section-heading">
           <span>02</span>
           <div>
@@ -1040,8 +1043,8 @@ function SalaryEditor({
           </div>
         </div>
         <div className="salary-editor-fields salary-editor-attendance-fields">
-          <label className="salary-editor-field">
-            Full days
+          <label className="salary-editor-field salary-editor-attendance-full">
+            <span>Full days</span>
             <input
               className="form-input"
               type="number"
@@ -1053,8 +1056,8 @@ function SalaryEditor({
               onChange={update('fullDays')}
             />
           </label>
-          <label className="salary-editor-field">
-            Half days
+          <label className="salary-editor-field salary-editor-attendance-half">
+            <span>Half days</span>
             <input
               className="form-input"
               type="number"
@@ -1066,8 +1069,8 @@ function SalaryEditor({
               onChange={update('halfDays')}
             />
           </label>
-          <label className="salary-editor-field">
-            Garment days
+          <label className="salary-editor-field salary-editor-attendance-garment">
+            <span>Garment days</span>
             <input
               className="form-input"
               type="number"
@@ -1079,7 +1082,7 @@ function SalaryEditor({
               onChange={update('garmentDays')}
             />
           </label>
-          <div className="salary-editor-field salary-editor-absent">
+          <div className="salary-editor-field salary-editor-absent salary-editor-attendance-absent">
             <span>Absent days</span>
             <strong>{employee.summary.absentDays}</strong>
           </div>
@@ -1089,7 +1092,7 @@ function SalaryEditor({
         )}
       </section>
 
-      <section className="salary-editor-section">
+      <section className="salary-editor-section salary-editor-rates-section">
         <div className="salary-editor-section-heading">
           <span>03</span>
           <div>
@@ -1169,7 +1172,7 @@ function SalaryEditor({
         </div>
       </section>
 
-      <section className="salary-editor-calculation">
+      <section className="salary-editor-calculation salary-editor-calculation-section">
         <div className="salary-editor-section-heading">
           <span>04</span>
           <div>
@@ -1189,7 +1192,7 @@ function SalaryEditor({
         </div>
       </section>
 
-      <section className="salary-editor-section">
+      <section className="salary-editor-section salary-editor-notes-section">
         <div className="salary-editor-section-heading">
           <span>05</span>
           <div>

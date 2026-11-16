@@ -605,30 +605,37 @@
 
 .salary-status {
   display: inline-flex;
+  min-height: 26px;
   align-items: center;
-  gap: 4px;
-  border-radius: 6px;
-  padding: 5px 7px;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 4px 10px;
   font-size: 10px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .salary-status-paid {
-  background: #dcfce7;
-  color: #166534;
+  border-color: #b7e4ca;
+  background: linear-gradient(135deg, #edfff4, #dff7e9);
+  color: #17613e;
 }
 
 .salary-status-unpaid {
-  background: #fef3c7;
-  color: #92400e;
+  border-color: #f0d99b;
+  background: linear-gradient(135deg, #fff9e9, #fff0c8);
+  color: #8a5708;
 }
 
 .salary-status-cancelled {
+  border-color: #e2e8f0;
   background: #f1f5f9;
   color: #64748b;
 }
 
 .salary-status-new {
+  border-color: #dfe3fb;
   background: #eef2ff;
   color: #4338ca;
 }
@@ -838,16 +845,17 @@
 
 .salary-editor {
   display: grid;
-  gap: 14px;
+  gap: 18px;
 }
 
 .salary-editor-section,
 .salary-editor-calculation {
   min-width: 0;
-  border: 1px solid #e6ebf1;
-  border-radius: 13px;
+  border: 1px solid #e3eaf0;
+  border-radius: 16px;
   background: #fff;
-  padding: 16px;
+  padding: 20px;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 3%);
 }
 
 .salary-editor-section-heading {
@@ -886,17 +894,18 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 11px;
-  margin-top: 14px;
-  border-radius: 10px;
-  background: #f8fafc;
-  padding: 12px;
+  gap: 14px;
+  margin-top: 18px;
+  border: 1px solid #e8eef3;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #f5faf7, #f8fafc 55%, #f6f8fc);
+  padding: 16px;
 }
 
 .salary-editor-employee-avatar {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 48px;
+  height: 48px;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid #dce8e5;
@@ -930,21 +939,21 @@
 .salary-readonly-notice {
   display: flex;
   align-items: center;
-  gap: 8px;
-  border: 1px solid #d8ece1;
-  border-radius: 10px;
-  background: #f0f8f3;
-  padding: 10px 12px;
+  gap: 10px;
+  border: 1px solid #b7e4ca;
+  border-radius: 13px;
+  background: linear-gradient(110deg, #effcf4, #f7fcf8);
+  padding: 13px 16px;
   color: #276247;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .salary-editor-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 14px;
+  gap: 14px;
+  margin-top: 18px;
 }
 
 .salary-editor-attendance-fields {
@@ -955,16 +964,51 @@
   display: grid;
   min-width: 0;
   align-content: start;
-  gap: 6px;
+  gap: 8px;
   color: #475569;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .salary-editor-field .form-input {
   min-width: 0;
-  font-size: 13px;
+  min-height: 46px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.salary-editor-attendance-full,
+.salary-editor-attendance-half,
+.salary-editor-attendance-garment,
+.salary-editor-attendance-absent {
+  border-top: 3px solid transparent;
+  border-radius: 10px;
+  background: #fbfcfd;
+  padding: 10px;
+}
+
+.salary-editor-attendance-full {
+  border-top-color: #16a36a;
+  background: #f2fbf6;
+}
+
+.salary-editor-attendance-half {
+  border-top-color: #4381e6;
+  background: #f3f7ff;
+}
+
+.salary-editor-attendance-garment {
+  border-top-color: #8956d7;
+  background: #f8f5ff;
+}
+
+.salary-editor-attendance-absent {
+  border-top-color: #e06b70;
+  background: #fff6f6;
+}
+
+.salary-editor-attendance-absent strong {
+  background: rgb(255 255 255 / 75%);
 }
 
 .salary-editor-absent strong {
@@ -1001,8 +1045,8 @@
 }
 
 .salary-editor-calculation {
-  border-color: #dcebe3;
-  background: #f8fbf9;
+  border-color: #cfe7d9;
+  background: linear-gradient(145deg, #f4fbf7, #fbfdfb);
 }
 
 .salary-calculation-lines {
@@ -1041,7 +1085,7 @@
 
 .salary-calculation-total strong {
   color: #145c42;
-  font-size: 19px;
+  font-size: 23px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1066,6 +1110,56 @@
   gap: 7px;
 }
 
+.modal-panel:has(.salary-editor) {
+  width: min(1120px, calc(100vw - 48px));
+  max-width: 1120px;
+  max-height: calc(100dvh - 40px);
+  border-radius: 20px;
+}
+
+.modal-panel:has(.salary-editor) > div:first-child {
+  padding: 20px 28px;
+}
+
+.modal-panel:has(.salary-editor) > div:first-child > div:first-child > div:first-child {
+  font-size: 19px;
+}
+
+.modal-panel:has(.salary-editor) > div:nth-child(2) {
+  padding: 24px 28px;
+}
+
+.modal-panel:has(.salary-editor) > div:last-child {
+  padding: 14px 28px;
+}
+
+.salary-editor-employee-section {
+  grid-column: 1 / -1;
+}
+
+.salary-status-paid,
+.salary-status-unpaid,
+.salary-status-cancelled,
+.salary-status-new {
+  font-size: 11px;
+}
+
+@media (min-width: 900px) {
+  .salary-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 18px;
+  }
+
+  .salary-readonly-notice {
+    grid-column: 1 / -1;
+  }
+
+  .salary-editor-attendance-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 640px) {
   .fixed:has(.salary-editor) {
     padding: 0 !important;
@@ -1088,7 +1182,19 @@
 
   .salary-editor-section,
   .salary-editor-calculation {
-    padding: 13px;
+    padding: 15px;
+  }
+
+  .modal-panel:has(.salary-editor) {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .modal-panel:has(.salary-editor) > div:first-child,
+  .modal-panel:has(.salary-editor) > div:nth-child(2),
+  .modal-panel:has(.salary-editor) > div:last-child {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 
   .salary-editor-fields,
