@@ -452,6 +452,7 @@ model OtherInvoiceItem {
   nameSiSnapshot String @map("name_si_snapshot") @db.VarChar(200)
 
   quantity         Int
+  marketPriceSnapshot Decimal? @map("market_price_snapshot") @db.Decimal(12, 2)
   unitCostSnapshot Decimal @map("unit_cost_snapshot") @db.Decimal(12, 2)
   unitSellingPrice Decimal @map("unit_selling_price") @db.Decimal(12, 2)
   lineTotal        Decimal @map("line_total") @db.Decimal(12, 2)

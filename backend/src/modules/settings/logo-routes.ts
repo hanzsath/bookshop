@@ -9,6 +9,7 @@ import multer from 'multer';
 import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 
 import { prisma } from '../../config/database.js';
 import { AuthRequest } from '../../middleware/authenticate.js';
@@ -129,6 +130,40 @@ async function getLogoMetadata(): Promise<LogoMetadata | null> {
     size: typeof value.size === 'number' ? value.size : 0,
     updatedAt:
       typeof value.updatedAt === 'string' ? value.updatedAt : '',
+  };
+}
+
+export async function getBusinessLogoForDocument(): Promise<{
+  buffer: Buffer;
+  mimeType: 'image/png' | 'image/jpeg';
+} | null> {
+  const logo = await getLogoMetadata();
+  if (!logo) return null;
+
+  let buffer: Buffer;
+  try {
+    buffer = await readFile(join(LOGO_DIR, logo.filename));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    ) {
+      return null;
+    }
+    throw error;
+  }
+
+  if (logo.mimeType === 'image/webp') {
+    return {
+      buffer: await sharp(buffer).png().toBuffer(),
+      mimeType: 'image/png',
+    };
+  }
+
+  return {
+    buffer,
+    mimeType: logo.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png',
   };
 }
 

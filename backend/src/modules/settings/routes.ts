@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -141,19 +142,23 @@ const DEFAULT_OTHER_INVOICE_SETTINGS = {
   salesPersonName: null,
   businessEmail: null,
   bankAccountDetails: null,
+  bankName: null,
+  bankAccountHolderName: null,
+  bankAccountNumber: null,
   bankBranch: null,
   businessPhone: null,
 };
 
-const OtherInvoiceSettingsSchema = z.object({
+export const OtherInvoiceSettingsSchema = z.object({
   prefix: z
     .string()
     .trim()
     .min(2)
     .max(10)
-    .regex(/^[A-Z0-9]+$/, 'Prefix must contain uppercase letters and numbers only'),
+    .regex(/^[A-Z0-9]+$/, 'Prefix must contain uppercase letters and numbers only')
+    .optional(),
 
-  salesPersonName: z.string().trim().max(120).nullable(),
+  salesPersonName: z.string().trim().max(120).nullable().optional(),
 
   businessEmail: z
     .string()
@@ -161,12 +166,48 @@ const OtherInvoiceSettingsSchema = z.object({
     .max(254)
     .email()
     .nullable()
-    .or(z.literal('')),
+    .or(z.literal(''))
+    .optional(),
 
-  bankAccountDetails: z.string().trim().max(300).nullable(),
-  bankBranch: z.string().trim().max(150).nullable(),
-  businessPhone: z.string().trim().max(50).nullable(),
+  bankAccountDetails: z.string().max(300).nullable().optional(),
+  bankName: z.string().trim().max(150).nullable().optional(),
+  bankAccountHolderName: z.string().trim().max(150).nullable().optional(),
+  bankAccountNumber: z.string().trim().max(100).nullable().optional(),
+  bankBranch: z.string().trim().max(150).nullable().optional(),
+  businessPhone: z.string().trim().max(50).nullable().optional(),
+}).refine((value) => Object.keys(value).length > 0, {
+  message: 'At least one setting must be provided',
 });
+
+export function mergeOtherInvoiceSettings(
+  existing: Prisma.JsonObject,
+  updates: Prisma.InputJsonObject,
+): Prisma.InputJsonObject {
+  return { ...existing, ...updates };
+}
+
+export function normalizeOtherInvoiceSettings(value: unknown) {
+  const stored =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
+  const optionalText = (key: string) =>
+    typeof stored[key] === 'string' ? stored[key] : null;
+
+  return {
+    ...DEFAULT_OTHER_INVOICE_SETTINGS,
+    ...stored,
+    prefix: typeof stored.prefix === 'string' ? stored.prefix : 'KE',
+    salesPersonName: optionalText('salesPersonName'),
+    businessEmail: optionalText('businessEmail'),
+    bankAccountDetails: optionalText('bankAccountDetails'),
+    bankName: optionalText('bankName'),
+    bankAccountHolderName: optionalText('bankAccountHolderName'),
+    bankAccountNumber: optionalText('bankAccountNumber'),
+    bankBranch: optionalText('bankBranch'),
+    businessPhone: optionalText('businessPhone'),
+  };
+}
 
 // GET /api/settings/other-invoices
 router.get(
@@ -177,12 +218,7 @@ router.get(
       where: { key: 'other_invoice_settings' },
     });
 
-    const stored = (setting?.value as Record<string, unknown>) ?? {};
-
-    res.json({
-      ...DEFAULT_OTHER_INVOICE_SETTINGS,
-      ...stored,
-    });
+    res.json(normalizeOtherInvoiceSettings(setting?.value));
   }
 );
 
@@ -192,47 +228,62 @@ router.patch(
   authorize('other-invoices:settings'),
   validate(OtherInvoiceSettingsSchema),
   async (req: AuthRequest, res) => {
-    const payload = {
-      prefix: req.body.prefix,
-      salesPersonName: req.body.salesPersonName || null,
-      businessEmail: req.body.businessEmail || null,
-      bankAccountDetails: req.body.bankAccountDetails || null,
-      bankBranch: req.body.bankBranch || null,
-      businessPhone: req.body.businessPhone || null,
-    };
+    const payload: Record<string, Prisma.InputJsonValue | null> = {};
+    for (const key of [
+      'prefix',
+      'salesPersonName',
+      'businessEmail',
+      'bankAccountDetails',
+      'bankName',
+      'bankAccountHolderName',
+      'bankAccountNumber',
+      'bankBranch',
+      'businessPhone',
+    ] as const) {
+      if (req.body[key] === undefined) continue;
+      const value = req.body[key];
+      payload[key] = typeof value === 'string' && key !== 'bankAccountDetails'
+        ? value.trim() || null
+        : value;
+    }
 
-    const [setting] = await prisma.$transaction([
-      prisma.appSetting.upsert({
+    const setting = await prisma.$transaction(async (tx) => {
+      const current = await tx.appSetting.findUnique({
+        where: { key: 'other_invoice_settings' },
+      });
+      const existingValue =
+        current?.value && typeof current.value === 'object' && !Array.isArray(current.value)
+          ? current.value as Prisma.JsonObject
+          : {};
+      const value = mergeOtherInvoiceSettings(existingValue, payload);
+      const saved = await tx.appSetting.upsert({
         where: { key: 'other_invoice_settings' },
         create: {
           key: 'other_invoice_settings',
-          value: payload,
+          value,
           updatedBy: req.user!.id,
         },
         update: {
-          value: payload,
+          value,
           updatedBy: req.user!.id,
         },
-      }),
+      });
 
-      prisma.auditLog.create({
+      await tx.auditLog.create({
         data: {
           userId: req.user!.id,
           action: 'settings.other_invoice_updated',
           entityType: 'app_setting',
           details: {
-            prefix: payload.prefix,
-            salesPersonName: payload.salesPersonName,
-            businessEmail: payload.businessEmail,
-            bankAccountDetailsIncluded: true,
-            bankBranch: payload.bankBranch,
-            businessPhone: payload.businessPhone,
+            updatedFields: Object.keys(payload),
           },
         },
-      }),
-    ]);
+      });
 
-    res.json(setting.value);
+      return saved;
+    });
+
+    res.json(normalizeOtherInvoiceSettings(setting.value));
   }
 );
 

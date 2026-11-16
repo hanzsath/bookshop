@@ -24,7 +24,9 @@ interface OtherInvoiceSettings {
   prefix: string;
   salesPersonName: string;
   businessEmail: string;
-  bankAccountDetails: string;
+  bankName: string;
+  bankAccountHolderName: string;
+  bankAccountNumber: string;
   bankBranch: string;
   businessPhone: string;
 }
@@ -41,7 +43,9 @@ const EMPTY_OTHER_INVOICE_SETTINGS: OtherInvoiceSettings = {
   prefix: 'KE',
   salesPersonName: '',
   businessEmail: '',
-  bankAccountDetails: '',
+  bankName: '',
+  bankAccountHolderName: '',
+  bankAccountNumber: '',
   bankBranch: '',
   businessPhone: '',
 };
@@ -119,7 +123,9 @@ export default function SettingsPage() {
         prefix: settings.prefix ?? 'KE',
         salesPersonName: settings.salesPersonName ?? '',
         businessEmail: settings.businessEmail ?? '',
-        bankAccountDetails: settings.bankAccountDetails ?? '',
+        bankName: settings.bankName ?? '',
+        bankAccountHolderName: settings.bankAccountHolderName ?? '',
+        bankAccountNumber: settings.bankAccountNumber ?? '',
         bankBranch: settings.bankBranch ?? '',
         businessPhone: settings.businessPhone ?? '',
       });
@@ -177,13 +183,29 @@ export default function SettingsPage() {
     setSavingOtherSettings(true);
 
     try {
-      await api.patch('/settings/other-invoices', {
-        prefix: otherSettings.prefix.trim().toUpperCase(),
-        salesPersonName: otherSettings.salesPersonName.trim() || null,
-        businessEmail: otherSettings.businessEmail.trim() || null,
-        bankAccountDetails: otherSettings.bankAccountDetails.trim() || null,
-        bankBranch: otherSettings.bankBranch.trim() || null,
-        businessPhone: otherSettings.businessPhone.trim() || null,
+      const saved = await api.patch<Partial<OtherInvoiceSettings>>(
+        '/settings/other-invoices',
+        {
+          prefix: otherSettings.prefix.trim().toUpperCase(),
+          salesPersonName: otherSettings.salesPersonName.trim() || null,
+          businessEmail: otherSettings.businessEmail.trim() || null,
+          bankName: otherSettings.bankName.trim() || null,
+          bankAccountHolderName: otherSettings.bankAccountHolderName.trim() || null,
+          bankAccountNumber: otherSettings.bankAccountNumber.trim() || null,
+          bankBranch: otherSettings.bankBranch.trim() || null,
+          businessPhone: otherSettings.businessPhone.trim() || null,
+        },
+      );
+
+      setOtherSettings({
+        prefix: saved.prefix ?? 'KE',
+        salesPersonName: saved.salesPersonName ?? '',
+        businessEmail: saved.businessEmail ?? '',
+        bankName: saved.bankName ?? '',
+        bankAccountHolderName: saved.bankAccountHolderName ?? '',
+        bankAccountNumber: saved.bankAccountNumber ?? '',
+        bankBranch: saved.bankBranch ?? '',
+        businessPhone: saved.businessPhone ?? '',
       });
 
       toast.success('Others invoice settings saved');
@@ -655,23 +677,89 @@ export default function SettingsPage() {
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="form-label" htmlFor="other-bank-account">
-                  Bank account details
+              <div>
+                <label className="form-label" htmlFor="other-business-phone">
+                  Business phone
                 </label>
-                <textarea
-                  id="other-bank-account"
+                <input
+                  id="other-business-phone"
+                  type="tel"
                   className="form-input"
-                  rows={3}
-                  value={otherSettings.bankAccountDetails}
+                  value={otherSettings.businessPhone}
                   onChange={(event) =>
                     setOtherSettings({
                       ...otherSettings,
-                      bankAccountDetails: event.target.value,
+                      businessPhone: event.target.value,
                     })
                   }
-                  maxLength={300}
-                  placeholder="Bank name, account name and account number"
+                  maxLength={50}
+                  placeholder="Contact number"
+                />
+              </div>
+
+              <div className="sm:col-span-2 border-t border-slate-100 pt-4">
+                <h4 className="text-sm font-semibold text-slate-900">
+                  Bank details
+                </h4>
+                <p className="mt-1 text-xs text-slate-500">
+                  These details are used on exported invoices.
+                </p>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="form-label" htmlFor="other-bank-name">
+                  Bank name
+                </label>
+                <input
+                  id="other-bank-name"
+                  className="form-input"
+                  value={otherSettings.bankName}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      bankName: event.target.value,
+                    })
+                  }
+                  maxLength={150}
+                  placeholder="Bank name"
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="other-bank-account-holder">
+                  Account holder name
+                </label>
+                <input
+                  id="other-bank-account-holder"
+                  className="form-input"
+                  value={otherSettings.bankAccountHolderName}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      bankAccountHolderName: event.target.value,
+                    })
+                  }
+                  maxLength={150}
+                  placeholder="Account holder name"
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="other-bank-account-number">
+                  Account number
+                </label>
+                <input
+                  id="other-bank-account-number"
+                  className="form-input"
+                  value={otherSettings.bankAccountNumber}
+                  onChange={(event) =>
+                    setOtherSettings({
+                      ...otherSettings,
+                      bankAccountNumber: event.target.value,
+                    })
+                  }
+                  maxLength={100}
+                  placeholder="Account number"
                 />
               </div>
 
@@ -691,26 +779,6 @@ export default function SettingsPage() {
                   }
                   maxLength={150}
                   placeholder="Bank branch"
-                />
-              </div>
-
-              <div>
-                <label className="form-label" htmlFor="other-business-phone">
-                  Business phone
-                </label>
-                <input
-                  id="other-business-phone"
-                  type="tel"
-                  className="form-input"
-                  value={otherSettings.businessPhone}
-                  onChange={(event) =>
-                    setOtherSettings({
-                      ...otherSettings,
-                      businessPhone: event.target.value,
-                    })
-                  }
-                  maxLength={50}
-                  placeholder="Contact number"
                 />
               </div>
             </div>

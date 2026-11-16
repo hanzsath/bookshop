@@ -10,6 +10,10 @@ import {
   getOtherInvoiceRevision,
   getOtherInvoiceStockAdjustments,
 } from './edit-rules.js';
+import {
+  OtherInvoiceExcelExportQuerySchema,
+  OtherInvoicePdfExportQuerySchema,
+} from './export-rules.js';
 
 const router = Router();
 
@@ -128,11 +132,6 @@ const OtherInvoiceIdSchema = z.object({
 const UpdateOtherInvoiceSchema = CreateOtherInvoiceSchema.extend({
   expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
 });
-
-const OtherInvoicePdfQuerySchema = z.object({
-  template: z.enum(['classic', 'compact']).default('classic'),
-});
-
 
 const VoidOtherInvoiceSchema = z.object({
   reason: z.string().trim().min(1).max(1000),
@@ -288,6 +287,7 @@ async function createInvoiceTransaction(
           nameSi: true,
           costPrice: true,
           sellingPrice: true,
+          marketPrice: true,
         },
       });
 
@@ -344,6 +344,7 @@ async function createInvoiceTransaction(
             item.nameSi.trim() || item.nameEn.trim() || 'Unnamed item',
           quantity,
           unitCostSnapshot: unitCost,
+          marketPriceSnapshot: item.marketPrice,
           unitSellingPrice: unitPrice,
           lineTotal,
         };
@@ -638,6 +639,7 @@ async function updateInvoiceTransaction(
           nameSi: true,
           costPrice: true,
           sellingPrice: true,
+          marketPrice: true,
         },
       });
       const catalogueById = new Map(catalogueItems.map((item) => [item.id, item]));
@@ -678,6 +680,9 @@ async function updateInvoiceTransaction(
             ),
             quantity,
             unitCostSnapshot: unitCost,
+            marketPriceSnapshot: previousLine
+              ? previousLine.marketPriceSnapshot
+              : currentItem.marketPrice,
             unitSellingPrice: unitPrice,
             lineTotal,
           };
@@ -1106,18 +1111,52 @@ router.get(
   '/:id/pdf',
   authorize('other-invoices:view'),
   validate(OtherInvoiceIdSchema, 'params'),
-  validate(OtherInvoicePdfQuerySchema, 'query'),
+  validate(OtherInvoicePdfExportQuerySchema, 'query'),
   async (req, res, next) => {
     try {
-      const { template } = req.query as z.infer<typeof OtherInvoicePdfQuerySchema>;
+      const { marketPrice } = req.query as z.infer<typeof OtherInvoicePdfExportQuerySchema>;
       const { buildOtherInvoicePdf } = await import('./pdf.js');
-      const result = await buildOtherInvoicePdf(req.params.id, template);
+      const result = await buildOtherInvoicePdf(
+        req.params.id,
+        marketPrice === 'true',
+      );
 
       if (!result) {
         return res.status(404).json({ error: 'Others invoice not found' });
       }
 
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.setHeader('Content-Length', String(result.buffer.length));
+      return res.send(result.buffer);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
+router.get(
+  '/:id/excel',
+  authorize('other-invoices:view'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  validate(OtherInvoiceExcelExportQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const { marketPrice } = req.query as z.infer<typeof OtherInvoiceExcelExportQuerySchema>;
+      const { buildOtherInvoiceExcel } = await import('./excel.js');
+      const result = await buildOtherInvoiceExcel(
+        req.params.id,
+        marketPrice === 'true',
+      );
+
+      if (!result) {
+        return res.status(404).json({ error: 'Others invoice not found' });
+      }
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
       res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
       res.setHeader('Content-Length', String(result.buffer.length));
       return res.send(result.buffer);
