@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
@@ -7,19 +7,21 @@ import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import {
   IconCalendar,
+  IconCheck,
   IconDownload,
   IconReceipt,
-  IconCheck,
+  IconSearch,
+  IconX,
 } from '../components/icons';
 import '../styles/ExportsPage.css';
 
 type DatePreset = 'today' | 'this_week' | 'this_month' | 'last_month' | 'custom';
-
 type ExportColumn =
   | 'saleNumber'
   | 'completedAt'
   | 'studentNumber'
-  | 'studentName'
+  | 'studentBarcode'
+  | 'sku'
   | 'itemNameEn'
   | 'itemNameSi'
   | 'quantity'
@@ -28,28 +30,28 @@ type ExportColumn =
   | 'packingCharge'
   | 'subtotal'
   | 'grandTotal';
+type ColumnGroup = 'bill' | 'student' | 'item' | 'financial';
 
-interface PreviewItem {
-  quantity: number;
-  itemNameEn: string;
-  itemNameSi: string;
-  unitPrice?: number;
-  lineTotal?: number;
-}
-
-interface PreviewSale {
+interface ExportItem {
   id: string;
-  saleNumber: string;
-  completedAt: string | null;
-  student: {
-    studentNumber: string;
-    fullName: string;
-  };
-  items: PreviewItem[];
-  packingCharge?: number;
-  subtotal?: number;
-  grandTotal?: number;
+  sku: string;
+  nameEn: string;
+  nameSi: string;
 }
+
+interface ExportOptions {
+  company: {
+    id: string;
+    code: string;
+    name: string;
+  };
+  canViewFinance: boolean;
+  items: ExportItem[];
+}
+
+type PreviewRow = {
+  id: string;
+} & Partial<Record<ExportColumn, string | number | null>>;
 
 interface SalesPreview {
   company: {
@@ -62,18 +64,23 @@ interface SalesPreview {
   canViewFinance: boolean;
   saleCount: number;
   itemCount: number;
-  sales: PreviewSale[];
+  selectedItemCount: number;
+  offset: number;
+  limit: number;
+  rows: PreviewRow[];
+  hasMore: boolean;
 }
 
 const COLUMN_OPTIONS: {
   key: ExportColumn;
   label: string;
-  group: 'bill' | 'student' | 'item' | 'financial';
+  group: ColumnGroup;
 }[] = [
   { key: 'saleNumber', label: 'Sale number', group: 'bill' },
   { key: 'completedAt', label: 'Sale date', group: 'bill' },
   { key: 'studentNumber', label: 'Student number', group: 'student' },
-  { key: 'studentName', label: 'Student name', group: 'student' },
+  { key: 'studentBarcode', label: 'Student barcode number', group: 'student' },
+  { key: 'sku', label: 'SKU', group: 'item' },
   { key: 'itemNameEn', label: 'Item name (English)', group: 'item' },
   { key: 'itemNameSi', label: 'Item name (Sinhala)', group: 'item' },
   { key: 'quantity', label: 'Quantity', group: 'item' },
@@ -84,7 +91,31 @@ const COLUMN_OPTIONS: {
   { key: 'grandTotal', label: 'Grand total', group: 'financial' },
 ];
 
-const DEFAULT_COLUMNS: ExportColumn[] = COLUMN_OPTIONS.map((column) => column.key);
+const COLUMN_GROUPS: { key: ColumnGroup; label: string }[] = [
+  { key: 'bill', label: 'Bill details' },
+  { key: 'student', label: 'Student identifiers' },
+  { key: 'item', label: 'Item details' },
+  { key: 'financial', label: 'Financial details' },
+];
+
+const DEFAULT_COLUMNS: ExportColumn[] = [
+  'saleNumber',
+  'completedAt',
+  'studentNumber',
+  'studentBarcode',
+  'sku',
+  'itemNameEn',
+  'itemNameSi',
+  'quantity',
+];
+
+const FINANCIAL_COLUMNS: ExportColumn[] = [
+  'unitPrice',
+  'lineTotal',
+  'packingCharge',
+  'subtotal',
+  'grandTotal',
+];
 
 function dateString(date: Date): string {
   const year = date.getFullYear();
@@ -129,11 +160,18 @@ function presetRange(preset: Exclude<DatePreset, 'custom'>): [string, string] {
   ];
 }
 
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
+}
+
 function formatRange(from: string, to: string): string {
   const format = (value: string) => {
     const date = new Date(`${value}T00:00:00`);
     return Number.isNaN(date.getTime())
-      ? value
+      ? value || '—'
       : date.toLocaleDateString(undefined, {
           day: 'numeric',
           month: 'short',
@@ -156,26 +194,34 @@ function formatDate(value: string | null): string {
       });
 }
 
-function money(value: number | undefined): string {
-  if (value === undefined || value === null) return '—';
-
-  return `Rs ${value.toLocaleString('en-LK', {
+function money(value: number): string {
+  return `Rs. ${value.toLocaleString('en-LK', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 }
 
-async function downloadExcel(
-  companyId: string,
-  from: string,
-  to: string,
-  columns: ExportColumn[]
-): Promise<void> {
+function formatPreviewCell(column: ExportColumn, value: PreviewRow[ExportColumn]) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (column === 'completedAt') return formatDate(String(value));
+  if (FINANCIAL_COLUMNS.includes(column) && typeof value === 'number') {
+    return money(value);
+  }
+  return String(value);
+}
+
+async function downloadExcel(payload: {
+  companyId: string;
+  from: string;
+  to: string;
+  selectedItemIds: string[];
+  columns: ExportColumn[];
+}): Promise<void> {
   const response = await fetch('/api/exports/company-sales/download', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ companyId, from, to, columns }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -186,17 +232,15 @@ async function downloadExcel(
   const blob = await response.blob();
   const disposition = response.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename="?([^"]+)"?/);
-  const filename = match?.[1] || `company-sales-${from}-to-${to}.xlsx`;
+  const filename = match?.[1] || `company-sales-${payload.from}-to-${payload.to}.xlsx`;
 
   const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-
   link.href = blobUrl;
   link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
-
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
@@ -204,56 +248,139 @@ export default function ExportsPage() {
   const { user } = useAuth();
   const { active, loading: companyLoading } = useCompany();
   const toast = useToast();
-
-  const canCreateExport =
-    user?.role === 'superadmin' || user?.role === 'admin';
+  const canCreateExport = user?.role === 'superadmin' || user?.role === 'admin';
 
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
+  const [items, setItems] = useState<ExportItem[]>([]);
+  const [itemQuery, setItemQuery] = useState('');
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [columns, setColumns] = useState<ExportColumn[]>(DEFAULT_COLUMNS);
+  const [canViewFinance, setCanViewFinance] = useState(false);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState(false);
+  const [optionsRefresh, setOptionsRefresh] = useState(0);
+  const [optionsCompanyId, setOptionsCompanyId] = useState('');
   const [preview, setPreview] = useState<SalesPreview | null>(null);
+  const [previewCriteriaKey, setPreviewCriteriaKey] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const previewRequestLock = useRef(false);
+  const downloadLock = useRef(false);
 
-  const invalidRange = !from || !to || from > to;
+  const invalidRange =
+    !isValidDate(from) || !isValidDate(to) || from > to;
+  const visibleColumns = useMemo(
+    () => COLUMN_OPTIONS.filter(
+      (column) => column.group !== 'financial' || canViewFinance,
+    ),
+    [canViewFinance],
+  );
+  const filteredItems = useMemo(() => {
+    const query = itemQuery.trim().toLocaleLowerCase();
+    if (!query) return items;
+    return items.filter((item) =>
+      [item.sku, item.nameEn, item.nameSi]
+        .some((value) => value.toLocaleLowerCase().includes(query)),
+    );
+  }, [items, itemQuery]);
+  const selectedItems = useMemo(() => {
+    const selected = new Set(selectedItemIds);
+    return items.filter((item) => selected.has(item.id));
+  }, [items, selectedItemIds]);
+  const criteriaKey = JSON.stringify({
+    companyId: active?.id ?? '',
+    from,
+    to,
+    selectedItemIds: [...selectedItemIds].sort(),
+    columns: [...columns].sort(),
+  });
+  const criteriaKeyRef = useRef(criteriaKey);
+  criteriaKeyRef.current = criteriaKey;
+  const selectedColumns = visibleColumns.filter(
+    (column) => columns.includes(column.key),
+  );
+  const optionsReady = Boolean(
+    active &&
+    optionsCompanyId === active.id &&
+    !optionsLoading &&
+    !optionsError,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setItems([]);
+    setSelectedItemIds([]);
+    setItemQuery('');
+    setPreview(null);
+    setPreviewCriteriaKey('');
+    setCanViewFinance(false);
+    setOptionsCompanyId('');
+    setOptionsError(false);
+
+    if (companyLoading || !active) {
+      setOptionsLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setOptionsLoading(true);
+    void api.get<ExportOptions>(
+      `/exports/company-sales/options?companyId=${encodeURIComponent(active.id)}`,
+    ).then((result) => {
+      if (cancelled) return;
+      setItems(result.items);
+      setCanViewFinance(result.canViewFinance);
+      setOptionsCompanyId(active.id);
+      setColumns((current) =>
+        result.canViewFinance
+          ? current
+          : current.filter((column) => !FINANCIAL_COLUMNS.includes(column)),
+      );
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setOptionsError(true);
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load export options',
+      );
+    }).finally(() => {
+      if (!cancelled) setOptionsLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, companyLoading, optionsRefresh]);
 
   useEffect(() => {
     setPreview(null);
-  }, [active?.id]);
-
-  const canViewFinance =
-    user?.role === 'superadmin' || user?.role === 'admin';
-
-  const visibleColumns = COLUMN_OPTIONS.filter(
-    (column) => column.group !== 'financial' || canViewFinance
-  );
+    setPreviewCriteriaKey('');
+  }, [criteriaKey]);
 
   function applyPreset(preset: Exclude<DatePreset, 'custom'>) {
     const [nextFrom, nextTo] = presetRange(preset);
     setDatePreset(preset);
     setFrom(nextFrom);
     setTo(nextTo);
-    setPreview(null);
   }
 
   function changeFrom(value: string) {
     setDatePreset('custom');
     setFrom(value);
-    setPreview(null);
   }
 
   function changeTo(value: string) {
     setDatePreset('custom');
     setTo(value);
-    setPreview(null);
   }
 
   function toggleColumn(column: ExportColumn) {
     setColumns((current) =>
       current.includes(column)
         ? current.filter((item) => item !== column)
-        : [...current, column]
+        : [...current, column],
     );
   }
 
@@ -265,44 +392,118 @@ export default function ExportsPage() {
     setColumns([]);
   }
 
-  async function loadPreview() {
-    if (!active || invalidRange) return;
+  function updateSelectedItems(update: (current: string[]) => string[]) {
+    setSelectedItemIds(update);
+  }
 
+  function selectAllFilteredItems() {
+    const matchingIds = filteredItems.map((item) => item.id);
+    updateSelectedItems((current) => [...new Set([...current, ...matchingIds])]);
+  }
+
+  function clearSelectedItems() {
+    updateSelectedItems(() => []);
+  }
+
+  function toggleItem(itemId: string, checked: boolean) {
+    updateSelectedItems((current) => checked
+      ? current.includes(itemId) ? current : [...current, itemId]
+      : current.filter((id) => id !== itemId));
+  }
+
+  async function loadPreview(offset = 0) {
+    if (
+      previewRequestLock.current ||
+      !active ||
+      invalidRange ||
+      !optionsReady ||
+      selectedItemIds.length === 0 ||
+      columns.length === 0
+    ) {
+      return;
+    }
+
+    previewRequestLock.current = true;
     setPreviewLoading(true);
-    setPreview(null);
+    if (offset === 0) {
+      setPreview(null);
+      setPreviewCriteriaKey('');
+    }
+    const requestCriteriaKey = criteriaKey;
 
     try {
-      const result = await api.get<SalesPreview>(
-        `/exports/company-sales/preview?companyId=${encodeURIComponent(active.id)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+      const result = await api.post<SalesPreview>(
+        '/exports/company-sales/preview',
+        {
+          companyId: active.id,
+          from,
+          to,
+          selectedItemIds,
+          columns,
+          offset,
+        },
       );
 
-      setPreview(result);
+      if (criteriaKeyRef.current !== requestCriteriaKey) return;
 
-      if (result.sales.length === 0) {
-        toast.toast('info', 'No completed sales found for this period.');
+      if (offset === 0) {
+        setPreview(result);
+      } else {
+        setPreview((current) => current
+          ? { ...result, rows: [...current.rows, ...result.rows] }
+          : result);
+      }
+      setPreviewCriteriaKey(requestCriteriaKey);
+
+      if (result.itemCount === 0) {
+        toast.toast(
+          'info',
+          'No matching sales were found for the selected items and period.',
+        );
       }
     } catch (error: unknown) {
       toast.error(
-        error instanceof Error ? error.message : 'Failed to load sales preview'
+        error instanceof Error ? error.message : 'Failed to load sales preview',
       );
     } finally {
+      previewRequestLock.current = false;
       setPreviewLoading(false);
     }
   }
 
   async function handleDownload() {
-    if (!active || !preview || columns.length === 0) return;
+    if (
+      downloadLock.current ||
+      !active ||
+      !preview ||
+      !optionsReady ||
+      previewCriteriaKey !== criteriaKey ||
+      preview.itemCount === 0 ||
+      invalidRange ||
+      selectedItemIds.length === 0 ||
+      columns.length === 0 ||
+      previewLoading
+    ) {
+      return;
+    }
 
+    downloadLock.current = true;
     setDownloading(true);
-
     try {
-      await downloadExcel(active.id, from, to, columns);
-      toast.success('Company sales Excel file downloaded.');
+      await downloadExcel({
+        companyId: active.id,
+        from,
+        to,
+        selectedItemIds,
+        columns,
+      });
+      toast.success('Sales Excel file downloaded.');
     } catch (error: unknown) {
       toast.error(
-        error instanceof Error ? error.message : 'Excel download failed'
+        error instanceof Error ? error.message : 'Excel download failed',
       );
     } finally {
+      downloadLock.current = false;
       setDownloading(false);
     }
   }
@@ -311,10 +512,10 @@ export default function ExportsPage() {
     return (
       <div className="exports-page">
         <PageHeader
-          title="Exports"
-          subtitle="Create customised company sales spreadsheets."
+          title="Sales Exports"
+          subtitle="Select sales items and prepare a focused Excel export."
         />
-        <section className="exports-card exports-access-denied">
+        <section className="exports-panel exports-access-denied">
           <EmptyState
             icon={<IconDownload size={30} />}
             title="Administrator access required"
@@ -326,16 +527,14 @@ export default function ExportsPage() {
   }
 
   return (
-    <div className="exports-page space-y-5">
+    <div className="exports-page space-y-4">
       <PageHeader
-        title="Exports"
-        subtitle="Create a customised Excel file from completed company sales."
+        title="Sales Exports"
+        subtitle="Select a period, items and columns to prepare a sales spreadsheet."
       />
 
-      <section className="exports-company-strip">
-        <div className="exports-company-icon">
-          <IconReceipt size={19} />
-        </div>
+      <section className="exports-company-strip" aria-label="Selected company">
+        <div className="exports-company-icon"><IconReceipt size={18} /></div>
         <div className="exports-company-details">
           <span>Selected company</span>
           <strong>
@@ -348,28 +547,31 @@ export default function ExportsPage() {
           {active && <small>{active.code}</small>}
         </div>
         <span className="exports-company-hint">
-          Change the company using the header selector
+          Change this in the company selector above
         </span>
       </section>
 
       {!companyLoading && !active && (
-        <section className="exports-card">
+        <section className="exports-panel">
           <EmptyState
             icon={<IconReceipt size={28} />}
             title="Select a company"
-            description="Choose an active company from the header selector before creating an export."
+            description="Choose a company from the header before preparing an export."
           />
         </section>
       )}
 
-      <section className="exports-card" aria-labelledby="exports-period-title">
+      <section className="exports-panel" aria-labelledby="exports-period-title">
         <div className="exports-section-heading">
           <div>
-            <h2 id="exports-period-title">1. Choose the reporting period</h2>
-            <p>Select the completed-sale date range to include.</p>
+            <span className="exports-step">01</span>
+            <div>
+              <h2 id="exports-period-title">Reporting period</h2>
+              <p>Choose the completed-sale date range.</p>
+            </div>
           </div>
           <div className="exports-period-summary">
-            <IconCalendar size={16} />
+            <IconCalendar size={15} />
             {formatRange(from, to)}
           </div>
         </div>
@@ -410,8 +612,9 @@ export default function ExportsPage() {
               <input
                 type="date"
                 value={from}
-                max={to || undefined}
+                max={isValidDate(to) ? to : undefined}
                 onChange={(event) => changeFrom(event.target.value)}
+                aria-label="Start date"
               />
             </label>
             <span className="exports-date-separator">to</span>
@@ -420,8 +623,9 @@ export default function ExportsPage() {
               <input
                 type="date"
                 value={to}
-                min={from || undefined}
+                min={isValidDate(from) ? from : undefined}
                 onChange={(event) => changeTo(event.target.value)}
+                aria-label="End date"
               />
             </label>
           </div>
@@ -429,45 +633,163 @@ export default function ExportsPage() {
 
         {invalidRange && (
           <p className="exports-inline-error" role="alert">
-            Choose a valid date range. The end date must be on or after the start date.
+            Choose valid dates, with the end date on or after the start date.
           </p>
         )}
       </section>
 
-      <section className="exports-card" aria-labelledby="exports-columns-title">
+      <section className="exports-panel" aria-labelledby="exports-items-title">
         <div className="exports-section-heading">
           <div>
-            <h2 id="exports-columns-title">2. Choose Excel columns</h2>
-            <p>Choose which information should appear in the spreadsheet.</p>
+            <span className="exports-step">02</span>
+            <div>
+              <h2 id="exports-items-title">Select items</h2>
+              <p>Only sales containing selected items will be included.</p>
+            </div>
+          </div>
+          <div className="exports-item-actions">
+            <span className="exports-count">{selectedItemIds.length} selected</span>
+            <button
+              type="button"
+              className="exports-text-button"
+              onClick={selectAllFilteredItems}
+              disabled={optionsLoading || filteredItems.length === 0}
+            >
+              Select all
+            </button>
+            <button
+              type="button"
+              className="exports-text-button"
+              onClick={clearSelectedItems}
+              disabled={selectedItemIds.length === 0}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <label className="exports-search">
+          <IconSearch size={16} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search items by SKU or name"
+            placeholder="Search SKU, English or Sinhala name"
+            value={itemQuery}
+            onChange={(event) => setItemQuery(event.target.value)}
+            disabled={optionsLoading || optionsError}
+          />
+        </label>
+
+        {optionsLoading || (active && optionsCompanyId !== active.id && !optionsError) ? (
+          <div className="exports-inline-state" role="status">Loading item catalogue…</div>
+        ) : optionsError ? (
+          <div className="exports-inline-state exports-inline-state-error">
+            <span>Export options could not be loaded.</span>
+            <button
+              type="button"
+              className="exports-text-button"
+              onClick={() => setOptionsRefresh((value) => value + 1)}
+            >
+              Try again
+            </button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="exports-inline-state">No active items are available.</div>
+        ) : filteredItems.length === 0 ? (
+          <div className="exports-inline-state">No items match that search.</div>
+        ) : (
+          <div className="exports-item-list" role="group" aria-label="Available items">
+            {filteredItems.map((item) => {
+              const checked = selectedItemIds.includes(item.id);
+              return (
+                <label
+                  className={`exports-item-option ${checked ? 'is-selected' : ''}`}
+                  key={item.id}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(event) => toggleItem(item.id, event.target.checked)}
+                  />
+                  <span className="exports-checkbox-mark">
+                    {checked && <IconCheck size={13} />}
+                  </span>
+                  <span className="exports-item-copy">
+                    <strong>{item.nameEn}</strong>
+                    <span>
+                      {item.nameSi && <span lang="si">{item.nameSi} · </span>}
+                      SKU {item.sku}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+
+        {selectedItems.length > 0 ? (
+          <div className="exports-selected-items" aria-label="Selected items">
+            {selectedItems.map((item) => (
+              <span className="exports-selected-chip" key={item.id}>
+                <span>{item.sku}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${item.nameEn} from selection`}
+                  onClick={() => toggleItem(item.id, false)}
+                >
+                  <IconX size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="exports-inline-hint">
+            Select at least one item to preview or export sales.
+          </p>
+        )}
+      </section>
+
+      <section className="exports-panel" aria-labelledby="exports-columns-title">
+        <div className="exports-section-heading">
+          <div>
+            <span className="exports-step">03</span>
+            <div>
+              <h2 id="exports-columns-title">Excel columns</h2>
+              <p>Choose which fields appear in the spreadsheet.</p>
+            </div>
           </div>
           <div className="exports-column-actions">
-            <button type="button" onClick={selectAllColumns}>Select all</button>
-            <button type="button" onClick={clearColumns}>Clear</button>
+            <span className="exports-count">{columns.length} selected</span>
+            <button
+              type="button"
+              className="exports-text-button"
+              onClick={selectAllColumns}
+            >
+              Select all
+            </button>
+            <button
+              type="button"
+              className="exports-text-button"
+              onClick={clearColumns}
+            >
+              Clear
+            </button>
           </div>
         </div>
 
         <div className="exports-column-groups">
-          {(['bill', 'student', 'item', 'financial'] as const).map((group) => {
+          {COLUMN_GROUPS.map((group) => {
             const options = visibleColumns.filter(
-              (column) => column.group === group
+              (column) => column.group === group.key,
             );
-
             if (options.length === 0) return null;
 
-            const labels = {
-              bill: 'Bill details',
-              student: 'Student details',
-              item: 'Item details',
-              financial: 'Financial details',
-            };
-
             return (
-              <div className="exports-column-group" key={group}>
-                <h3>{labels[group]}</h3>
+              <fieldset className="exports-column-group" key={group.key}>
+                <legend>{group.label}</legend>
                 <div className="exports-column-options">
                   {options.map((option) => {
                     const checked = columns.includes(option.key);
-
                     return (
                       <label
                         className={`exports-column-option ${checked ? 'is-selected' : ''}`}
@@ -486,157 +808,134 @@ export default function ExportsPage() {
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             );
           })}
         </div>
-
         {columns.length === 0 && (
           <p className="exports-inline-error" role="alert">
-            Select at least one column to create the Excel file.
+            Select at least one column before previewing or exporting.
           </p>
         )}
       </section>
 
       <section className="exports-preview-actions">
         <div>
-          <h2>3. Preview the sales</h2>
-          <p>Review the bills and item lines before downloading.</p>
+          <span className="exports-step">04</span>
+          <div>
+            <h2>Preview and export</h2>
+            <p>Review a small sample before downloading the workbook.</p>
+          </div>
         </div>
         <button
           type="button"
           className="exports-primary-button"
-          disabled={!active || invalidRange || previewLoading || companyLoading}
-          onClick={loadPreview}
+          disabled={
+            !active ||
+            invalidRange ||
+            selectedItemIds.length === 0 ||
+            columns.length === 0 ||
+            optionsLoading ||
+            optionsError ||
+            !optionsReady ||
+            previewLoading ||
+            companyLoading
+          }
+          onClick={() => void loadPreview()}
         >
           {previewLoading ? 'Loading preview…' : 'Preview sales'}
         </button>
       </section>
 
-      {preview && (
-        <section className="exports-preview-section">
+      {preview && previewCriteriaKey === criteriaKey && (
+        <section className="exports-preview-section" aria-label="Sales export preview">
           <div className="exports-preview-summary">
-            <div>
-              <span>Company</span>
-              <strong>{preview.company.name}</strong>
-            </div>
-            <div>
-              <span>Completed bills</span>
-              <strong>{preview.saleCount.toLocaleString()}</strong>
-            </div>
-            <div>
-              <span>Item lines</span>
-              <strong>{preview.itemCount.toLocaleString()}</strong>
-            </div>
-            <div>
-              <span>Period</span>
-              <strong>{formatRange(preview.from, preview.to)}</strong>
-            </div>
+            <div><span>Company</span><strong>{preview.company.name}</strong></div>
+            <div><span>Reporting period</span><strong>{formatRange(preview.from, preview.to)}</strong></div>
+            <div><span>Matching bills</span><strong>{preview.saleCount.toLocaleString()}</strong></div>
+            <div><span>Matching item lines</span><strong>{preview.itemCount.toLocaleString()}</strong></div>
+            <div><span>Selected items</span><strong>{preview.selectedItemCount.toLocaleString()}</strong></div>
           </div>
 
-          {preview.sales.length === 0 ? (
-            <section className="exports-card">
+          {preview.itemCount === 0 ? (
+            <div className="exports-empty-match">
               <EmptyState
-                icon={<IconReceipt size={30} />}
-                title="No completed sales found"
-                description="There are no completed bills for this company during the selected period."
+                icon={<IconReceipt size={28} />}
+                title="No matching sales found"
+                description="The selected items had no completed sales during this reporting period."
               />
-            </section>
+            </div>
           ) : (
             <>
-              <div className="exports-bill-list">
-                {preview.sales.map((sale) => (
-                  <article className="exports-bill-card" key={sale.id}>
-                    <header className="exports-bill-header">
-                      <div>
-                        <span className="exports-bill-label">Bill</span>
-                        <h3>{sale.saleNumber}</h3>
-                        <p>{formatDate(sale.completedAt)}</p>
-                      </div>
-                      <div className="exports-student">
-                        <strong>{sale.student.fullName}</strong>
-                        <span>{sale.student.studentNumber}</span>
-                      </div>
-                    </header>
-
-                    <div className="exports-item-table-wrap">
-                      <table className="exports-item-table">
-                        <thead>
-                          <tr>
-                            <th>Item (English)</th>
-                            <th>Item (Sinhala)</th>
-                            <th className="is-number">Quantity</th>
-                            {preview.canViewFinance && (
-                              <>
-                                <th className="is-number">Unit price</th>
-                                <th className="is-number">Item total</th>
-                              </>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sale.items.map((item, index) => (
-                            <tr key={`${sale.id}-${index}`}>
-                              <td>{item.itemNameEn}</td>
-                              <td>{item.itemNameSi || '—'}</td>
-                              <td className="is-number">{item.quantity}</td>
-                              {preview.canViewFinance && (
-                                <>
-                                  <td className="is-number">{money(item.unitPrice)}</td>
-                                  <td className="is-number">{money(item.lineTotal)}</td>
-                                </>
-                              )}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {preview.canViewFinance && (
-                      <footer className="exports-bill-totals">
-                        <div>
-                          <span>Packing charge</span>
-                          <strong>{money(sale.packingCharge)}</strong>
-                        </div>
-                        <div>
-                          <span>Subtotal</span>
-                          <strong>{money(sale.subtotal)}</strong>
-                        </div>
-                        <div className="is-grand-total">
-                          <span>Grand total</span>
-                          <strong>{money(sale.grandTotal)}</strong>
-                        </div>
-                      </footer>
-                    )}
-                  </article>
-                ))}
+              <div className="exports-preview-table-wrap">
+                <table className="exports-preview-table">
+                  <thead>
+                    <tr>
+                      {selectedColumns.map((column) => (
+                        <th key={column.key}>{column.label}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preview.rows.map((row) => (
+                      <tr key={row.id}>
+                        {selectedColumns.map((column) => (
+                          <td key={column.key}>
+                            {formatPreviewCell(column.key, row[column.key])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="exports-preview-footer">
+                <span>
+                  Showing {preview.rows.length.toLocaleString()} of {preview.itemCount.toLocaleString()} matching item lines
+                </span>
+                {preview.hasMore && (
+                  <button
+                    type="button"
+                    className="exports-secondary-button"
+                    disabled={previewLoading}
+                    onClick={() => void loadPreview(preview.rows.length)}
+                  >
+                    {previewLoading ? 'Loading…' : 'Load more'}
+                  </button>
+                )}
               </div>
 
               <div className="exports-download-panel">
                 <div>
                   <strong>Ready to export?</strong>
                   <p>
-                    {columns.length} selected columns · {preview.saleCount} bills · {preview.itemCount} item lines
+                    {formatRange(from, to)} · {selectedItemIds.length} items · {columns.length} columns
+                  </p>
+                  <p>
+                    {preview.saleCount.toLocaleString()} bills · {preview.itemCount.toLocaleString()} item lines
                   </p>
                 </div>
                 <button
                   type="button"
                   className="exports-primary-button"
-                  disabled={downloading || columns.length === 0}
-                  onClick={handleDownload}
+                  disabled={
+                    downloading ||
+                    !optionsReady ||
+                    previewLoading ||
+                    !active ||
+                    invalidRange ||
+                    selectedItemIds.length === 0 ||
+                    columns.length === 0 ||
+                    preview.itemCount === 0
+                  }
+                  onClick={() => void handleDownload()}
                 >
-                  <IconDownload size={17} />
-                  {downloading ? 'Preparing Excel…' : 'Download Excel'}
+                  <IconDownload size={16} />
+                  {downloading ? 'Preparing Excel…' : 'Download Excel (.xlsx)'}
                 </button>
               </div>
             </>
           )}
-
-          <p className="exports-catalogue-note">
-            Item names are taken from the current item catalogue. If an item name
-            has changed since a sale was made, the preview and export will show
-            the current name.
-          </p>
         </section>
       )}
     </div>

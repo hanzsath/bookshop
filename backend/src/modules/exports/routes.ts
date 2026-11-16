@@ -4,13 +4,22 @@ import {
   Response,
   Router,
 } from 'express';
-import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
+import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  createExportRow,
+  DownloadSchema,
+  ExportColumn,
+  ExportRowSource,
+  PreviewSchema,
+  selectExportColumns,
+} from './export-rules.js';
 
 const router = Router();
 
@@ -22,208 +31,22 @@ type AsyncRouteHandler = (
 
 function asyncHandler(handler: AsyncRouteHandler): RequestHandler {
   return (req, res, next) => {
-    Promise.resolve(
-      handler(req as AuthRequest, res, next)
-    ).catch(next);
+    Promise.resolve(handler(req as AuthRequest, res, next)).catch(next);
   };
 }
 
 router.use(authenticate);
 router.use(authorize('exports:create'));
 
-const dateSchema = z.string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value;
-  }, 'Invalid date');
-
-const RangeObjectSchema = z.object({
-  companyId: z.string().uuid(),
-  from: dateSchema,
-  to: dateSchema,
-});
-
-const RangeSchema = RangeObjectSchema.refine(
-  (value) => value.from <= value.to,
-  {
-    message: 'End date must be on or after start date',
-    path: ['to'],
-  }
-);
-
-const EXPORT_COLUMNS = [
-  'saleNumber',
-  'completedAt',
-  'studentNumber',
-  'studentName',
-  'itemNameEn',
-  'itemNameSi',
-  'quantity',
-  'unitPrice',
-  'lineTotal',
-  'packingCharge',
-  'subtotal',
-  'grandTotal',
-] as const;
-
-const ColumnSchema = z.enum(EXPORT_COLUMNS);
-
-const DownloadSchema = RangeObjectSchema.extend({
-  columns: z.array(ColumnSchema).min(1).max(EXPORT_COLUMNS.length),
-}).refine((value) => value.from <= value.to, {
-  message: 'End date must be on or after start date',
-  path: ['to'],
-});
-
-type ExportColumn = z.infer<typeof ColumnSchema>;
-
-function parseRange(from: string, to: string) {
-  return {
-    fromDate: new Date(`${from}T00:00:00.000Z`),
-    toDate: new Date(`${to}T23:59:59.999Z`),
-  };
-}
-
-async function loadCompanySales(
-  req: AuthRequest,
-  companyId: string,
-  from: string,
-  to: string
-) {
-  const allowed = await hasCompanyPermission({
-    userId: req.user!.id,
-    role: req.user!.role,
-    companyId,
-    permission: 'students:view',
-  });
-
-  if (!allowed) {
-    const error = new Error('You do not have permission to access this company');
-    Object.assign(error, { status: 403 });
-    throw error;
-  }
-
-  const company = await prisma.company.findFirst({
-    where: { id: companyId, isActive: true },
-    select: { id: true, code: true, name: true },
-  });
-
-  if (!company) {
-    const error = new Error('Company not found or inactive');
-    Object.assign(error, { status: 404 });
-    throw error;
-  }
-
-  const canViewFinance = (await checkGlobalPermission(
-    req.user!.id,
-    req.user!.role,
-    'finance:view',
-  )).allowed;
-  const { fromDate, toDate } = parseRange(from, to);
-
-  const sales = await prisma.sale.findMany({
-    where: {
-      companyId,
-      status: 'completed',
-      completedAt: { gte: fromDate, lte: toDate },
-    },
-    select: {
-      id: true,
-      saleNumber: true,
-      completedAt: true,
-      student: {
-        select: {
-          studentNumber: true,
-          fullName: true,
-        },
-      },
-      items: {
-        select: {
-          quantity: true,
-          item: {
-            select: {
-              nameEn: true,
-              nameSi: true,
-            },
-          },
-          ...(canViewFinance
-            ? {
-                unitPrice: true,
-                lineTotal: true,
-              }
-            : {}),
-        },
-      },
-      ...(canViewFinance
-        ? {
-            packingCharge: true,
-            subtotal: true,
-            grandTotal: true,
-          }
-        : {}),
-    },
-    orderBy: [
-      { completedAt: 'asc' },
-      { saleNumber: 'asc' },
-    ],
-  });
-
-  return { company, sales, canViewFinance };
-}
-
-router.get(
-  '/company-sales/preview',
-  validate(RangeSchema, 'query'),
-  asyncHandler(async (req: AuthRequest, res) => {
-    const { companyId, from, to } = req.query as z.infer<typeof RangeSchema>;
-
-    const result = await loadCompanySales(req, companyId, from, to);
-
-    res.json({
-      company: result.company,
-      from,
-      to,
-      canViewFinance: result.canViewFinance,
-      saleCount: result.sales.length,
-      itemCount: result.sales.reduce(
-        (total, sale) => total + sale.items.length,
-        0
-      ),
-      sales: result.sales.map((sale) => ({
-        id: sale.id,
-        saleNumber: sale.saleNumber,
-        completedAt: sale.completedAt,
-        student: sale.student,
-        items: sale.items.map((line) => ({
-          quantity: line.quantity,
-          itemNameEn: line.item.nameEn,
-          itemNameSi: line.item.nameSi,
-          ...(result.canViewFinance
-            ? {
-                unitPrice: Number((line as any).unitPrice),
-                lineTotal: Number((line as any).lineTotal),
-              }
-            : {}),
-        })),
-        ...(result.canViewFinance
-          ? {
-              packingCharge: Number((sale as any).packingCharge),
-              subtotal: Number((sale as any).subtotal),
-              grandTotal: Number((sale as any).grandTotal),
-            }
-          : {}),
-      })),
-    });
-  })
-);
+const CompanyQuerySchema = z.object({ companyId: z.string().uuid() });
+const PREVIEW_LIMIT = 20;
 
 const COLUMN_LABELS: Record<ExportColumn, string> = {
   saleNumber: 'Sale Number',
   completedAt: 'Sale Date',
   studentNumber: 'Student Number',
-  studentName: 'Student Name',
+  studentBarcode: 'Student Barcode Number',
+  sku: 'SKU',
   itemNameEn: 'Item Name (English)',
   itemNameSi: 'Item Name (Sinhala)',
   quantity: 'Quantity',
@@ -234,37 +57,271 @@ const COLUMN_LABELS: Record<ExportColumn, string> = {
   grandTotal: 'Grand Total',
 };
 
+function httpError(message: string, status: number): Error {
+  return Object.assign(new Error(message), { status });
+}
+
+function parseRange(from: string, to: string) {
+  return {
+    fromDate: new Date(`${from}T00:00:00.000Z`),
+    toDate: new Date(`${to}T23:59:59.999Z`),
+  };
+}
+
+async function loadCompanyContext(req: AuthRequest, companyId: string) {
+  const allowed = await hasCompanyPermission({
+    userId: req.user!.id,
+    role: req.user!.role,
+    companyId,
+    permission: 'students:view',
+  });
+
+  if (!allowed) {
+    throw httpError('You do not have permission to access this company', 403);
+  }
+
+  const company = await prisma.company.findFirst({
+    where: { id: companyId, isActive: true },
+    select: { id: true, code: true, name: true },
+  });
+
+  if (!company) {
+    throw httpError('Company not found or inactive', 404);
+  }
+
+  const financePermission = await checkGlobalPermission(
+    req.user!.id,
+    req.user!.role,
+    'finance:view',
+  );
+
+  return { company, canViewFinance: financePermission.allowed };
+}
+
+async function validateSelectedItems(selectedItemIds: string[]) {
+  const items = await prisma.item.findMany({
+    where: {
+      id: { in: selectedItemIds },
+      isActive: true,
+    },
+    select: { id: true },
+  });
+
+  if (items.length !== selectedItemIds.length) {
+    throw httpError('One or more selected items are invalid or inactive', 400);
+  }
+}
+
+function buildSaleWhere(
+  companyId: string,
+  from: string,
+  to: string,
+  selectedItemIds: string[],
+): Prisma.SaleWhereInput {
+  const { fromDate, toDate } = parseRange(from, to);
+  return {
+    companyId,
+    status: 'completed',
+    completedAt: { gte: fromDate, lte: toDate },
+    items: { some: { itemId: { in: selectedItemIds } } },
+  };
+}
+
+function buildSaleItemWhere(
+  companyId: string,
+  from: string,
+  to: string,
+  selectedItemIds: string[],
+): Prisma.SaleItemWhereInput {
+  return {
+    itemId: { in: selectedItemIds },
+    sale: {
+      is: buildSaleWhere(companyId, from, to, selectedItemIds),
+    },
+  };
+}
+
+function buildSaleItemSelect(
+  columns: ExportColumn[],
+  canViewFinance: boolean,
+){
+  const includeFinance = (column: ExportColumn) =>
+    canViewFinance && columns.includes(column);
+
+  const select = {
+    id: true,
+    quantity: true,
+    item: {
+      select: {
+        sku: true,
+        nameEn: true,
+        nameSi: true,
+      },
+    },
+    sale: {
+      select: {
+        id: true,
+        saleNumber: true,
+        completedAt: true,
+        student: {
+          select: {
+            studentNumber: true,
+            barcode: true,
+          },
+        },
+        ...(includeFinance('packingCharge') ? { packingCharge: true } : {}),
+        ...(includeFinance('subtotal') ? { subtotal: true } : {}),
+        ...(includeFinance('grandTotal') ? { grandTotal: true } : {}),
+      },
+    },
+    ...(includeFinance('unitPrice') ? { unitPrice: true } : {}),
+    ...(includeFinance('lineTotal') ? { lineTotal: true } : {}),
+  } satisfies Prisma.SaleItemSelect;
+
+  return select;
+}
+
+function toExportSource(
+  line: Prisma.SaleItemGetPayload<{
+    select: ReturnType<typeof buildSaleItemSelect>;
+  }>,
+): ExportRowSource {
+  const sale = line.sale;
+  const source: ExportRowSource = {
+    saleNumber: sale.saleNumber,
+    completedAt: sale.completedAt,
+    studentNumber: sale.student.studentNumber,
+    studentBarcode: sale.student.barcode,
+    sku: line.item.sku,
+    itemNameEn: line.item.nameEn,
+    itemNameSi: line.item.nameSi,
+    quantity: line.quantity,
+  };
+
+  if ('unitPrice' in line) source.unitPrice = Number(line.unitPrice);
+  if ('lineTotal' in line) source.lineTotal = Number(line.lineTotal);
+  if ('packingCharge' in sale) source.packingCharge = Number(sale.packingCharge);
+  if ('subtotal' in sale) source.subtotal = Number(sale.subtotal);
+  if ('grandTotal' in sale) source.grandTotal = Number(sale.grandTotal);
+
+  return source;
+}
+
+function orderedLineItems() {
+  return [
+    { sale: { completedAt: 'asc' as const } },
+    { sale: { saleNumber: 'asc' as const } },
+    { id: 'asc' as const },
+  ];
+}
+
+router.get(
+  '/company-sales/options',
+  validate(CompanyQuerySchema, 'query'),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const { companyId } = req.query as z.infer<typeof CompanyQuerySchema>;
+    const context = await loadCompanyContext(req, companyId);
+    const items = await prisma.item.findMany({
+      where: { isActive: true },
+      select: { id: true, sku: true, nameEn: true, nameSi: true },
+      orderBy: [{ nameEn: 'asc' }, { sku: 'asc' }],
+    });
+
+    res.json({
+      company: context.company,
+      canViewFinance: context.canViewFinance,
+      items,
+    });
+  }),
+);
+
+router.post(
+  '/company-sales/preview',
+  validate(PreviewSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const input = req.body as z.infer<typeof PreviewSchema>;
+    const context = await loadCompanyContext(req, input.companyId);
+    const columns = selectExportColumns(input.columns, context.canViewFinance);
+    await validateSelectedItems(input.selectedItemIds);
+
+    const saleWhere = buildSaleWhere(
+      input.companyId,
+      input.from,
+      input.to,
+      input.selectedItemIds,
+    );
+    const itemWhere = buildSaleItemWhere(
+      input.companyId,
+      input.from,
+      input.to,
+      input.selectedItemIds,
+    );
+    const select = buildSaleItemSelect(columns, context.canViewFinance);
+    const [saleCount, itemCount, lines] = await Promise.all([
+      prisma.sale.count({ where: saleWhere }),
+      prisma.saleItem.count({ where: itemWhere }),
+      prisma.saleItem.findMany({
+        where: itemWhere,
+        select,
+        orderBy: orderedLineItems(),
+        skip: input.offset,
+        take: PREVIEW_LIMIT,
+      }),
+    ]);
+
+    let lastSaleId: string | null = null;
+    const rows = lines.map((line) => {
+      const firstLineOfSale = line.sale.id !== lastSaleId;
+      lastSaleId = line.sale.id;
+      return {
+        id: line.id,
+        ...createExportRow(
+          toExportSource(line),
+          columns,
+          firstLineOfSale,
+        ),
+      };
+    });
+
+    res.json({
+      company: context.company,
+      from: input.from,
+      to: input.to,
+      canViewFinance: context.canViewFinance,
+      saleCount,
+      itemCount,
+      selectedItemCount: input.selectedItemIds.length,
+      offset: input.offset,
+      limit: PREVIEW_LIMIT,
+      rows,
+      hasMore: input.offset + rows.length < itemCount,
+    });
+  }),
+);
+
 router.post(
   '/company-sales/download',
   validate(DownloadSchema),
   asyncHandler(async (req: AuthRequest, res) => {
-    const { companyId, from, to, columns } =
-      req.body as z.infer<typeof DownloadSchema>;
+    const input = req.body as z.infer<typeof DownloadSchema>;
+    const context = await loadCompanyContext(req, input.companyId);
+    const columns = selectExportColumns(input.columns, context.canViewFinance);
+    await validateSelectedItems(input.selectedItemIds);
 
-    const uniqueColumns = [...new Set(columns)] as ExportColumn[];
-    const result = await loadCompanySales(req, companyId, from, to);
-
-    if (result.sales.length === 0) {
-      return res.status(404).json({
-        error: 'No completed sales found for this company and date range.',
-      });
-    }
-
-    const availableColumns = uniqueColumns.filter((column) => {
-      const financialColumns: ExportColumn[] = [
-        'unitPrice',
-        'lineTotal',
-        'packingCharge',
-        'subtotal',
-        'grandTotal',
-      ];
-
-      return result.canViewFinance || !financialColumns.includes(column);
+    const lines = await prisma.saleItem.findMany({
+      where: buildSaleItemWhere(
+        input.companyId,
+        input.from,
+        input.to,
+        input.selectedItemIds,
+      ),
+      select: buildSaleItemSelect(columns, context.canViewFinance),
+      orderBy: orderedLineItems(),
     });
 
-    if (availableColumns.length === 0) {
-      return res.status(400).json({
-        error: 'Select at least one available export column.',
+    if (lines.length === 0) {
+      return res.status(404).json({
+        error: 'No matching sales were found for the selected items and date range.',
       });
     }
 
@@ -273,11 +330,10 @@ router.post(
     workbook.created = new Date();
 
     const sheet = workbook.addWorksheet('Company Sales');
-
-    sheet.columns = availableColumns.map((column) => ({
+    sheet.columns = columns.map((column) => ({
       header: COLUMN_LABELS[column],
       key: column,
-      width: column === 'itemNameSi' ? 25 : 20,
+      width: column === 'itemNameSi' ? 25 : column === 'itemNameEn' ? 28 : 20,
     }));
 
     sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -289,101 +345,54 @@ router.post(
     sheet.views = [{ state: 'frozen', ySplit: 1 }];
     sheet.autoFilter = {
       from: 'A1',
-      to: `${sheet.getColumn(availableColumns.length).letter}1`,
+      to: `${sheet.getColumn(columns.length).letter}1`,
     };
 
-    for (const sale of result.sales) {
-      sale.items.forEach((line, index) => {
-        const firstLine = index === 0;
-        const row: Record<string, string | number | Date | null> = {};
-
-        for (const column of availableColumns) {
-          switch (column) {
-            case 'saleNumber':
-              row[column] = firstLine ? sale.saleNumber : null;
-              break;
-            case 'completedAt':
-              row[column] = firstLine && sale.completedAt
-                ? sale.completedAt
-                : null;
-              break;
-            case 'studentNumber':
-              row[column] = firstLine ? sale.student.studentNumber : null;
-              break;
-            case 'studentName':
-              row[column] = firstLine ? sale.student.fullName : null;
-              break;
-            case 'itemNameEn':
-              row[column] = line.item.nameEn;
-              break;
-            case 'itemNameSi':
-              row[column] = line.item.nameSi;
-              break;
-            case 'quantity':
-              row[column] = line.quantity;
-              break;
-            case 'unitPrice':
-              row[column] = result.canViewFinance
-                ? Number((line as any).unitPrice)
-                : null;
-              break;
-            case 'lineTotal':
-              row[column] = result.canViewFinance
-                ? Number((line as any).lineTotal)
-                : null;
-              break;
-            case 'packingCharge':
-              row[column] = firstLine && result.canViewFinance
-                ? Number((sale as any).packingCharge)
-                : null;
-              break;
-            case 'subtotal':
-              row[column] = firstLine && result.canViewFinance
-                ? Number((sale as any).subtotal)
-                : null;
-              break;
-            case 'grandTotal':
-              row[column] = firstLine && result.canViewFinance
-                ? Number((sale as any).grandTotal)
-                : null;
-              break;
-          }
-        }
-
-        sheet.addRow(row);
-      });
+    let lastSaleId: string | null = null;
+    for (const line of lines) {
+      const firstLineOfSale = line.sale.id !== lastSaleId;
+      lastSaleId = line.sale.id;
+      sheet.addRow(
+        createExportRow(
+          toExportSource(line),
+          columns,
+          firstLineOfSale,
+        ),
+      );
     }
 
-    for (const column of ['unitPrice', 'lineTotal', 'packingCharge', 'subtotal', 'grandTotal']) {
-      const index = availableColumns.indexOf(column as ExportColumn);
-      if (index >= 0) {
-        sheet.getColumn(index + 1).numFmt = '"Rs" #,##0.00';
-      }
+    for (const column of [
+      'unitPrice',
+      'lineTotal',
+      'packingCharge',
+      'subtotal',
+      'grandTotal',
+    ] as const) {
+      const index = columns.indexOf(column);
+      if (index >= 0) sheet.getColumn(index + 1).numFmt = '"Rs" #,##0.00';
     }
 
-    const dateIndex = availableColumns.indexOf('completedAt');
+    const dateIndex = columns.indexOf('completedAt');
     if (dateIndex >= 0) {
       sheet.getColumn(dateIndex + 1).numFmt = 'yyyy-mm-dd hh:mm';
     }
 
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-    const safeCompanyName = result.company.name.replace(/[^a-zA-Z0-9]+/g, '-');
-
+    const safeCompanyName = context.company.name.replace(/[^a-zA-Z0-9]+/g, '-');
     const filename =
-      `${safeCompanyName}_Sales_${from}_to_${to}.xlsx`;
+      `${safeCompanyName || context.company.code}_Sales_${input.from}_to_${input.to}.xlsx`;
 
     res.setHeader(
       'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     );
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${filename}"`
+      `attachment; filename="${filename}"`,
     );
     res.setHeader('Content-Length', String(buffer.length));
-
     res.send(buffer);
-  })
+  }),
 );
 
 export default router;
