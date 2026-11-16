@@ -4,8 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
 import { useAuth } from '../lib/auth';
-import { companyColor, initials } from '../lib/companyColor';
-import { getStudentDisplayName } from '../lib/student-name';
+import { companyColor } from '../lib/companyColor';
 
 import StatCard from '../components/ui/StatCard';
 import PageHeader from '../components/ui/PageHeader';
@@ -29,9 +28,9 @@ interface Summary {
   recentSales: {
     id: string;
     saleNumber: string;
-    grandTotal: string;
+    grandTotal: number;
     createdAt: string;
-    student: { fullName: string; studentNumber: string };
+    student: { studentNumber: string; barcode: string | null };
   }[];
 }
 
@@ -75,6 +74,24 @@ function formatDate(value: string) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function StudentIdentifierIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-4 w-4"
+    >
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M7 9v6M10 9v6M13 9v6M16 9v6M18 9v6" />
+    </svg>
+  );
 }
 
 export default function DashboardPage() {
@@ -305,7 +322,7 @@ export default function DashboardPage() {
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Recent sales</h2>
-            <p className="mt-0.5 text-xs text-slate-500">Latest completed bills for {active.name}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Latest bills for {active.name}</p>
           </div>
           <Link
             to="/sales"
@@ -317,7 +334,7 @@ export default function DashboardPage() {
         </div>
 
         {summaryLoading ? (
-          <div className="space-y-4 p-5">
+          <div className="space-y-4 p-5" aria-label="Loading recent sales">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="flex items-center gap-3">
                 <Skeleton className="h-9 w-9 rounded-full" />
@@ -357,62 +374,124 @@ export default function DashboardPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table-base w-full">
-              <thead>
-                <tr>
-                  <th>Bill</th>
-                  <th>Student</th>
-                  <th className="table-num">Total</th>
-                  <th>Date</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.recentSales.map((sale) => (
-                  <tr key={sale.id} className="transition-colors hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap">
-                      <Link
-                        to={`/sales/${sale.id}`}
-                        className="font-mono text-xs font-medium text-brand-600 hover:text-brand-700"
-                      >
-                        {sale.saleNumber}
-                      </Link>
-                    </td>
-                    <td>
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">
-                          {initials(getStudentDisplayName(sale.student.fullName))}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm text-slate-800">
-                            {getStudentDisplayName(sale.student.fullName)}
-                          </p>
-                          <p className="truncate font-mono text-xs text-slate-500">
-                            {sale.student.studentNumber}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="table-num whitespace-nowrap font-medium tabular-nums">
+          <>
+            <div className="divide-y divide-slate-100 md:hidden">
+              {summary.recentSales.map((sale) => (
+                <article key={sale.id} className="space-y-3 px-4 py-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <Link
+                      to={`/sales/${sale.id}`}
+                      className="rounded-sm font-mono text-xs font-semibold text-brand-700 hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    >
+                      {sale.saleNumber}
+                    </Link>
+                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-slate-900">
                       {formatCurrency(sale.grandTotal)}
-                    </td>
-                    <td className="whitespace-nowrap text-xs text-slate-500">
+                    </span>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
+                      <StudentIdentifierIcon />
+                    </span>
+                    <dl className="grid min-w-0 flex-1 grid-cols-1 gap-x-3 gap-y-1 min-[360px]:grid-cols-2">
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                          Student number
+                        </dt>
+                        <dd className="truncate font-mono text-xs text-slate-700">
+                          {sale.student.studentNumber}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                          Barcode number
+                        </dt>
+                        <dd className="truncate font-mono text-xs text-slate-700">
+                          {sale.student.barcode || '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pl-9">
+                    <time
+                      dateTime={sale.createdAt}
+                      className="text-xs text-slate-500"
+                    >
                       {formatDate(sale.createdAt)}
-                    </td>
-                    <td className="text-right">
-                      <Link
-                        to={`/sales/${sale.id}`}
-                        className="text-xs font-medium text-slate-500 hover:text-brand-700"
-                      >
-                        View
-                      </Link>
-                    </td>
+                    </time>
+                    <Link
+                      to={`/sales/${sale.id}`}
+                      aria-label={`View bill ${sale.saleNumber}`}
+                      className="rounded-sm text-xs font-semibold text-slate-600 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    >
+                      View
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="table-base w-full">
+                <thead>
+                  <tr>
+                    <th scope="col">Bill</th>
+                    <th scope="col">Student identifiers</th>
+                    <th scope="col" className="table-num">Grand total</th>
+                    <th scope="col">Sale date</th>
+                    <th scope="col"><span className="sr-only">Action</span></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {summary.recentSales.map((sale) => (
+                    <tr key={sale.id} className="transition-colors hover:bg-slate-50/70">
+                      <td className="whitespace-nowrap">
+                        <Link
+                          to={`/sales/${sale.id}`}
+                          className="rounded-sm font-mono text-xs font-medium text-brand-600 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        >
+                          {sale.saleNumber}
+                        </Link>
+                      </td>
+                      <td>
+                        <div className="flex min-w-[250px] items-center gap-2.5">
+                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
+                            <StudentIdentifierIcon />
+                          </span>
+                          <div className="grid min-w-0 grid-cols-2 gap-x-3">
+                            <p className="truncate font-mono text-xs text-slate-700">
+                              <span className="mr-1 font-sans text-[10px] uppercase tracking-wide text-slate-400">Student #</span>
+                              {sale.student.studentNumber}
+                            </p>
+                            <p className="truncate font-mono text-xs text-slate-500">
+                              <span className="mr-1 font-sans text-[10px] uppercase tracking-wide text-slate-400">Barcode</span>
+                              {sale.student.barcode || '—'}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="table-num whitespace-nowrap font-medium tabular-nums">
+                        {formatCurrency(sale.grandTotal)}
+                      </td>
+                      <td className="whitespace-nowrap text-xs text-slate-500">
+                        <time dateTime={sale.createdAt}>
+                          {formatDate(sale.createdAt)}
+                        </time>
+                      </td>
+                      <td className="text-right">
+                        <Link
+                          to={`/sales/${sale.id}`}
+                          aria-label={`View bill ${sale.saleNumber}`}
+                          className="rounded-sm text-xs font-medium text-slate-500 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        >
+                          View
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
 
@@ -423,14 +502,27 @@ export default function DashboardPage() {
               <p className="text-xs font-semibold uppercase tracking-[0.1em] text-amber-800/75">
                 Inventory attention
               </p>
-              <p className="mt-3 text-3xl font-semibold leading-none tabular-nums text-amber-950">
-                {(summary?.lowStockAlerts ?? 0).toLocaleString()}
-              </p>
-              <p className="mt-2 text-xs leading-5 text-amber-900/70">
-                {summary && summary.lowStockAlerts > 0
-                  ? 'Items are at or below their alert level.'
-                  : 'No low-stock items need attention.'}
-              </p>
+              {summaryLoading ? (
+                <>
+                  <Skeleton className="mt-3 h-8 w-16" />
+                  <Skeleton className="mt-2 h-3 w-36" />
+                </>
+              ) : summaryError || !summary ? (
+                <p className="mt-3 text-xs leading-5 text-amber-900/70">
+                  Alert count is unavailable. Retry loading the dashboard.
+                </p>
+              ) : (
+                <>
+                  <p className="mt-3 text-3xl font-semibold leading-none tabular-nums text-amber-950">
+                    {summary.lowStockAlerts.toLocaleString()}
+                  </p>
+                  <p className="mt-2 text-xs leading-5 text-amber-900/70">
+                    {summary.lowStockAlerts > 0
+                      ? `${summary.lowStockAlerts.toLocaleString()} unread low-stock ${summary.lowStockAlerts === 1 ? 'alert needs' : 'alerts need'} review.`
+                      : 'No unread low-stock alerts need review.'}
+                  </p>
+                </>
+              )}
             </div>
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-amber-200 bg-white/80 text-amber-700">
               <IconPackage size={18} />
