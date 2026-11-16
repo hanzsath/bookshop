@@ -1,13 +1,35 @@
-import { Router } from 'express';
+import { NextFunction, RequestHandler, Response, Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import {
+  getOverviewData,
+  type ReportGrouping,
+} from './overview-data.js';
+import {
+  getReportDateRange,
+  monthStart as reportMonthStart,
+  OverviewDrilldownSchema,
+  OverviewQuerySchema,
+} from './overview-rules.js';
 
 const router = Router();
 router.use(authenticate);
+
+type AsyncRouteHandler = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) => Promise<unknown>;
+
+function asyncHandler(handler: AsyncRouteHandler): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(handler(req as AuthRequest, res, next)).catch(next);
+  };
+}
 
 // Common date-range validation: from <= to, both ISO date strings
 const RangeSchema = z.object({
@@ -53,6 +75,235 @@ async function getAccessibleCompanyIds(
     (companyId): companyId is string => companyId !== null
   );
 }
+
+async function selectedCompanyIsAccessible(
+  companyId: string,
+  accessibleCompanyIds?: string[],
+): Promise<boolean> {
+  if (accessibleCompanyIds && !accessibleCompanyIds.includes(companyId)) return false;
+  return Boolean(await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { id: true },
+  }));
+}
+
+async function canViewFinancials(req: AuthRequest): Promise<boolean> {
+  const decision = await checkGlobalPermission(
+    req.user!.id,
+    req.user!.role,
+    'finance:view',
+  );
+  return decision.allowed;
+}
+
+const DRILLDOWN_LIMIT = 250;
+
+router.get(
+  '/overview',
+  authorize('reports:view'),
+  validate(OverviewQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const query = req.query as {
+      from: string;
+      to: string;
+      companyId?: string;
+      grouping: ReportGrouping;
+    };
+    const accessibleCompanyIds = await getAccessibleCompanyIds(req);
+    if (
+      query.companyId &&
+      !(await selectedCompanyIsAccessible(query.companyId, accessibleCompanyIds))
+    ) {
+      return res.status(403).json({ error: 'You do not have access to this company.' });
+    }
+
+    const { fromDate, toDate } = getReportDateRange(query.from, query.to);
+    const data = await getOverviewData({
+      fromDate,
+      toDate,
+      grouping: query.grouping,
+      accessibleCompanyIds,
+      selectedCompanyId: query.companyId,
+      canViewFinancials: await canViewFinancials(req),
+    });
+
+    res.json({
+      ...data,
+      range: { from: query.from, to: query.to },
+    });
+  }),
+);
+
+router.get(
+  '/overview/drilldown',
+  authorize('reports:view'),
+  validate(OverviewDrilldownSchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const query = req.query as {
+      from: string;
+      to: string;
+      companyId?: string;
+      type: 'revenue' | 'packing' | 'salary' | 'expense' | 'item' | 'cogs' | 'profit';
+      itemId?: string;
+    };
+    const accessibleCompanyIds = await getAccessibleCompanyIds(req);
+    if (
+      query.companyId &&
+      !(await selectedCompanyIsAccessible(query.companyId, accessibleCompanyIds))
+    ) {
+      return res.status(403).json({ error: 'You do not have access to this company.' });
+    }
+
+    const financeAllowed = await canViewFinancials(req);
+    if (
+      (query.type === 'salary' ||
+        query.type === 'expense' ||
+        query.type === 'cogs' ||
+        query.type === 'profit') &&
+      !financeAllowed
+    ) {
+      return res.status(403).json({ error: 'You do not have permission to view financial details.' });
+    }
+
+    const { fromDate, toDate } = getReportDateRange(query.from, query.to);
+    const companyScope = query.companyId
+      ? [query.companyId]
+      : accessibleCompanyIds;
+
+    if (query.type === 'profit') {
+      const financial = await getOverviewData({
+        fromDate,
+        toDate,
+        grouping: 'day',
+        accessibleCompanyIds,
+        selectedCompanyId: query.companyId,
+        canViewFinancials: true,
+      });
+      return res.json({
+        type: query.type,
+        rows: [],
+        truncated: false,
+        unallocated: true,
+        financial: financial.financial,
+      });
+    }
+
+    if (query.type === 'revenue' || query.type === 'packing') {
+      const rows = await prisma.sale.findMany({
+        where: {
+          status: 'completed',
+          completedAt: { gte: fromDate, lte: toDate },
+          companyId: companyScope ? { in: companyScope } : undefined,
+          ...(query.type === 'packing' ? { packingCharge: { gt: 0 } } : {}),
+        },
+        orderBy: { completedAt: 'desc' },
+        take: DRILLDOWN_LIMIT + 1,
+        select: {
+          id: true,
+          saleNumber: true,
+          completedAt: true,
+          subtotal: true,
+          packingCharge: true,
+          grandTotal: true,
+          company: { select: { id: true, name: true, code: true } },
+        },
+      });
+      return res.json({
+        type: query.type,
+        rows: rows.slice(0, DRILLDOWN_LIMIT),
+        truncated: rows.length > DRILLDOWN_LIMIT,
+        unallocated: false,
+      });
+    }
+
+    if (query.type === 'salary') {
+      const rows = await prisma.salaryEntry.findMany({
+        where: {
+          status: 'paid',
+          salaryPeriod: {
+            gte: reportMonthStart(fromDate),
+            lte: toDate,
+          },
+        },
+        orderBy: [{ salaryPeriod: 'desc' }, { employee: { fullName: 'asc' } }],
+        take: DRILLDOWN_LIMIT + 1,
+        select: {
+          id: true,
+          salaryPeriod: true,
+          amount: true,
+          employee: {
+            select: { employeeNumber: true, fullName: true },
+          },
+        },
+      });
+      return res.json({
+        type: query.type,
+        rows: rows.slice(0, DRILLDOWN_LIMIT),
+        truncated: rows.length > DRILLDOWN_LIMIT,
+        unallocated: true,
+      });
+    }
+
+    if (query.type === 'expense') {
+      const rows = await prisma.expense.findMany({
+        where: {
+          status: 'recorded',
+          expenseDate: { gte: fromDate, lte: toDate },
+        },
+        orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+        take: DRILLDOWN_LIMIT + 1,
+        select: {
+          id: true,
+          category: true,
+          description: true,
+          amount: true,
+          expenseDate: true,
+        },
+      });
+      return res.json({
+        type: query.type,
+        rows: rows.slice(0, DRILLDOWN_LIMIT),
+        truncated: rows.length > DRILLDOWN_LIMIT,
+        unallocated: true,
+      });
+    }
+
+    const rows = await prisma.saleItem.findMany({
+      where: {
+        ...(query.type === 'item' ? { itemId: query.itemId } : {}),
+        sale: {
+          status: 'completed',
+          completedAt: { gte: fromDate, lte: toDate },
+          companyId: companyScope ? { in: companyScope } : undefined,
+        },
+      },
+      orderBy: { sale: { completedAt: 'desc' } },
+      take: DRILLDOWN_LIMIT + 1,
+      select: {
+        quantity: true,
+        unitPrice: true,
+        lineTotal: true,
+        ...(financeAllowed ? { unitCost: true } : {}),
+        sale: {
+          select: {
+            saleNumber: true,
+            completedAt: true,
+            company: { select: { id: true, name: true, code: true } },
+          },
+        },
+        item: {
+          select: { id: true, sku: true, nameEn: true, nameSi: true },
+        },
+      },
+    });
+    return res.json({
+      type: query.type,
+      rows: rows.slice(0, DRILLDOWN_LIMIT),
+      truncated: rows.length > DRILLDOWN_LIMIT,
+      unallocated: false,
+    });
+  }),
+);
 
 // ============================================================
 // 1. Sales by company
@@ -114,6 +365,7 @@ router.get(
     // Packing revenue
     const packingResult = await prisma.sale.aggregate({
       where: {
+        companyId: companyIds ? { in: companyIds } : undefined,
         status: 'completed',
         completedAt: { gte: fromDate, lte: toDate },
       },

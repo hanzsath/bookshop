@@ -2,13 +2,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { reportBucketRange } from '../lib/report-overview';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
+import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import {
   IconReceipt,
   IconTrendUp,
   IconBox,
+  IconBuilding,
   IconWarning,
   IconDownload,
   IconCalendar,
@@ -16,10 +19,12 @@ import {
 } from '../components/icons';
 import '../styles/ReportsPage.css';
 
-type Tab = 'sales' | 'profit' | 'items';
+type Tab = 'overview' | 'sales' | 'profit' | 'items';
 type DatePreset = 'today' | 'this_week' | 'this_month' | 'last_month' | 'custom';
 
 type ItemSort = 'revenue' | 'quantity' | 'profit';
+type OverviewGrouping = 'day' | 'week' | 'month';
+type OverviewDetailType = 'revenue' | 'packing' | 'salary' | 'expense' | 'item' | 'cogs' | 'profit';
 
 interface SalesByCompanyRow {
   companyId: string;
@@ -73,6 +78,93 @@ interface ItemsResponse {
     cost?: number;
     profit?: number;
   };
+}
+
+interface OverviewCompany {
+  companyId: string;
+  companyName: string;
+  companyCode: string;
+  salesCount: number;
+  itemsRevenue: number;
+  packingRevenue: number;
+  totalRevenue: number;
+}
+
+interface OverviewTrend {
+  period: string;
+  salesCount?: number;
+  itemsRevenue: number;
+  packingRevenue: number;
+  totalRevenue: number;
+  financialItemsRevenue?: number;
+  cogs?: number;
+  salaryExpense?: number;
+  otherExpenses?: number;
+  operatingProfit?: number | null;
+}
+
+interface OverviewItem extends ItemRow {
+  cost?: number;
+  profit?: number;
+}
+
+interface OverviewResponse {
+  grouping: OverviewGrouping;
+  selectedCompanyId: string | null;
+  canViewFinancials: boolean;
+  companies: OverviewCompany[];
+  totals: {
+    salesCount: number;
+    itemsRevenue: number;
+    packingRevenue: number;
+    totalRevenue: number;
+    itemsSold: number;
+  };
+  revenueTrend: OverviewTrend[];
+  profitTrend?: OverviewTrend[];
+  topItems: OverviewItem[];
+  financial?: {
+    itemsRevenue: number;
+    cogs: number;
+    grossProfit: number;
+    packingRevenue: number;
+    salaryExpense: number;
+    salaryEntryCount: number;
+    otherExpenses: number;
+    expenseEntryCount: number;
+    operatingProfit: number | null;
+    expensesUnallocated: boolean;
+    operatingProfitUnavailableReason: string | null;
+  };
+}
+
+interface OverviewDetailRow {
+  id?: string;
+  saleNumber?: string;
+  completedAt?: string | null;
+  subtotal?: number | string;
+  packingCharge?: number | string;
+  grandTotal?: number | string;
+  company?: { id: string; name: string; code: string };
+  salaryPeriod?: string;
+  amount?: number | string | null;
+  employee?: { employeeNumber: string; fullName: string };
+  category?: string;
+  description?: string | null;
+  expenseDate?: string;
+  quantity?: number;
+  unitPrice?: number | string;
+  lineTotal?: number | string;
+  unitCost?: number | string;
+  item?: { id: string; sku: string; nameEn: string; nameSi: string };
+}
+
+interface OverviewDetailResponse {
+  type: OverviewDetailType;
+  rows: OverviewDetailRow[];
+  truncated: boolean;
+  unallocated: boolean;
+  financial?: OverviewResponse['financial'];
 }
 
 function defaultFrom(): string {
@@ -163,7 +255,7 @@ async function downloadFile(
 export default function ReportsPage() {
   const { user } = useAuth();
   const canViewProfit = user?.role === 'superadmin' || user?.role === 'admin';
-  const [tab, setTab] = useState<Tab>('sales');
+  const [tab, setTab] = useState<Tab>('overview');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
@@ -194,6 +286,13 @@ export default function ReportsPage() {
       <div className="reports-toolbar">
       {/* Report navigation */}
       <div className="reports-tabs" role="tablist" aria-label="Report category">
+        <TabBtn
+          label="Overview"
+          icon={<IconTrendUp size={16} />}
+          active={tab === 'overview'}
+          onClick={() => setTab('overview')}
+          id="overview"
+        />
         <TabBtn
           label="Sales"
           icon={<IconReceipt size={16} />}
@@ -294,15 +393,702 @@ export default function ReportsPage() {
         <div
           id="reports-panel"
           className="reports-content"
-          key={`${tab}-${from}-${to}`}
           role="tabpanel"
           aria-labelledby={`report-tab-${tab}`}
         >
+          {tab === 'overview' && <OverviewTab from={from} to={to} />}
           {tab === 'sales' && <SalesTab from={from} to={to} />}
           {tab === 'profit' && canViewProfit && <ProfitTab from={from} to={to} />}
           {tab === 'items' && <ItemsTab from={from} to={to} />}
         </div>
       )}
+    </div>
+  );
+}
+
+function OverviewTab({ from, to }: { from: string; to: string }) {
+  const [companyId, setCompanyId] = useState('');
+  const [grouping, setGrouping] = useState<OverviewGrouping>('day');
+  const [itemSort, setItemSort] = useState<ItemSort>('revenue');
+  const [data, setData] = useState<OverviewResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [detail, setDetail] = useState<{
+    type: OverviewDetailType;
+    from: string;
+    to: string;
+    itemId?: string;
+  } | null>(null);
+  const [detailData, setDetailData] = useState<OverviewDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams({ from, to, grouping });
+    if (companyId) params.set('companyId', companyId);
+
+    setLoading(true);
+    setError(null);
+    api.get<OverviewResponse>(`/reports/overview?${params}`)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : 'Failed to load overview report');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, grouping, companyId, retryKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!detail) {
+      setDetailData(null);
+      setDetailLoading(false);
+      setDetailError(null);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const params = new URLSearchParams({
+      from: detail.from,
+      to: detail.to,
+      type: detail.type,
+    });
+    if (companyId) params.set('companyId', companyId);
+    if (detail.itemId) params.set('itemId', detail.itemId);
+
+    setDetailLoading(true);
+    setDetailError(null);
+    api.get<OverviewDetailResponse>(`/reports/overview/drilldown?${params}`)
+      .then((result) => {
+        if (!cancelled) setDetailData(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setDetailError(cause instanceof Error ? cause.message : 'Unable to load details');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [detail, companyId]);
+
+  function openDetail(
+    type: OverviewDetailType,
+    range: [string, string] = [from, to],
+    itemId?: string,
+  ) {
+    setDetail({ type, from: range[0], to: range[1], itemId });
+  }
+
+  const filteredItems = useMemo(() => {
+    if (!data) return [];
+    return [...data.topItems].sort((a, b) => {
+      if (itemSort === 'quantity') return b.quantity - a.quantity;
+      if (itemSort === 'profit') return (b.profit ?? Number.NEGATIVE_INFINITY) - (a.profit ?? Number.NEGATIVE_INFINITY);
+      return b.revenue - a.revenue;
+    }).slice(0, 5);
+  }, [data, itemSort]);
+
+  if (loading && !data) return <SkeletonTable cols={6} rows={5} />;
+  if (error && !data) {
+    return <ErrorBox message={error} onRetry={() => setRetryKey((key) => key + 1)} />;
+  }
+  if (!data) return null;
+
+  const selectedCompany = data.companies.find((company) => company.companyId === companyId);
+  const financial = data.financial;
+  const itemsRevenue = financial?.itemsRevenue ?? data.totals.itemsRevenue;
+  const topItemMax = Math.max(
+    0,
+    ...filteredItems.map((item) =>
+      Math.abs(itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue),
+    ),
+  );
+  const maxCompanyRevenue = Math.max(0, ...data.companies.map((company) => company.totalRevenue));
+  const maxFinancialValue = financial
+    ? Math.max(
+        1,
+        itemsRevenue,
+        financial.packingRevenue,
+        financial.cogs,
+        financial.salaryExpense,
+        financial.otherExpenses,
+        Math.abs(financial.operatingProfit ?? 0),
+      )
+    : 1;
+  const modalTitle = detail?.type === 'profit'
+    ? 'Operating profit breakdown'
+    : detail?.type === 'salary'
+      ? 'Paid salary entries'
+      : detail?.type === 'expense'
+        ? 'Other expense entries'
+        : detail?.type === 'packing'
+          ? 'Packing revenue details'
+          : detail?.type === 'item'
+            ? 'Item performance details'
+              : detail?.type === 'cogs'
+                ? 'Cost of goods sold details'
+            : 'Completed sales details';
+
+  return (
+    <div className="reports-section overview-dashboard">
+      <section className="overview-filter-bar" aria-label="Overview filters">
+        <div className="overview-filter-context">
+          <span className="overview-filter-icon"><IconBuilding size={17} /></span>
+          <div>
+            <strong>{selectedCompany ? selectedCompany.companyName : 'All companies'}</strong>
+            <span>{formatRange(from, to)}</span>
+          </div>
+        </div>
+        <div className="overview-filter-controls">
+          <label>
+            <span>Company</span>
+            <select value={companyId} onChange={(event) => setCompanyId(event.target.value)}>
+              <option value="">All companies</option>
+              {data.companies.map((company) => (
+                <option key={company.companyId} value={company.companyId}>
+                  {company.companyName} · {company.companyCode}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Chart grouping</span>
+            <select value={grouping} onChange={(event) => setGrouping(event.target.value as OverviewGrouping)}>
+              <option value="day">Daily</option>
+              <option value="week">Weekly</option>
+              <option value="month">Monthly</option>
+            </select>
+          </label>
+          {loading && <span className="overview-refreshing" role="status">Updating…</span>}
+        </div>
+      </section>
+
+      {error && (
+        <div className="overview-inline-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry</button>
+        </div>
+      )}
+
+      {selectedCompany && (
+        <div className="overview-selected-company">
+          <div>
+            <span>Company performance</span>
+            <strong>{selectedCompany.companyName} <small>{selectedCompany.companyCode}</small></strong>
+          </div>
+          <button type="button" onClick={() => setCompanyId('')}>View all companies</button>
+        </div>
+      )}
+
+      <div className={`reports-summary-grid overview-summary-grid ${financial ? 'has-financials' : ''}`}>
+        <button type="button" className="overview-metric-button" onClick={() => openDetail('revenue')}>
+          <SummaryCard label="Total revenue" value={money(data.totals.totalRevenue)} accent="green" icon={<IconTrendUp size={17} />} />
+        </button>
+        {financial && (
+          <button
+            type="button"
+            className={`overview-metric-button overview-profit-metric ${financial.operatingProfit == null ? 'is-unavailable' : ''}`}
+            onClick={() => financial.operatingProfit != null && openDetail('profit')}
+            disabled={financial.operatingProfit == null}
+          >
+            <SummaryCard label="Operating profit" value={financial.operatingProfit == null ? 'Unallocated' : money(financial.operatingProfit)} accent={financial.operatingProfit == null ? 'slate' : financial.operatingProfit >= 0 ? 'green' : 'red'} icon={<IconTrendUp size={17} />} />
+          </button>
+        )}
+        <button type="button" className="overview-metric-button" onClick={() => openDetail('revenue')}>
+          <SummaryCard label="Completed sales" value={data.totals.salesCount.toLocaleString()} accent="slate" icon={<IconReceipt size={17} />} />
+        </button>
+        <SummaryCard label="Items sold" value={data.totals.itemsSold.toLocaleString()} accent="indigo" icon={<IconBox size={17} />} />
+        <button type="button" className="overview-metric-button" onClick={() => openDetail('packing')}>
+          <SummaryCard label="Packing revenue" value={money(data.totals.packingRevenue)} accent="amber" />
+        </button>
+        {financial && (
+          <SummaryCard
+            label={selectedCompany ? 'Unallocated expenses' : 'Total expenses'}
+            value={money(financial.salaryExpense + financial.otherExpenses)}
+            accent="red"
+          />
+        )}
+      </div>
+
+      {financial?.expensesUnallocated && (
+        <p className="overview-unallocated-note">
+          {financial.operatingProfitUnavailableReason} {financial.operatingProfit == null && 'Company-level operating profit is not shown.'}
+        </p>
+      )}
+
+      <section className="card reports-chart-card overview-company-card" aria-labelledby="overview-companies-title">
+        <div className="reports-card-heading">
+          <div>
+            <h2 id="overview-companies-title">Company comparison</h2>
+            <p>Select a company to filter the dashboard to its sales and item performance.</p>
+          </div>
+          <span className="overview-company-count">{data.companies.length} companies</span>
+        </div>
+        {data.companies.length === 0 ? (
+          <p className="reports-chart-empty">No companies are available for this account.</p>
+        ) : (
+          <div className="overview-company-list">
+            {data.companies.map((company) => {
+              const isSelected = company.companyId === companyId;
+              const width = maxCompanyRevenue > 0
+                ? (company.totalRevenue / maxCompanyRevenue) * 100
+                : 0;
+              return (
+                <button
+                  type="button"
+                  key={company.companyId}
+                  className={`overview-company-row ${isSelected ? 'is-selected' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setCompanyId(isSelected ? '' : company.companyId)}
+                >
+                  <span className="overview-company-identity">
+                    <strong>{company.companyName}</strong>
+                    <small>{company.companyCode}</small>
+                  </span>
+                  <span className="overview-company-main">
+                    <span className="overview-company-bar"><span style={{ width: `${width}%` }} /></span>
+                    <span className="overview-company-stats">
+                      <span>{company.salesCount.toLocaleString()} sales</span>
+                      <span>Items {money(company.itemsRevenue)}</span>
+                      <span>Packing {money(company.packingRevenue)}</span>
+                    </span>
+                  </span>
+                  <strong className="overview-company-total">{money(company.totalRevenue)}</strong>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <div className="overview-chart-grid">
+        <section className="card reports-chart-card" aria-labelledby="overview-revenue-trend-title">
+          <div className="reports-card-heading">
+            <div>
+              <h2 id="overview-revenue-trend-title">Revenue trend</h2>
+              <p>Click a point to inspect sales in that period.</p>
+            </div>
+          </div>
+          <OverviewTrendChart
+            trends={data.revenueTrend}
+            metric="totalRevenue"
+            grouping={grouping}
+            from={from}
+            to={to}
+            formatValue={money}
+            onSelect={(range) => openDetail('revenue', range)}
+          />
+        </section>
+
+        {financial && (
+          <section className="card reports-chart-card overview-financial-chart" aria-labelledby="overview-financial-chart-title">
+            <div className="reports-card-heading">
+              <div>
+                <h2 id="overview-financial-chart-title">Revenue vs expenses</h2>
+                <p>Click a category to inspect its underlying records.</p>
+              </div>
+            </div>
+            <div className="overview-breakdown-chart">
+              <OverviewBreakdownButton label="Items revenue" value={itemsRevenue} maxValue={maxFinancialValue} tone="income" onClick={() => openDetail('revenue')} />
+              <OverviewBreakdownButton label="Packing revenue" value={financial.packingRevenue} maxValue={maxFinancialValue} tone="income-secondary" onClick={() => openDetail('packing')} />
+              <OverviewBreakdownButton label="Cost of goods sold" value={financial.cogs} maxValue={maxFinancialValue} tone="cost" onClick={() => openDetail('cogs')} />
+              <OverviewBreakdownButton label="Gross profit" value={financial.grossProfit} maxValue={maxFinancialValue} tone="income" onClick={() => openDetail('profit')} />
+              {financial.operatingProfit != null && (
+                <OverviewBreakdownButton label="Operating profit" value={financial.operatingProfit} maxValue={maxFinancialValue} tone={financial.operatingProfit >= 0 ? 'income' : 'expense'} onClick={() => openDetail('profit')} />
+              )}
+              <OverviewBreakdownButton label={`Salary expenses${selectedCompany ? ' · unallocated' : ''}`} value={financial.salaryExpense} maxValue={maxFinancialValue} tone="expense" onClick={() => openDetail('salary')} />
+              <OverviewBreakdownButton label={`Other expenses${selectedCompany ? ' · unallocated' : ''}`} value={financial.otherExpenses} maxValue={maxFinancialValue} tone="expense-secondary" onClick={() => openDetail('expense')} />
+            </div>
+          </section>
+        )}
+
+        {financial && (
+          <section className="card reports-chart-card" aria-labelledby="overview-profit-trend-title">
+            <div className="reports-card-heading">
+              <div>
+                <h2 id="overview-profit-trend-title">Operating profit trend</h2>
+                <p>{selectedCompany ? 'Profit trend is unavailable because overhead cannot be assigned to one company.' : 'Click a point to inspect its financial breakdown.'}</p>
+              </div>
+            </div>
+            {selectedCompany ? (
+              <p className="overview-chart-unavailable">Company-level salary and other expenses are not recorded, so this trend is not calculated.</p>
+            ) : (
+              <OverviewTrendChart
+                trends={data.profitTrend ?? []}
+                metric="operatingProfit"
+                grouping={grouping}
+                from={from}
+                to={to}
+                formatValue={money}
+                onSelect={(range) => openDetail('profit', range)}
+                positiveTone
+              />
+            )}
+          </section>
+        )}
+
+        {financial && (
+          <section className="card reports-chart-card" aria-labelledby="overview-expenses-title">
+            <div className="reports-card-heading">
+              <div>
+                <h2 id="overview-expenses-title">Expense breakdown</h2>
+                <p>Organization-wide expenses not attributable to a company.</p>
+              </div>
+            </div>
+            <div className="overview-breakdown-chart">
+              <OverviewBreakdownButton label={`Paid salaries · ${financial.salaryEntryCount} entries`} value={financial.salaryExpense} maxValue={Math.max(1, financial.salaryExpense, financial.otherExpenses)} tone="expense" onClick={() => openDetail('salary')} />
+              <OverviewBreakdownButton label={`Other expenses · ${financial.expenseEntryCount} entries`} value={financial.otherExpenses} maxValue={Math.max(1, financial.salaryExpense, financial.otherExpenses)} tone="expense-secondary" onClick={() => openDetail('expense')} />
+            </div>
+          </section>
+        )}
+
+        <section className="card reports-chart-card overview-top-items" aria-labelledby="overview-top-items-title">
+          <div className="reports-card-heading reports-items-chart-heading">
+            <div>
+              <h2 id="overview-top-items-title">Top five items</h2>
+              <p>Click an item to inspect its sold lines.</p>
+            </div>
+            <label className="reports-chart-select">
+              <span className="sr-only">Rank items by</span>
+              <select value={itemSort} onChange={(event) => setItemSort(event.target.value as ItemSort)}>
+                <option value="revenue">Revenue</option>
+                <option value="quantity">Quantity sold</option>
+                {financial && <option value="profit">Profit</option>}
+              </select>
+            </label>
+          </div>
+          {filteredItems.length === 0 ? (
+            <p className="reports-chart-empty">No items were sold in this period.</p>
+          ) : (
+            <div className="overview-top-item-list">
+              {filteredItems.map((item, index) => {
+                const metric = itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue;
+                const width = topItemMax > 0 ? Math.max(Math.abs(metric) / topItemMax * 100, metric ? 2 : 0) : 0;
+                const value = itemSort === 'quantity' ? `${item.quantity.toLocaleString()} units` : money(metric);
+                return (
+                  <button
+                    type="button"
+                    className={`overview-top-item ${itemSort === 'profit' && metric < 0 ? 'is-negative' : ''}`}
+                    key={item.itemId}
+                    onClick={() => openDetail('item', [from, to], item.itemId)}
+                  >
+                    <span className="overview-item-rank">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="overview-item-name">
+                      <strong className="sinhala">{item.nameSi || item.nameEn}</strong>
+                      <small>
+                        {item.nameEn} · {item.sku}
+                        {itemSort === 'revenue' && itemsRevenue > 0
+                          ? ` · ${(item.revenue / itemsRevenue * 100).toFixed(1)}% of item revenue`
+                          : ''}
+                      </small>
+                      <span className="overview-item-track"><span style={{ width: `${width}%` }} /></span>
+                    </span>
+                    <strong className="overview-item-value">{value}</strong>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={modalTitle}
+        description={`Report detail · ${detail ? formatRange(detail.from, detail.to) : ''}`}
+        size="xl"
+        footer={<button type="button" className="btn-secondary" onClick={() => setDetail(null)}>Back to overview</button>}
+      >
+        {detailLoading ? (
+          <div className="py-8 text-center text-sm text-slate-500" role="status">Loading report details…</div>
+        ) : detailError ? (
+          <div className="overview-detail-error" role="alert">
+            <p>{detailError}</p>
+            <button
+              type="button"
+              className="reports-retry-button"
+              onClick={() => setDetail((current) => current ? { ...current } : current)}
+            >
+              Retry
+            </button>
+          </div>
+        ) : detailData ? (
+          detailData.type === 'profit' && detailData.financial
+            ? <ProfitBreakdownDetails financial={detailData.financial} />
+            : <OverviewDetailContent detail={detailData} />
+        ) : null}
+      </Modal>
+    </div>
+  );
+}
+
+function OverviewBreakdownButton({
+  label,
+  value,
+  maxValue,
+  tone,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  maxValue: number;
+  tone: 'income' | 'income-secondary' | 'cost' | 'expense' | 'expense-secondary';
+  onClick?: () => void;
+}) {
+  const Component = onClick ? 'button' : 'div';
+  return (
+    <Component
+      type={onClick ? 'button' : undefined}
+      className={`overview-breakdown-row tone-${tone} ${onClick ? 'is-clickable' : ''}`}
+      onClick={onClick}
+    >
+      <span className="overview-breakdown-main">
+        <span className="overview-breakdown-label">{label}</span>
+        <span className="overview-breakdown-track" aria-hidden="true">
+          <span style={{ width: `${Math.min(Math.max(Math.abs(value) / maxValue, 0), 100)}%` }} />
+        </span>
+      </span>
+      <strong>{money(value)}</strong>
+    </Component>
+  );
+}
+
+function OverviewTrendChart({
+  trends,
+  metric,
+  grouping,
+  from,
+  to,
+  formatValue,
+  onSelect,
+  positiveTone = false,
+}: {
+  trends: OverviewTrend[];
+  metric: 'totalRevenue' | 'operatingProfit';
+  grouping: OverviewGrouping;
+  from: string;
+  to: string;
+  formatValue: (value: number) => string;
+  onSelect: (range: [string, string]) => void;
+  positiveTone?: boolean;
+}) {
+  const points = trends
+    .map((trend) => ({ period: trend.period, value: trend[metric] }))
+    .filter((point): point is { period: string; value: number } => typeof point.value === 'number');
+  if (points.length === 0) {
+    return <p className="overview-chart-unavailable">No report data is available for this period.</p>;
+  }
+
+  const width = 720;
+  const height = 220;
+  const top = 18;
+  const bottom = 38;
+  const left = 20;
+  const right = 20;
+  const values = points.map((point) => point.value);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const span = max - min || 1;
+  const coords = points.map((point, index) => ({
+    ...point,
+    x: points.length === 1 ? width / 2 : left + index * (width - left - right) / (points.length - 1),
+    y: top + ((max - point.value) / span) * (height - top - bottom),
+  }));
+  const line = coords.map((point) => `${point.x},${point.y}`).join(' ');
+
+  return (
+    <div className={`overview-trend-chart ${positiveTone ? 'is-profit-trend' : ''}`}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${metric === 'totalRevenue' ? 'Revenue' : 'Operating profit'} over time`}>
+        <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} className="overview-chart-axis" />
+        {min < 0 && max > 0 && (
+          <line y1={top + (max / span) * (height - top - bottom)} y2={top + (max / span) * (height - top - bottom)} x1={left} x2={width - right} className="overview-chart-zero" />
+        )}
+        {coords.length > 1 && <polyline points={line} className="overview-trend-line" />}
+        {coords.map((point) => {
+          const dateRange = reportBucketRange(point.period, grouping, from, to);
+          return (
+            <g
+              key={point.period}
+              className="overview-trend-point"
+              role="button"
+              tabIndex={0}
+              aria-label={`${point.period}: ${formatValue(point.value)}. View details.`}
+              onClick={() => onSelect(dateRange)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelect(dateRange);
+                }
+              }}
+            >
+              <circle cx={point.x} cy={point.y} r="12" className="overview-trend-hit" />
+              <circle cx={point.x} cy={point.y} r="4.5" className="overview-trend-dot" />
+              <title>{`${point.period}: ${formatValue(point.value)}`}</title>
+            </g>
+          );
+        })}
+      </svg>
+      <div className="overview-trend-labels">
+        <span>{points[0].period}</span>
+        {points.length > 2 && <span>{points[Math.floor(points.length / 2)].period}</span>}
+        {points.length > 1 && <span>{points[points.length - 1].period}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ProfitBreakdownDetails({ financial }: {
+  financial: NonNullable<OverviewResponse['financial']>;
+}) {
+  const rows = [
+    { label: 'Items revenue', value: financial.itemsRevenue, tone: 'income' },
+    { label: 'Cost of goods sold', value: -financial.cogs, tone: 'expense' },
+    { label: 'Gross profit', value: financial.grossProfit, tone: 'subtotal' },
+    { label: 'Packing revenue', value: financial.packingRevenue, tone: 'income' },
+    { label: 'Salary expenses (unallocated)', value: -financial.salaryExpense, tone: 'expense' },
+    { label: 'Other expenses (unallocated)', value: -financial.otherExpenses, tone: 'expense' },
+  ];
+  return (
+    <div className="overview-profit-detail">
+      {rows.map((row) => (
+        <div className={`overview-profit-detail-row tone-${row.tone}`} key={row.label}>
+          <span>{row.label}</span>
+          <strong>{row.value < 0 ? `− ${money(Math.abs(row.value))}` : money(row.value)}</strong>
+        </div>
+      ))}
+      <div className={`overview-profit-detail-total ${financial.operatingProfit != null && financial.operatingProfit < 0 ? 'is-negative' : ''}`}>
+        <span>Operating profit</span>
+        <strong>{financial.operatingProfit == null ? 'Unavailable for selected company' : money(financial.operatingProfit)}</strong>
+      </div>
+    </div>
+  );
+}
+
+function OverviewDetailContent({ detail }: { detail: OverviewDetailResponse }) {
+  if (detail.rows.length === 0) {
+    return <p className="overview-chart-unavailable">No records were found for this selection.</p>;
+  }
+  const isSales = detail.type === 'revenue' || detail.type === 'packing';
+  const isItem = detail.type === 'item' || detail.type === 'cogs';
+  const itemQuantityByDate = detail.type === 'item'
+    ? detail.rows.reduce<Record<string, number>>((summary, row) => {
+        if (!row.completedAt) return summary;
+        const date = row.completedAt.slice(0, 10);
+        summary[date] = (summary[date] ?? 0) + (row.quantity ?? 0);
+        return summary;
+      }, {})
+    : {};
+  const quantityRows = Object.entries(itemQuantityByDate).sort(([a], [b]) => a.localeCompare(b));
+  const maxDailyQuantity = Math.max(0, ...quantityRows.map(([, quantity]) => quantity));
+  return (
+    <div className="overview-detail-content">
+      {detail.unallocated && (
+        <p className="overview-unallocated-note">These entries are not linked to a company in the available records.</p>
+      )}
+      {detail.truncated && (
+        <p className="overview-detail-limit">Showing the most recent 250 records.</p>
+      )}
+      {quantityRows.length > 0 && !detail.truncated && (
+        <section className="overview-item-quantity-trend" aria-label="Item quantity sold by day">
+          <strong>Quantity sold by day</strong>
+          <div>
+            {quantityRows.map(([date, quantity]) => (
+              <span key={date}>
+                <small>{date}</small>
+                <span className="overview-item-quantity-track">
+                  <span style={{ width: `${maxDailyQuantity ? quantity / maxDailyQuantity * 100 : 0}%` }} />
+                </span>
+                <b>{quantity.toLocaleString()}</b>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="overflow-x-auto">
+        <table className="table-base reports-table min-w-[700px]">
+          <thead>
+            <tr>
+              {isSales ? (
+                <>
+                  <th>Sale</th><th>Date</th><th>Company</th><th className="table-num">Items</th><th className="table-num">Packing</th><th className="table-num">Total</th>
+                </>
+              ) : detail.type === 'salary' ? (
+                <>
+                  <th>Employee</th><th>Employee number</th><th>Salary period</th><th className="table-num">Amount</th>
+                </>
+              ) : detail.type === 'expense' ? (
+                <>
+                  <th>Date</th><th>Category</th><th>Description</th><th className="table-num">Amount</th>
+                </>
+              ) : (
+                <>
+                  <th>Item</th><th>Sale</th><th>Date</th><th>Company</th><th className="table-num">Qty</th><th className="table-num">Revenue</th>
+                  {detail.rows.some((row) => row.unitCost != null) && <th className="table-num">Cost</th>}
+                </>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {detail.rows.map((row, index) => (
+              <tr key={row.id ?? `${row.saleNumber ?? ''}-${row.item?.id ?? ''}-${row.employee?.employeeNumber ?? ''}-${row.expenseDate ?? ''}-${index}`}>
+                {isSales ? (
+                  <>
+                    <td className="font-medium">{row.saleNumber}</td>
+                    <td>{row.completedAt ? new Date(row.completedAt).toLocaleString() : '—'}</td>
+                    <td>{row.company?.name ?? '—'}</td>
+                    <td className="table-num">{money(Number(row.subtotal ?? 0))}</td>
+                    <td className="table-num">{money(Number(row.packingCharge ?? 0))}</td>
+                    <td className="table-num font-semibold">{money(Number(row.grandTotal ?? 0))}</td>
+                  </>
+                ) : detail.type === 'salary' ? (
+                  <>
+                    <td>{row.employee?.fullName}</td>
+                    <td>{row.employee?.employeeNumber}</td>
+                    <td>{row.salaryPeriod ? new Date(row.salaryPeriod).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '—'}</td>
+                    <td className="table-num font-semibold">{money(Number(row.amount ?? 0))}</td>
+                  </>
+                ) : detail.type === 'expense' ? (
+                  <>
+                    <td>{row.expenseDate ? new Date(row.expenseDate).toLocaleDateString() : '—'}</td>
+                    <td>{row.category}</td>
+                    <td>{row.description || '—'}</td>
+                    <td className="table-num font-semibold">{money(Number(row.amount ?? 0))}</td>
+                  </>
+                ) : (
+                  <>
+                    <td><span className="sinhala">{row.item?.nameSi}</span><small className="block text-slate-500">{row.item?.nameEn} · {row.item?.sku}</small></td>
+                    <td>{row.saleNumber}</td>
+                    <td>{row.completedAt ? new Date(row.completedAt).toLocaleString() : '—'}</td>
+                    <td>{row.company?.name}</td>
+                    <td className="table-num">{row.quantity?.toLocaleString()}</td>
+                    <td className="table-num">{money(Number(row.lineTotal ?? 0))}</td>
+                    {detail.rows.some((entry) => entry.unitCost != null) && <td className="table-num">{row.unitCost == null ? '—' : money(Number(row.unitCost) * (row.quantity ?? 0))}</td>}
+                  </>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {isItem && <p className="overview-detail-limit">Item details use recorded sale-line quantities, prices, and costs.</p>}
     </div>
   );
 }
