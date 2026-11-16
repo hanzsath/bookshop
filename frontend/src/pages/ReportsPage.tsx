@@ -29,7 +29,6 @@ interface SalesByCompanyRow {
   itemsRevenue: number;
   packingRevenue: number;
   totalRevenue: number;
-  avgSaleValue: number;
 }
 
 interface SalesResponse {
@@ -53,10 +52,6 @@ interface ProfitResponse {
   otherExpenses: number;
   expenseEntryCount: number;
   operatingProfit: number;
-  margins: {
-    grossMarginPct: number;
-    operatingMarginPct: number;
-  };
 }
 
 interface ItemRow {
@@ -68,7 +63,6 @@ interface ItemRow {
   revenue: number;
   cost?: number;
   profit?: number;
-  marginPct?: number;
 }
 
 interface ItemsResponse {
@@ -367,7 +361,7 @@ function SalesTab({ from, to }: { from: string; to: string }) {
     };
   }, [from, to, retryKey]);
 
-  if (loading) return <SkeletonTable cols={6} rows={5} />;
+  if (loading) return <SkeletonTable cols={5} rows={5} />;
   if (err) return <ErrorBox message={err} onRetry={() => setRetryKey((key) => key + 1)} />;
   if (!data) return null;
 
@@ -480,7 +474,6 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                 <th className="table-num">Items</th>
                 <th className="table-num">Packing</th>
                 <th className="table-num">Total revenue</th>
-                <th className="table-num">Avg. sale</th>
               </tr>
             </thead>
 
@@ -507,9 +500,6 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                   <td className="table-num tabular-nums font-semibold text-slate-900">
                     {money(row.totalRevenue)}
                   </td>
-                  <td className="table-num tabular-nums text-slate-600">
-                    {money(row.avgSaleValue)}
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -529,7 +519,6 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                 <td className="table-num tabular-nums text-slate-900">
                   {money(data.totals.totalRevenue)}
                 </td>
-                <td />
               </tr>
             </tfoot>
           </table>
@@ -618,7 +607,23 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
 
   return (
     <div className="reports-section space-y-4">
-      <div className="reports-summary-grid reports-summary-five">
+      <section
+        className={`profit-hero ${data.operatingProfit < 0 ? 'is-negative' : ''}`}
+        aria-label="Operating profit"
+      >
+        <div className="profit-hero-copy">
+          <span className="profit-hero-icon"><IconTrendUp size={19} /></span>
+          <div>
+            <p>Operating profit</p>
+            <h2>{money(data.operatingProfit)}</h2>
+          </div>
+        </div>
+        <span className="profit-hero-period">
+          {data.salesCount.toLocaleString()} completed sales · {formatRange(from, to)}
+        </span>
+      </section>
+
+      <div className="reports-summary-grid reports-profit-breakdown-grid">
         <SummaryCard
           label="Items revenue"
           value={money(data.itemsRevenue)}
@@ -635,14 +640,19 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
           accent={data.grossProfit >= 0 ? 'green' : 'red'}
         />
         <SummaryCard
-          label="Operating profit"
-          value={money(data.operatingProfit)}
-          accent={data.operatingProfit >= 0 ? 'green' : 'red'}
+          label="Packing revenue"
+          value={money(data.packingRevenue)}
+          accent="blue"
         />
         <SummaryCard
-          label="Operating margin"
-          value={`${data.margins.operatingMarginPct.toFixed(1)}%`}
-          accent="indigo"
+          label="Salary expenses"
+          value={money(data.salaryExpense)}
+          accent="amber"
+        />
+        <SummaryCard
+          label="Other expenses"
+          value={money(data.otherExpenses)}
+          accent="red"
         />
       </div>
 
@@ -680,10 +690,6 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
           })}
         </div>
 
-        <div className="profit-margin-grid">
-          <MarginBar label="Gross margin" value={data.margins.grossMarginPct} />
-          <MarginBar label="Operating margin" value={data.margins.operatingMarginPct} />
-        </div>
       </section>
 
       <div className="reports-calculation-note">
@@ -691,31 +697,6 @@ function ProfitTab({ from, to }: { from: string; to: string }) {
         <p>
           <strong>Calculation notes</strong> Profit uses completed sales only; voided sales are excluded. Product costs use the cost snapshot recorded on each sale line. Salary expenses include entries marked paid within the selected period.
         </p>
-      </div>
-    </div>
-  );
-}
-
-function MarginBar({ label, value }: { label: string; value: number }) {
-  const width = Math.min(Math.max(Math.abs(value), 0), 100);
-
-  return (
-    <div className={`margin-indicator ${value < 0 ? 'is-negative' : ''}`}>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <span className="text-xs text-slate-500">{label}</span>
-        <span
-          className={`text-sm font-semibold tabular-nums ${
-            value >= 0 ? 'text-emerald-700' : 'text-red-700'
-          }`}
-        >
-          {value.toFixed(1)}%
-        </span>
-      </div>
-      <div className="margin-track" aria-hidden="true">
-        <div
-          className="margin-fill"
-          style={{ width: `${width / 2}%` }}
-        />
       </div>
     </div>
   );
@@ -775,15 +756,19 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
       ),
     ).sort((a, b) => {
       if (sort === 'quantity') return b.quantity - a.quantity;
-      if (sort === 'profit') return (b.profit ?? 0) - (a.profit ?? 0);
+      if (sort === 'profit') {
+        if (a.profit == null) return b.profit == null ? 0 : 1;
+        if (b.profit == null) return -1;
+        return b.profit - a.profit;
+      }
       return b.revenue - a.revenue;
     });
   }, [data, sort, itemQuery]);
 
   const topItems = sorted.slice(0, 5);
   const topMetric = (row: ItemRow) =>
-    sort === 'quantity' ? row.quantity : sort === 'profit' ? (row.profit ?? 0) : row.revenue;
-  const topMax = Math.max(0, ...topItems.map((row) => Math.abs(topMetric(row))));
+    sort === 'quantity' ? row.quantity : sort === 'profit' ? row.profit ?? null : row.revenue;
+  const topMax = Math.max(0, ...topItems.map((row) => Math.abs(topMetric(row) ?? 0)));
 
   async function handleExport() {
     setExporting(true);
@@ -817,7 +802,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           icon={<IconBox size={17} />}
         />
         <SummaryCard
-          label="Revenue"
+          label="Total revenue"
           value={money(data.totals.revenue)}
           accent="blue"
         />
@@ -825,13 +810,13 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           <>
             <SummaryCard
               label="Total cost"
-              value={money(data.totals.cost ?? 0)}
+              value={data.totals.cost == null ? '—' : money(data.totals.cost)}
               accent="amber"
             />
             <SummaryCard
               label="Total profit"
-              value={money(data.totals.profit ?? 0)}
-              accent={(data.totals.profit ?? 0) >= 0 ? 'green' : 'red'}
+              value={data.totals.profit == null ? '—' : money(data.totals.profit)}
+              accent={data.totals.profit == null ? 'slate' : data.totals.profit >= 0 ? 'green' : 'red'}
               icon={<IconTrendUp size={17} />}
             />
           </>
@@ -862,12 +847,14 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           <div className="top-items-chart" role="list" aria-label={`Top items by ${sort}`}>
             {topItems.map((row, index) => {
               const metric = topMetric(row);
-              const width = topMax > 0 ? Math.max((Math.abs(metric) / topMax) * 100, metric !== 0 ? 2 : 0) : 0;
+              const width = topMax > 0 && metric != null
+                ? Math.max((Math.abs(metric) / topMax) * 100, metric !== 0 ? 2 : 0)
+                : 0;
               const display = sort === 'quantity'
                 ? `${row.quantity.toLocaleString()} units`
-                : money(metric);
+                : metric == null ? '—' : money(metric);
               return (
-                <div className={`top-item-row ${sort === 'profit' && metric < 0 ? 'is-negative' : ''}`} role="listitem" key={row.itemId}>
+                <div className={`top-item-row ${sort === 'profit' && metric != null && metric < 0 ? 'is-negative' : ''}`} role="listitem" key={row.itemId}>
                   <span className="top-item-rank">{String(index + 1).padStart(2, '0')}</span>
                   <span className="top-item-name">
                     <strong className="sinhala">{row.nameSi || row.nameEn}</strong>
@@ -953,7 +940,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           </div>
         ) : (
         <div className="overflow-x-auto">
-          <table className={`table-base reports-table ${canViewFinancials ? "min-w-[980px]" : "min-w-[680px]"}`}>
+          <table className={`table-base reports-table ${canViewFinancials ? "min-w-[900px]" : "min-w-[680px]"}`}>
             <thead>
               <tr>
                 <th>Sinhala name</th>
@@ -965,7 +952,6 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                   <>
                     <th className="table-num">Cost</th>
                     <th className="table-num">Profit</th>
-                    <th className="table-num">Margin</th>
                   </>
                 )}
               </tr>
@@ -990,21 +976,14 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                   {canViewFinancials && (
                     <>
                       <td className="table-num tabular-nums text-slate-500">
-                        {money(row.cost ?? 0)}
+                        {row.cost == null ? '—' : money(row.cost)}
                       </td>
                       <td
                         className={`table-num tabular-nums font-semibold ${
-                          (row.profit ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700'
+                          row.profit == null ? 'text-slate-400' : row.profit >= 0 ? 'text-emerald-700' : 'text-red-700'
                         }`}
                       >
-                        {money(row.profit ?? 0)}
-                      </td>
-                      <td
-                        className={`table-num tabular-nums text-xs ${
-                          (row.marginPct ?? 0) >= 0 ? 'text-slate-500' : 'text-red-600'
-                        }`}
-                      >
-                        {(row.marginPct ?? 0).toFixed(1)}%
+                        {row.profit == null ? '—' : money(row.profit)}
                       </td>
                     </>
                   )}
@@ -1024,18 +1003,19 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                 {canViewFinancials && (
                   <>
                     <td className="table-num tabular-nums">
-                      {money(data.totals.cost ?? 0)}
+                      {data.totals.cost == null ? '—' : money(data.totals.cost)}
                     </td>
                     <td
                       className={`table-num tabular-nums ${
-                        (data.totals.profit ?? 0) >= 0
+                        data.totals.profit == null
+                          ? 'text-slate-500'
+                          : data.totals.profit >= 0
                           ? 'text-emerald-700'
                           : 'text-red-700'
                       }`}
                     >
-                      {money(data.totals.profit ?? 0)}
+                      {data.totals.profit == null ? '—' : money(data.totals.profit)}
                     </td>
-                    <td />
                   </>
                 )}
               </tr>
