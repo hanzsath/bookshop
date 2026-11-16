@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   parseReportDate,
+  addMovementToTotals,
   summarizeItemMovements,
   getStockStatus,
 } from '../src/modules/automation/daily-report-rules.js';
@@ -39,6 +40,18 @@ test('handles restored stock from sale edits', () => {
     sale: -10,
     saleEdit: 2,
     voidReversal: 0,
+  });
+
+  test('daily report includes other-invoice edit movements in sale corrections', () => {
+    const totals = {
+      sale: 0,
+      saleEdit: 0,
+      voidReversal: 0,
+    };
+    addMovementToTotals(totals, 'other_invoice_edit', -3);
+    addMovementToTotals(totals, 'other_invoice_edit', 1);
+
+    assert.equal(totals.saleEdit, -2);
   });
 
   assert.equal(result.grossSold, 10);

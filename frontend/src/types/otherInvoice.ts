@@ -100,6 +100,15 @@ export interface OtherInvoiceDetail extends OtherInvoiceBusinessSnapshot {
   items: OtherInvoiceLineSnapshot[];
 }
 
+export interface OtherInvoiceEditData extends OtherInvoiceDetail {
+  revision: string;
+  items: Array<OtherInvoiceLineSnapshot & {
+    unitCostSnapshot: Money;
+    stockQuantity: number | null;
+    itemActive: boolean;
+  }>;
+}
+
 export interface OtherInvoiceCreated extends OtherInvoiceBusinessSnapshot {
   id: string;
   invoiceNumber: string;

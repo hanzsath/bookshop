@@ -76,6 +76,7 @@ const reasonLabels: Record<string, string> = {
   adjustment: 'Adjustment',
   opening_stock: 'Opening stock',
   void_reversal: 'Void reversal',
+  other_invoice_edit: 'Others invoice edit',
 };
 
 const MAX_STOCK_QUANTITY = 2147483647;

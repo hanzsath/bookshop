@@ -78,6 +78,7 @@ export default function SalesPage() {
   const [voidTarget, setVoidTarget] = useState<SaleListItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
+  const [exportingSaleId, setExportingSaleId] = useState<string | null>(null);
 
   const canVoid = user?.role === 'superadmin' || user?.role === 'admin';
 
@@ -176,6 +177,41 @@ export default function SalesPage() {
     setVoidReason('');
   }
 
+  async function exportBill(sale: SaleListItem) {
+    if (exportingSaleId) return;
+
+    setExportingSaleId(sale.id);
+    try {
+      const response = await fetch(`/api/sales/${encodeURIComponent(sale.id)}/pdf`, {
+        credentials: 'include',
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Could not export the bill PDF.');
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+        || `Invoice-${sale.saleNumber}.pdf`;
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+
+      anchor.href = blobUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      toast.success(`Bill ${sale.saleNumber} exported.`);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Could not export the bill PDF.');
+    } finally {
+      setExportingSaleId(null);
+    }
+  }
+
   async function submitVoid() {
     if (!voidTarget || voiding) return;
 
@@ -220,10 +256,10 @@ export default function SalesPage() {
   ];
 
   const actionButtonClass =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1';
+    'inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-1.5 py-1 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1';
 
   return (
-    <div className="sales-page space-y-4">
+    <div className="sales-page space-y-5">
       <PageHeader
         title={`Sales — ${active.name}`}
         subtitle="Bills and sales history for this company."
@@ -239,8 +275,8 @@ export default function SalesPage() {
       />
 
       {/* Overview */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="card sales-overview-card p-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="card sales-overview-card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Total bills
@@ -257,7 +293,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="card sales-overview-card p-3">
+        <div className="card sales-overview-card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed bills
@@ -274,7 +310,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="card sales-overview-card p-3">
+        <div className="card sales-overview-card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed sales value
@@ -296,7 +332,7 @@ export default function SalesPage() {
       </div>
 
       {/* Filters */}
-      <div className="sales-filters flex flex-wrap gap-2">
+      <div className="sales-filters flex flex-wrap gap-2.5">
         {filterOptions.map((option) => {
           const selected = filter === option.key;
 
@@ -341,7 +377,7 @@ export default function SalesPage() {
 
       {/* Sales table */}
       <div className="sales-table-card card overflow-hidden">
-        <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-2 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
               Sales history
@@ -351,7 +387,6 @@ export default function SalesPage() {
               {filter !== 'all' ? ` · ${filter === 'void' ? 'voided' : filter}` : ''}
             </p>
           </div>
-
         </div>
 
         {fetching ? (
@@ -395,7 +430,6 @@ export default function SalesPage() {
                   <th>Invoice / Sale number</th>
                   <th>Student number</th>
                   <th>Barcode number</th>
-                  <th>Company</th>
                   <th className="table-num">Total</th>
                   <th>Status</th>
                   <th>Date</th>
@@ -436,13 +470,6 @@ export default function SalesPage() {
 
                       <td className="sales-identity-cell font-mono text-xs text-slate-600" title={sale.student.barcode || 'No barcode'}>
                         {sale.student.barcode || <span className="font-sans text-slate-400">—</span>}
-                      </td>
-
-                      <td className="sales-company-cell">
-                        <span className="block truncate text-xs font-medium text-slate-700" title={sale.student.company.name}>
-                          {sale.student.company.name}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">{sale.student.company.code}</span>
                       </td>
 
                       <td className="table-num">
@@ -496,8 +523,8 @@ export default function SalesPage() {
                         })}
                       </td>
 
-                      <td>
-                        <div className="flex flex-wrap justify-end gap-1">
+                      <td className="sales-actions-cell">
+                        <div className="flex flex-nowrap items-center justify-end gap-1">
                           <Link
                             to={`/sales/${sale.id}`}
                             className={`${actionButtonClass} border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300`}
@@ -506,15 +533,17 @@ export default function SalesPage() {
                             View
                           </Link>
 
-                          <Link
-                            to={`/sales/${sale.id}`}
-                            className={`${actionButtonClass} border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100 focus:ring-indigo-400`}
-                            title="Open bill for printing"
+                          <button
+                            type="button"
+                            className={`${actionButtonClass} border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100 focus:ring-indigo-400 disabled:cursor-wait disabled:opacity-60`}
+                            onClick={() => void exportBill(sale)}
+                            disabled={exportingSaleId !== null}
+                            title={exportingSaleId === sale.id ? 'Exporting bill' : 'Download bill PDF'}
                             aria-label={`Print bill ${sale.saleNumber}`}
                           >
                             <IconPrint size={14} />
-                            Print
-                          </Link>
+                            {exportingSaleId === sale.id ? 'Exporting' : 'Print'}
+                          </button>
 
                           {sale.canEdit && !isVoid && (
                             <Link

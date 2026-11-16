@@ -119,6 +119,16 @@ export default function App() {
               }
             />
             <Route
+              path="/other-invoices/:id/edit"
+              element={
+                <PermissionOnly permission="other-invoices:create">
+                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice editor...</div>}>
+                    <OtherInvoiceCreatePage />
+                  </Suspense>
+                </PermissionOnly>
+              }
+            />
+            <Route
               path="/other-invoices/:id"
               element={
                 <PermissionOnly permission="other-invoices:view">

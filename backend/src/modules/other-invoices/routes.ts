@@ -6,6 +6,10 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
+import {
+  getOtherInvoiceRevision,
+  getOtherInvoiceStockAdjustments,
+} from './edit-rules.js';
 
 const router = Router();
 
@@ -30,6 +34,22 @@ function hasAtMostTwoDecimalPlaces(value: number): boolean {
   const exponent = exponentText ? Number(exponentText) : 0;
 
   return fractionalDigits - exponent <= 2;
+}
+
+function mergeInvoiceQuantities(
+  lines: CreateOtherInvoiceInput['items'],
+): Map<string, number> {
+  const quantities = new Map<string, number>();
+
+  for (const line of lines) {
+    const quantity = (quantities.get(line.itemId) ?? 0) + line.quantity;
+    if (!Number.isSafeInteger(quantity) || quantity > 1000000) {
+      throw new InvoiceError('Combined item quantity is too large', 400);
+    }
+    quantities.set(line.itemId, quantity);
+  }
+
+  return quantities;
 }
 
 const CreateOtherInvoiceSchema = z.object({
@@ -103,6 +123,14 @@ const OtherInvoiceSearchSchema = z.object({
 
 const OtherInvoiceIdSchema = z.object({
   id: z.string().uuid(),
+});
+
+const UpdateOtherInvoiceSchema = CreateOtherInvoiceSchema.extend({
+  expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+const OtherInvoicePdfQuerySchema = z.object({
+  template: z.enum(['classic', 'compact']).default('classic'),
 });
 
 
@@ -507,6 +535,319 @@ async function createInvoiceTransaction(
   );
 }
 
+async function updateInvoiceTransaction(
+  id: string,
+  input: z.infer<typeof UpdateOtherInvoiceSchema>,
+  userId: string,
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      const lockedInvoices = await tx.$queryRaw<
+        Array<{ id: string; status: string }>
+      >`
+        SELECT id, status
+        FROM public.other_invoices
+        WHERE id = ${id}::uuid
+        FOR UPDATE
+      `;
+      const lockedInvoice = lockedInvoices[0];
+
+      if (!lockedInvoice) {
+        throw new InvoiceError('Others invoice not found', 404);
+      }
+      if (lockedInvoice.status !== 'completed') {
+        throw new InvoiceError('Only completed invoices can be edited', 409);
+      }
+
+      const previous = await tx.otherInvoice.findUnique({
+        where: { id },
+        include: { items: true },
+      });
+
+      if (!previous) {
+        throw new InvoiceError('Others invoice not found', 404);
+      }
+      if (getOtherInvoiceRevision(previous) !== input.expectedRevision) {
+        throw new InvoiceError(
+          'This invoice was changed by another user. Reload it before saving.',
+          409,
+        );
+      }
+
+      const previousByItemId = new Map(
+        previous.items.map((line) => [line.itemId, line]),
+      );
+      const nextQuantities = mergeInvoiceQuantities(input.items);
+      const itemIds = [...new Set([
+        ...previous.items.map((line) => line.itemId),
+        ...nextQuantities.keys(),
+      ])].sort();
+      const requestedIds = [...nextQuantities.keys()].sort();
+
+      const lockedItems = await tx.$queryRaw<
+        Array<{ id: string; is_active: boolean }>
+      >`
+        SELECT id, is_active
+        FROM public.items
+        WHERE id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
+        ORDER BY id
+        FOR SHARE
+      `;
+      const lockedItemById = new Map(lockedItems.map((item) => [item.id, item]));
+
+      if (itemIds.some((itemId) => !lockedItemById.has(itemId))) {
+        throw new InvoiceError(
+          'An invoice item is no longer available. No changes were committed.',
+          409,
+        );
+      }
+      for (const itemId of requestedIds) {
+        if (!lockedItemById.get(itemId)?.is_active && !previousByItemId.has(itemId)) {
+          throw new InvoiceError(
+            'One or more selected items are inactive or unavailable',
+            409,
+          );
+        }
+      }
+
+      const lockedInventory = await tx.$queryRaw<
+        Array<{ item_id: string; quantity: number; low_stock_threshold: number }>
+      >`
+        SELECT item_id, quantity, low_stock_threshold
+        FROM public.inventory
+        WHERE item_id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
+        ORDER BY item_id
+        FOR UPDATE
+      `;
+      if (lockedInventory.length !== itemIds.length) {
+        throw new InvoiceError(
+          'Inventory records are missing for one or more invoice items. No changes were committed.',
+          409,
+        );
+      }
+
+      const inventoryById = new Map(
+        lockedInventory.map((row) => [row.item_id, row]),
+      );
+      const catalogueItems = await tx.item.findMany({
+        where: { id: { in: itemIds } },
+        select: {
+          id: true,
+          sku: true,
+          nameEn: true,
+          nameSi: true,
+          costPrice: true,
+          sellingPrice: true,
+        },
+      });
+      const catalogueById = new Map(catalogueItems.map((item) => [item.id, item]));
+      const maximumAmount = new Prisma.Decimal('9999999999.99');
+
+      const lines = [...nextQuantities.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([itemId, quantity]) => {
+          const currentItem = catalogueById.get(itemId);
+          if (!currentItem) {
+            throw new InvoiceError('One or more selected items are unavailable', 409);
+          }
+
+          const previousLine = previousByItemId.get(itemId);
+          const unitPrice = new Prisma.Decimal(
+            previousLine?.unitSellingPrice ?? currentItem.sellingPrice,
+          );
+          const unitCost = new Prisma.Decimal(
+            previousLine?.unitCostSnapshot ?? currentItem.costPrice,
+          );
+          const lineTotal = unitPrice
+            .mul(quantity)
+            .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+          if (lineTotal.gt(maximumAmount)) {
+            throw new InvoiceError(
+              `Invoice line amount exceeds the supported limit for ${currentItem.sku}`,
+              400,
+            );
+          }
+
+          return {
+            itemId,
+            skuSnapshot: previousLine?.skuSnapshot ?? currentItem.sku,
+            nameEnSnapshot: previousLine?.nameEnSnapshot ?? (currentItem.nameEn.trim() || 'Unnamed item'),
+            nameSiSnapshot: previousLine?.nameSiSnapshot ?? (
+              currentItem.nameSi.trim() || currentItem.nameEn.trim() || 'Unnamed item'
+            ),
+            quantity,
+            unitCostSnapshot: unitCost,
+            unitSellingPrice: unitPrice,
+            lineTotal,
+          };
+        });
+
+      const subtotal = lines.reduce(
+        (sum, line) => sum.plus(line.lineTotal),
+        new Prisma.Decimal(0),
+      ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const discountPercent = new Prisma.Decimal(String(input.discountPercent));
+      const discountAmount = subtotal
+        .mul(discountPercent)
+        .div(100)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const packingCharge = new Prisma.Decimal(String(input.packingCharge))
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      const grandTotal = subtotal
+        .minus(discountAmount)
+        .plus(packingCharge)
+        .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+      if (
+        subtotal.gt(maximumAmount) ||
+        discountAmount.gt(maximumAmount) ||
+        packingCharge.gt(maximumAmount) ||
+        grandTotal.gt(maximumAmount)
+      ) {
+        throw new InvoiceError('Invoice amount exceeds the supported limit', 400);
+      }
+
+      const adjustments = getOtherInvoiceStockAdjustments(previous.items, lines);
+      for (const adjustment of adjustments) {
+        const inventory = inventoryById.get(adjustment.itemId)!;
+        const updated = adjustment.quantityDelta > 0
+          ? await tx.inventory.updateMany({
+              where: { itemId: adjustment.itemId },
+              data: { quantity: { increment: adjustment.quantityDelta } },
+            })
+          : await tx.inventory.updateMany({
+              where: {
+                itemId: adjustment.itemId,
+                quantity: { gte: -adjustment.quantityDelta },
+              },
+              data: { quantity: { decrement: -adjustment.quantityDelta } },
+            });
+
+        if (updated.count !== 1) {
+          const item = catalogueById.get(adjustment.itemId);
+          throw new InvoiceError(
+            `Insufficient stock for ${item?.sku ?? 'an invoice item'}. No changes were committed.`,
+            409,
+          );
+        }
+
+        await tx.stockMovement.create({
+          data: {
+            itemId: adjustment.itemId,
+            quantityDelta: adjustment.quantityDelta,
+            reason: 'other_invoice_edit',
+            referenceId: id,
+            createdBy: userId,
+            note: `Others invoice ${previous.invoiceNumber} edited`,
+          },
+        });
+
+        if (adjustment.quantityDelta < 0) {
+          const remaining = inventory.quantity + adjustment.quantityDelta;
+          if (remaining <= inventory.low_stock_threshold) {
+            const existingAlert = await tx.stockAlert.findFirst({
+              where: { itemId: adjustment.itemId, resolvedAt: null },
+              select: { id: true },
+            });
+            if (!existingAlert) {
+              await tx.stockAlert.create({
+                data: {
+                  itemId: adjustment.itemId,
+                  quantityAtAlert: remaining,
+                  thresholdAtAlert: inventory.low_stock_threshold,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      const before = {
+        customerName: previous.customerName,
+        outletAddress: previous.outletAddress,
+        customerPhone: previous.customerPhone,
+        invoiceDate: previous.invoiceDate.toISOString().slice(0, 10),
+        subtotal: previous.subtotal.toString(),
+        discountPercent: previous.discountPercent.toString(),
+        discountAmount: previous.discountAmount.toString(),
+        packingCharge: previous.packingCharge.toString(),
+        grandTotal: previous.grandTotal.toString(),
+        items: previous.items.map((line) => ({
+          itemId: line.itemId,
+          sku: line.skuSnapshot,
+          quantity: line.quantity,
+          unitSellingPrice: line.unitSellingPrice.toString(),
+          lineTotal: line.lineTotal.toString(),
+        })),
+      };
+
+      await tx.otherInvoiceItem.deleteMany({ where: { invoiceId: id } });
+      await tx.otherInvoiceItem.createMany({
+        data: lines.map((line) => ({ ...line, invoiceId: id })),
+      });
+
+      const updatedInvoice = await tx.otherInvoice.update({
+        where: { id },
+        data: {
+          customerName: input.customerName,
+          outletAddress: input.outletAddress,
+          customerPhone: input.customerPhone,
+          invoiceDate: new Date(`${input.invoiceDate}T00:00:00.000Z`),
+          subtotal,
+          discountPercent,
+          discountAmount,
+          packingCharge,
+          grandTotal,
+        },
+        include: { items: true },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'other_invoice.edited',
+          entityType: 'other_invoice',
+          entityId: id,
+          details: {
+            invoiceNumber: previous.invoiceNumber,
+            before,
+            after: {
+              customerName: updatedInvoice.customerName,
+              outletAddress: updatedInvoice.outletAddress,
+              customerPhone: updatedInvoice.customerPhone,
+              invoiceDate: input.invoiceDate,
+              subtotal: subtotal.toFixed(2),
+              discountPercent: discountPercent.toFixed(2),
+              discountAmount: discountAmount.toFixed(2),
+              packingCharge: packingCharge.toFixed(2),
+              grandTotal: grandTotal.toFixed(2),
+              items: lines.map((line) => ({
+                itemId: line.itemId,
+                sku: line.skuSnapshot,
+                quantity: line.quantity,
+                unitSellingPrice: line.unitSellingPrice.toFixed(2),
+                lineTotal: line.lineTotal.toFixed(2),
+              })),
+            },
+            stockAdjustments: adjustments.map(({ itemId, quantityDelta }) => ({
+              itemId,
+              quantityDelta,
+            })),
+          },
+        },
+      });
+
+      return updatedInvoice;
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      maxWait: 10000,
+      timeout: 30000,
+    },
+  );
+}
+
 // GET /api/other-invoices/config
 // Exposes only the business identity needed for invoice creation previews.
 router.get(
@@ -719,6 +1060,73 @@ router.get(
   },
 );
 
+router.get(
+  '/:id/edit',
+  authorize('other-invoices:create'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  async (req, res) => {
+    const invoice = await prisma.otherInvoice.findUnique({
+      where: { id: req.params.id },
+      include: {
+        items: {
+          orderBy: { skuSnapshot: 'asc' },
+          include: {
+            item: {
+              select: {
+                isActive: true,
+                inventory: { select: { quantity: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!invoice) {
+      return res.status(404).json({ error: 'Others invoice not found' });
+    }
+    if (invoice.status !== 'completed') {
+      return res.status(409).json({ error: 'Only completed invoices can be edited' });
+    }
+
+    const { items, ...invoiceData } = invoice;
+    return res.json({
+      ...invoiceData,
+      revision: getOtherInvoiceRevision(invoice),
+      items: items.map(({ item, ...line }) => ({
+        ...line,
+        stockQuantity: item.inventory?.quantity ?? null,
+        itemActive: item.isActive,
+      })),
+    });
+  },
+);
+
+router.get(
+  '/:id/pdf',
+  authorize('other-invoices:view'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  validate(OtherInvoicePdfQuerySchema, 'query'),
+  async (req, res, next) => {
+    try {
+      const { template } = req.query as z.infer<typeof OtherInvoicePdfQuerySchema>;
+      const { buildOtherInvoicePdf } = await import('./pdf.js');
+      const result = await buildOtherInvoicePdf(req.params.id, template);
+
+      if (!result) {
+        return res.status(404).json({ error: 'Others invoice not found' });
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.setHeader('Content-Length', String(result.buffer.length));
+      return res.send(result.buffer);
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
 // POST /api/other-invoices
 router.post(
   '/',
@@ -754,6 +1162,41 @@ router.post(
 
     return res.status(503).json({
       error: 'Invoice creation could not complete because of concurrent database activity. Please retry.',
+    });
+  },
+);
+
+router.patch(
+  '/:id',
+  authorize('other-invoices:create'),
+  validate(OtherInvoiceIdSchema, 'params'),
+  validate(UpdateOtherInvoiceSchema),
+  async (req: AuthRequest, res) => {
+    const input = req.body as z.infer<typeof UpdateOtherInvoiceSchema>;
+    const userId = req.user!.id;
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const invoice = await updateInvoiceTransaction(req.params.id, input, userId);
+        return res.json(invoice);
+      } catch (error) {
+        if (error instanceof InvoiceError) {
+          return res.status(error.status).json({ error: error.message });
+        }
+
+        if (isRetryableTransactionError(error) && attempt < 3) {
+          continue;
+        }
+
+        console.error('Failed to update Others invoice:', error);
+        return res.status(500).json({
+          error: 'Failed to update invoice. No invoice or stock changes were committed.',
+        });
+      }
+    }
+
+    return res.status(503).json({
+      error: 'Invoice editing could not complete because of concurrent database activity. Please retry.',
     });
   },
 );

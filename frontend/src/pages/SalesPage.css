@@ -18,12 +18,12 @@
 }
 
 .sales-page .table-base thead th {
-  padding: 0.625rem 0.75rem;
+  padding: 0.875rem 1rem;
   white-space: nowrap;
 }
 
 .sales-page .table-base tbody td {
-  padding: 0.625rem 0.75rem;
+  padding: 0.875rem 1rem;
 }
 
 .sales-table-scroll {
@@ -32,45 +32,40 @@
 }
 
 .sales-table-scroll .table-base {
-  min-width: 1040px;
+  min-width: 1000px;
   table-layout: fixed;
 }
 
 .sales-table-scroll th:nth-child(1),
 .sales-table-scroll td:nth-child(1) {
-  width: 15%;
+  width: 17%;
 }
 
 .sales-table-scroll th:nth-child(2),
 .sales-table-scroll td:nth-child(2),
 .sales-table-scroll th:nth-child(3),
 .sales-table-scroll td:nth-child(3) {
-  width: 12%;
+  width: 13%;
 }
 
 .sales-table-scroll th:nth-child(4),
 .sales-table-scroll td:nth-child(4) {
-  width: 12%;
+  width: 14%;
 }
 
 .sales-table-scroll th:nth-child(5),
 .sales-table-scroll td:nth-child(5) {
-  width: 13%;
+  width: 11%;
 }
 
 .sales-table-scroll th:nth-child(6),
 .sales-table-scroll td:nth-child(6) {
-  width: 10%;
+  width: 12%;
 }
 
 .sales-table-scroll th:nth-child(7),
 .sales-table-scroll td:nth-child(7) {
-  width: 10%;
-}
-
-.sales-table-scroll th:nth-child(8),
-.sales-table-scroll td:nth-child(8) {
-  width: 16%;
+  width: 20%;
 }
 
 .sales-identity-cell,
@@ -80,8 +75,8 @@
   white-space: nowrap;
 }
 
-.sales-company-cell {
-  max-width: 0;
+.sales-actions-cell {
+  white-space: nowrap;
 }
 
 .sales-page .table-base tbody tr {

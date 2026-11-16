@@ -1,12 +1,13 @@
 import { prisma } from '../../config/database.js';
 import {
   getStockStatus,
+  addMovementToTotals,
   parseReportDate,
   summarizeItemMovements,
   type MovementTotals,
 } from './daily-report-rules.js';
 
-const REPORTED_REASONS = ['sale', 'sale_edit', 'void_reversal'];
+const REPORTED_REASONS = ['sale', 'sale_edit', 'other_invoice_edit', 'void_reversal'];
 
 export async function getDailyStockReport(date: string) {
   const { start, end } = parseReportDate(date);
@@ -56,11 +57,7 @@ export async function getDailyStockReport(date: string) {
       voidReversal: 0,
     };
 
-    const quantity = group._sum.quantityDelta ?? 0;
-
-    if (group.reason === 'sale') current.sale = quantity;
-    if (group.reason === 'sale_edit') current.saleEdit = quantity;
-    if (group.reason === 'void_reversal') current.voidReversal = quantity;
+    addMovementToTotals(current, group.reason, group._sum.quantityDelta ?? 0);
 
     movementsByItem.set(group.itemId, current);
   }

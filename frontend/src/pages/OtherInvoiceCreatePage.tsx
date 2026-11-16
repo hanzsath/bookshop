@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
 import Badge from '../components/ui/Badge';
@@ -19,6 +19,7 @@ import type {
   OtherInvoiceConfig,
   OtherInvoiceCreateRequest,
   OtherInvoiceCreated,
+  OtherInvoiceEditData,
   OtherInvoiceItemOption,
 } from '../types/otherInvoice';
 
@@ -31,6 +32,7 @@ const currency = new Intl.NumberFormat('en-LK', {
 interface CartLine {
   item: OtherInvoiceItemOption;
   quantity: string;
+  snapshotUnitPrice?: string;
   inventoryRefreshError?: string;
 }
 
@@ -99,7 +101,9 @@ function getStatus(error: unknown): number | undefined {
 
 export default function OtherInvoiceCreatePage() {
   const navigate = useNavigate();
+  const { id } = useParams();
   const toast = useToast();
+  const isEditing = Boolean(id);
 
   const [customerName, setCustomerName] = useState('');
   const [outletAddress, setOutletAddress] = useState('');
@@ -108,6 +112,12 @@ export default function OtherInvoiceCreatePage() {
   const [discountPercent, setDiscountPercent] = useState('0.00');
   const [packingCharge, setPackingCharge] = useState('0.00');
   const [cart, setCart] = useState<Record<string, CartLine>>({});
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [editRevision, setEditRevision] = useState<string | null>(null);
+  const [editLoading, setEditLoading] = useState(Boolean(id));
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
+  const originalQuantitiesRef = useRef<Record<string, number>>({});
+  const originalUnitPricesRef = useRef<Record<string, string>>({});
 
   const [itemQuery, setItemQuery] = useState('');
   const [items, setItems] = useState<OtherInvoiceItemOption[]>([]);
@@ -130,6 +140,11 @@ export default function OtherInvoiceCreatePage() {
     let cancelled = false;
 
     async function loadConfig() {
+      if (isEditing) {
+        setConfigLoading(false);
+        return;
+      }
+
       setConfigLoading(true);
       setConfigError(null);
 
@@ -152,7 +167,74 @@ export default function OtherInvoiceCreatePage() {
     return () => {
       cancelled = true;
     };
-  }, [configReloadKey]);
+  }, [configReloadKey, isEditing]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!id) {
+      setEditLoading(false);
+      setEditLoadError(null);
+      setEditRevision(null);
+      setInvoiceNumber('');
+      originalQuantitiesRef.current = {};
+      originalUnitPricesRef.current = {};
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setEditLoading(true);
+    setEditLoadError(null);
+    api.get<OtherInvoiceEditData>(`/other-invoices/${encodeURIComponent(id)}/edit`)
+      .then((invoice) => {
+        if (cancelled) return;
+        setCustomerName(invoice.customerName ?? '');
+        setOutletAddress(invoice.outletAddress ?? '');
+        setCustomerPhone(invoice.customerPhone ?? '');
+        setInvoiceDate(invoice.invoiceDate.slice(0, 10));
+        setDiscountPercent(invoice.discountPercent);
+        setPackingCharge(invoice.packingCharge);
+        setInvoiceNumber(invoice.invoiceNumber);
+        setEditRevision(invoice.revision);
+        originalQuantitiesRef.current = Object.fromEntries(
+          invoice.items.map((line) => [line.itemId, line.quantity]),
+        );
+        originalUnitPricesRef.current = Object.fromEntries(
+          invoice.items.map((line) => [line.itemId, line.unitSellingPrice]),
+        );
+        setCart(Object.fromEntries(invoice.items.map((line) => [
+          line.itemId,
+          {
+            item: {
+              id: line.itemId,
+              sku: line.skuSnapshot,
+              nameEn: line.nameEnSnapshot,
+              nameSi: line.nameSiSnapshot,
+              sellingPrice: line.unitSellingPrice,
+              marketPrice: null,
+              stockQuantity: line.stockQuantity === null
+                ? null
+                : line.stockQuantity + line.quantity,
+            },
+            quantity: String(line.quantity),
+            snapshotUnitPrice: line.unitSellingPrice,
+          } satisfies CartLine,
+        ])));
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) {
+          setEditLoadError(apiErrorMessage(reason, 'Could not load this invoice for editing.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEditLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,12 +267,25 @@ export default function OtherInvoiceCreatePage() {
               const freshItem = freshItems.get(itemId);
 
               if (freshItem) {
+                const originalQuantity = originalQuantitiesRef.current[itemId];
+                const refreshedItem = isEditing && originalQuantity !== undefined
+                  ? {
+                      ...freshItem,
+                      sku: line.item.sku,
+                      nameEn: line.item.nameEn,
+                      nameSi: line.item.nameSi,
+                      sellingPrice: line.snapshotUnitPrice ?? freshItem.sellingPrice,
+                      stockQuantity: freshItem.stockQuantity === null
+                        ? null
+                        : freshItem.stockQuantity + originalQuantity,
+                    }
+                  : freshItem;
                 next[itemId] = {
                   ...line,
-                  item: freshItem,
+                  item: refreshedItem,
                   inventoryRefreshError: undefined,
                 };
-                changed = changed || line.item !== freshItem || Boolean(line.inventoryRefreshError);
+                changed = changed || line.item !== refreshedItem || Boolean(line.inventoryRefreshError);
               } else if (reconcileMissingItems) {
                 next[itemId] = {
                   ...line,
@@ -227,11 +322,11 @@ export default function OtherInvoiceCreatePage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [itemQuery, itemsReloadKey]);
+  }, [itemQuery, itemsReloadKey, isEditing]);
 
   const subtotalCents = useMemo(() => {
     return Object.values(cart).reduce((total, line) => {
-      const unitPrice = parseCents(line.item.sellingPrice);
+      const unitPrice = parseCents(line.snapshotUnitPrice ?? line.item.sellingPrice);
       const quantity = Number(line.quantity);
       if (unitPrice === null || !Number.isSafeInteger(quantity) || quantity < 1) {
         return total;
@@ -262,6 +357,7 @@ export default function OtherInvoiceCreatePage() {
 
     setCart((current) => {
       const line = current[item.id];
+      const snapshotUnitPrice = line?.snapshotUnitPrice ?? originalUnitPricesRef.current[item.id];
       const currentValue = line ? Number(line.quantity) : 0;
       const currentQuantity = Number.isInteger(currentValue) ? currentValue : 0;
       const maximumQuantity = Math.min(item.stockQuantity!, 1000000);
@@ -272,6 +368,9 @@ export default function OtherInvoiceCreatePage() {
         [item.id]: {
           item,
           quantity: String(currentQuantity + 1),
+          ...(snapshotUnitPrice
+            ? { snapshotUnitPrice }
+            : {}),
         },
       };
     });
@@ -329,12 +428,12 @@ export default function OtherInvoiceCreatePage() {
       return;
     }
 
-    if (!config) {
+    if (!isEditing && !config) {
       setSubmitError('Invoice business information is not available. Reload the page and try again.');
       return;
     }
 
-    if (!config.salesPersonName) {
+    if (!isEditing && !config?.salesPersonName) {
       setSubmitError('An administrator must configure the salesperson name before creating invoices.');
       return;
     }
@@ -388,27 +487,39 @@ export default function OtherInvoiceCreatePage() {
       })),
     };
 
+    if (isEditing && !editRevision) {
+      setSubmitError('The invoice edit session is incomplete. Reload the page and try again.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      const created = await api.post<OtherInvoiceCreated>(
-        '/other-invoices',
-        payload,
-      );
-      toast.success(`Invoice ${created.invoiceNumber} created.`);
-      navigate(`/other-invoices/${created.id}`);
+      const saved = isEditing
+        ? await api.patch<OtherInvoiceCreated>(
+            `/other-invoices/${encodeURIComponent(id!)}`,
+            { ...payload, expectedRevision: editRevision },
+          )
+        : await api.post<OtherInvoiceCreated>('/other-invoices', payload);
+      toast.success(`Invoice ${saved.invoiceNumber} ${isEditing ? 'updated' : 'created'}.`);
+      navigate(`/other-invoices/${saved.id}`);
     } catch (reason: unknown) {
       const message = apiErrorMessage(
         reason,
         'Could not create the invoice. Please try again.',
       );
-      const conflictHint = getStatus(reason) === 409
-        ? 'Some invoice details changed while you were working. Review the items and try again.'
-        : message;
-      setSubmitError(conflictHint);
-      toast.error(conflictHint);
+      const isConflict = getStatus(reason) === 409;
+      const displayMessage = isEditing && isConflict
+        ? `${message} Reload the invoice before trying again.`
+        : isConflict
+          ? 'Some invoice details changed while you were working. Review the items and try again.'
+          : message;
+      setSubmitError(displayMessage);
+      toast.error(displayMessage);
 
-      if (getStatus(reason) === 409) {
+      if (isEditing && isConflict) {
+        setEditRevision(null);
+      } else if (isConflict) {
         retryStockRefresh();
       }
     } finally {
@@ -416,22 +527,26 @@ export default function OtherInvoiceCreatePage() {
     }
   }
 
-  const salespersonMissing = Boolean(config && !config.salesPersonName);
+  const salespersonMissing = !isEditing && Boolean(config && !config.salesPersonName);
   const canSubmit =
     !submitting &&
+    !editLoading &&
     !refreshCartInventoryRef.current &&
     !stockRefreshPending &&
     !stockRefreshError &&
     !configLoading &&
-    Boolean(config?.salesPersonName) &&
+    (!isEditing || Boolean(editRevision)) &&
+    Boolean(isEditing || config?.salesPersonName) &&
     selectedLines.length > 0 &&
     selectedLines.every((line) => !quantityError(line));
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="New Others Invoice"
-        subtitle="Enter customer details, select items, and review the invoice total."
+        title={isEditing ? `Edit Invoice ${invoiceNumber}` : 'New Others Invoice'}
+        subtitle={isEditing
+          ? 'Update customer details, quantities, and invoice charges.'
+          : 'Enter customer details, select items, and review the invoice total.'}
         actions={(
           <Link to="/other-invoices" className="btn-secondary">
             Back to invoices
@@ -446,13 +561,30 @@ export default function OtherInvoiceCreatePage() {
         </div>
       )}
 
-      {submitError && (
+      {editLoadError && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-          {submitError}
+          {editLoadError}
         </div>
       )}
 
-      <form onSubmit={submitInvoice} aria-busy={submitting}>
+      {editLoading && (
+        <div className="card p-5 text-sm text-slate-500" role="status">
+          Loading invoice for editing...
+        </div>
+      )}
+
+      {submitError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+          <span>{submitError}</span>
+          {isEditing && !editRevision && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => window.location.reload()}>
+              Reload invoice
+            </Button>
+          )}
+        </div>
+      )}
+
+      {!editLoading && !editLoadError && <form onSubmit={submitInvoice} aria-busy={submitting}>
         <fieldset disabled={submitting} className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-5">
             <section className="card p-4 sm:p-5">
@@ -612,7 +744,7 @@ export default function OtherInvoiceCreatePage() {
                   <div className="divide-y divide-slate-100">
                   {selectedLines.map((line) => {
                     const issue = quantityError(line);
-                    const unitCents = parseCents(line.item.sellingPrice) ?? 0n;
+                    const unitCents = parseCents(line.snapshotUnitPrice ?? line.item.sellingPrice) ?? 0n;
                     const quantity = Number(line.quantity);
                     const lineTotal = Number.isSafeInteger(quantity) && quantity > 0
                       ? unitCents * BigInt(quantity)
@@ -623,7 +755,7 @@ export default function OtherInvoiceCreatePage() {
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-slate-900">{line.item.nameEn}</p>
                           {line.item.nameSi && <p className="sinhala mt-0.5 truncate text-xs text-slate-600">{line.item.nameSi}</p>}
-                          <p className="mt-1 font-mono text-xs text-slate-500">{line.item.sku} · {formatMoney(line.item.sellingPrice)} each</p>
+                          <p className="mt-1 font-mono text-xs text-slate-500">{line.item.sku} · {formatMoney(line.snapshotUnitPrice ?? line.item.sellingPrice)} each</p>
                         </div>
                         <div className="w-24 sm:w-auto">
                           <label className="sr-only" htmlFor={`quantity-${line.item.id}`}>Quantity for {line.item.nameEn}</label>
@@ -718,7 +850,7 @@ export default function OtherInvoiceCreatePage() {
                   </div>
                 </dl>
 
-                <div className="border-t border-slate-100 pt-4">
+                {!isEditing && <div className="border-t border-slate-100 pt-4">
                   <h3 className="text-sm font-semibold text-slate-900">Business identity</h3>
                   {configLoading ? (
                     <div className="mt-3 space-y-2" aria-label="Loading business identity">
@@ -744,10 +876,12 @@ export default function OtherInvoiceCreatePage() {
                       {config.businessPhone && <div><dt className="text-xs text-slate-500">Phone</dt><dd className="text-slate-700">{config.businessPhone}</dd></div>}
                     </dl>
                   ) : null}
-                </div>
+                </div>}
 
                 <Button type="submit" className="w-full justify-center" disabled={!canSubmit}>
-                  {submitting ? 'Creating invoice...' : 'Create invoice'}
+                  {submitting
+                    ? isEditing ? 'Saving invoice...' : 'Creating invoice...'
+                    : isEditing ? 'Save changes' : 'Create invoice'}
                 </Button>
                 <p className="text-xs leading-5 text-slate-500">
                   Prices and item quantities are verified when this invoice is saved.
@@ -757,6 +891,7 @@ export default function OtherInvoiceCreatePage() {
           </aside>
         </fieldset>
       </form>
+      }
     </div>
   );
 }

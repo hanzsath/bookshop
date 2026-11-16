@@ -14,6 +14,19 @@ export type ItemMovementSummary = {
   netSold: number;
 };
 
+export function addMovementToTotals(
+  totals: MovementTotals,
+  reason: string,
+  quantity: number,
+): MovementTotals {
+  if (reason === 'sale') totals.sale += quantity;
+  if (reason === 'sale_edit' || reason === 'other_invoice_edit') {
+    totals.saleEdit += quantity;
+  }
+  if (reason === 'void_reversal') totals.voidReversal += quantity;
+  return totals;
+}
+
 export function parseReportDate(date: string): {
   start: Date;
   end: Date;

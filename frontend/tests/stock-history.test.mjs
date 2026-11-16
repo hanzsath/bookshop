@@ -9,6 +9,7 @@ function movement(reason, quantityDelta, referenceId = null) {
 test('stock history excludes sales, sale edits, and other linked movements', () => {
   assert.equal(isStockHistoryMovement(movement('sale', -3, 'sale-id')), false);
   assert.equal(isStockHistoryMovement(movement('sale_edit', -2, 'sale-id')), false);
+  assert.equal(isStockHistoryMovement(movement('other_invoice_edit', -2, 'invoice-id')), false);
   assert.equal(isStockHistoryMovement(movement('adjustment', -1, 'linked-id')), false);
 });
 
