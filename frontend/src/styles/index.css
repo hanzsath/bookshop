@@ -213,6 +213,14 @@
 @layer components {
   .app-shell {
     background: #f6f8fc;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  html.app-layout-active,
+  body.app-layout-active {
+    overflow: hidden;
   }
 
   .app-workspace {
@@ -246,6 +254,11 @@
   .app-main {
     scrollbar-color: #d5dbea transparent;
     scrollbar-width: thin;
+    overscroll-behavior-y: contain;
+  }
+
+  #main-sidebar-navigation {
+    overscroll-behavior-y: contain;
   }
 
   .app-main::-webkit-scrollbar {
@@ -515,6 +528,20 @@
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  html.app-layout-active,
+  body.app-layout-active,
+  .app-shell,
+  .app-workspace,
+  .app-main {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .app-sidebar {
+    display: none !important;
   }
 
   body {

@@ -10,6 +10,16 @@ export default function Layout() {
   const mobileWasOpen = useRef(false);
 
   useEffect(() => {
+    document.documentElement.classList.add('app-layout-active');
+    document.body.classList.add('app-layout-active');
+
+    return () => {
+      document.documentElement.classList.remove('app-layout-active');
+      document.body.classList.remove('app-layout-active');
+    };
+  }, []);
+
+  useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 639px)');
     const updateViewport = () => {
       setIsMobile(mediaQuery.matches);
