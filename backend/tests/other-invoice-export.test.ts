@@ -3,10 +3,11 @@ import test from 'node:test';
 import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import {
+  hasBankDetails,
   hasDiscount,
   invoiceTableHeaders,
   marketPriceDifference,
-  resolveBankDetails,
+  snapshotBankDetails,
   type OtherInvoiceDocumentData,
 } from '../src/modules/other-invoices/document-data.js';
 import {
@@ -20,12 +21,9 @@ import {
   OtherInvoicePdfExportQuerySchema,
 } from '../src/modules/other-invoices/export-rules.js';
 import {
-  mergeOtherInvoiceSettings,
   normalizeOtherInvoiceSettings,
   OtherInvoiceSettingsSchema,
 } from '../src/modules/settings/routes.js';
-
-const legacyBankDetails = '  Peoples Bank · Outlet Account · 123-456  ';
 
 function documentData(
   overrides: Partial<OtherInvoiceDocumentData['invoice']> = {},
@@ -46,8 +44,6 @@ function documentData(
       businessAddress: 'Business Road',
       businessPhone: '0111234567',
       businessEmail: 'business@example.com',
-      businessBankAccountDetails: legacyBankDetails,
-      businessBankBranch: null,
       items: [
         {
           skuSnapshot: 'SKU-A',
@@ -69,38 +65,14 @@ function documentData(
       ...overrides,
     },
     bank: {
-      bankName: null,
-      accountHolderName: null,
-      accountNumber: null,
-      branch: null,
-      legacyDetails: legacyBankDetails,
+      bankName: 'People’s Bank',
+      accountHolderName: 'Bookshop Ltd',
+      accountNumber: '0012345',
+      branch: 'Colombo',
     },
     logo: null,
   };
 }
-
-test('legacy bank details round-trip unchanged while structured settings are added', () => {
-  const parsed = OtherInvoiceSettingsSchema.parse({
-    prefix: 'KE',
-    salesPersonName: null,
-    businessEmail: null,
-    bankAccountDetails: legacyBankDetails,
-    bankName: null,
-    bankAccountHolderName: null,
-    bankAccountNumber: null,
-    bankBranch: null,
-    businessPhone: null,
-  });
-  assert.equal(parsed.bankAccountDetails, legacyBankDetails);
-
-  const merged = mergeOtherInvoiceSettings(
-    { bankAccountDetails: legacyBankDetails, oldSetting: 'keep' },
-    { bankName: 'People’s Bank', bankAccountHolderName: 'Bookshop Ltd' },
-  );
-  assert.equal(merged.bankAccountDetails, legacyBankDetails);
-  assert.equal(merged.oldSetting, 'keep');
-  assert.equal(merged.bankName, 'People’s Bank');
-});
 
 test('Other Invoice settings validate partial structured updates without requiring legacy details', () => {
   const bankUpdate = OtherInvoiceSettingsSchema.parse({
@@ -123,12 +95,11 @@ test('Other Invoice settings validate partial structured updates without requiri
   }).success, false);
 });
 
-test('Other Invoice settings responses include nullable structured fields and preserve legacy text', () => {
+test('Other Invoice settings responses expose only supported settings with nullable bank fields', () => {
   assert.deepEqual(normalizeOtherInvoiceSettings(undefined), {
     prefix: 'KE',
     salesPersonName: null,
     businessEmail: null,
-    bankAccountDetails: null,
     bankName: null,
     bankAccountHolderName: null,
     bankAccountNumber: null,
@@ -136,33 +107,46 @@ test('Other Invoice settings responses include nullable structured fields and pr
     businessPhone: null,
   });
   const response = normalizeOtherInvoiceSettings({
-    bankAccountDetails: legacyBankDetails,
+    obsolete: 'not returned',
     bankName: 'People’s Bank',
     bankAccountNumber: '0012345',
   });
-  assert.equal(response.bankAccountDetails, legacyBankDetails);
   assert.equal(response.bankName, 'People’s Bank');
   assert.equal(response.bankAccountNumber, '0012345');
   assert.equal(response.bankBranch, null);
+  assert.equal('obsolete' in response, false);
 });
 
-test('structured bank fields take precedence over the untouched legacy value', () => {
-  const data = documentData();
-  const bank = resolveBankDetails({
-    bankAccountDetails: legacyBankDetails,
+test('bank snapshots normalize missing values and historical bank details stay invoice-scoped', () => {
+  const bank = snapshotBankDetails({
     bankName: 'People’s Bank',
     bankAccountHolderName: 'Bookshop Ltd',
     bankAccountNumber: '0012345',
     bankBranch: 'Colombo',
-  }, data.invoice);
+  });
 
   assert.deepEqual(bank, {
     bankName: 'People’s Bank',
     accountHolderName: 'Bookshop Ltd',
     accountNumber: '0012345',
     branch: 'Colombo',
-    legacyDetails: null,
   });
+  assert.deepEqual(snapshotBankDetails({
+    bankName: '  ',
+    bankAccountHolderName: null,
+    bankAccountNumber: '',
+    bankBranch: undefined,
+  }), {
+    bankName: null,
+    accountHolderName: null,
+    accountNumber: null,
+    branch: null,
+  });
+
+  const historicalInvoice = documentData();
+  historicalInvoice.bank = snapshotBankDetails({});
+  assert.equal(hasBankDetails(historicalInvoice), false);
+  assert.equal(hasBankDetails(documentData()), true);
 });
 
 test('export calculations respect discount, packing, and only calculate available market differences', () => {
@@ -239,12 +223,20 @@ test('Excel export uses invoice structure, optional market column, logo, and sav
     assert.equal(sheet.getImages().length, 1);
 
     let header: string[] = [];
+    const textValues: string[] = [];
     sheet.eachRow((row) => {
+      for (const value of row.values) {
+        if (typeof value === 'string') textValues.push(value);
+      }
       if (row.values.includes('Item Number')) {
         header = row.values.filter((value): value is string => typeof value === 'string');
       }
     });
     assert.deepEqual(header, invoiceTableHeaders(includeMarketPrice));
+    assert.ok(textValues.includes('Bank Name: People’s Bank'));
+    assert.ok(textValues.includes('Account Holder Name: Bookshop Ltd'));
+    assert.ok(textValues.includes('Account Number: 0012345'));
+    assert.ok(textValues.includes('Branch: Colombo'));
 
     let grandTotal: unknown;
     sheet.eachRow((row) => {

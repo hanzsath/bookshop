@@ -25,8 +25,6 @@ export interface OtherInvoiceDocumentData {
     businessAddress: string | null;
     businessPhone: string | null;
     businessEmail: string | null;
-    businessBankAccountDetails: string | null;
-    businessBankBranch: string | null;
     items: OtherInvoiceDocumentLine[];
   };
   bank: {
@@ -34,7 +32,6 @@ export interface OtherInvoiceDocumentData {
     accountHolderName: string | null;
     accountNumber: string | null;
     branch: string | null;
-    legacyDetails: string | null;
   };
   logo: {
     buffer: Buffer;
@@ -44,6 +41,20 @@ export interface OtherInvoiceDocumentData {
 
 export function decimal(value: Prisma.Decimal | string): Prisma.Decimal {
   return new Prisma.Decimal(value);
+}
+
+export function snapshotBankDetails(
+  settings: Record<string, unknown>,
+): OtherInvoiceDocumentData['bank'] {
+  const text = (value: unknown) =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+
+  return {
+    bankName: text(settings.bankName),
+    accountHolderName: text(settings.bankAccountHolderName),
+    accountNumber: text(settings.bankAccountNumber),
+    branch: text(settings.bankBranch),
+  };
 }
 
 export function hasDiscount(data: OtherInvoiceDocumentData): boolean {
@@ -71,40 +82,12 @@ export function marketPriceDifference(
   ).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 }
 
-export function resolveBankDetails(
-  settings: Record<string, unknown>,
-  invoice: OtherInvoiceDocumentData['invoice'],
-): OtherInvoiceDocumentData['bank'] {
-  const text = (value: unknown): string | null =>
-    typeof value === 'string' && value.trim() ? value : null;
-
-  const bankName = text(settings.bankName);
-  const accountHolderName = text(settings.bankAccountHolderName);
-  const accountNumber = text(settings.bankAccountNumber);
-  const branch = text(settings.bankBranch) ?? text(invoice.businessBankBranch);
-  const hasStructuredDetails = Boolean(
-    bankName || accountHolderName || accountNumber,
-  );
-
-  return {
-    bankName,
-    accountHolderName,
-    accountNumber,
-    branch,
-    legacyDetails: hasStructuredDetails
-      ? null
-      : text(settings.bankAccountDetails)
-        ?? text(invoice.businessBankAccountDetails),
-  };
-}
-
 export function hasBankDetails(data: OtherInvoiceDocumentData): boolean {
   return Boolean(
-    data.bank.bankName
-      || data.bank.accountHolderName
-      || data.bank.accountNumber
-      || data.bank.branch
-      || data.bank.legacyDetails,
+    data.bank.bankName?.trim()
+      || data.bank.accountHolderName?.trim()
+      || data.bank.accountNumber?.trim()
+      || data.bank.branch?.trim(),
   );
 }
 

@@ -421,6 +421,9 @@ model OtherInvoice {
   businessSalesPersonName    String? @map("business_sales_person_name") @db.VarChar(150)
   businessEmail              String? @map("business_email") @db.VarChar(254)
   businessBankAccountDetails String? @map("business_bank_account_details") @db.VarChar(300)
+  businessBankName           String? @map("business_bank_name") @db.VarChar(150)
+  businessBankAccountHolderName String? @map("business_bank_account_holder_name") @db.VarChar(150)
+  businessBankAccountNumber  String? @map("business_bank_account_number") @db.VarChar(100)
   businessBankBranch         String? @map("business_bank_branch") @db.VarChar(150)
   businessPhone              String? @map("business_phone") @db.VarChar(50)
 

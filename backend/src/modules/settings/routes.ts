@@ -141,7 +141,6 @@ const DEFAULT_OTHER_INVOICE_SETTINGS = {
   prefix: 'KE',
   salesPersonName: null,
   businessEmail: null,
-  bankAccountDetails: null,
   bankName: null,
   bankAccountHolderName: null,
   bankAccountNumber: null,
@@ -169,7 +168,6 @@ export const OtherInvoiceSettingsSchema = z.object({
     .or(z.literal(''))
     .optional(),
 
-  bankAccountDetails: z.string().max(300).nullable().optional(),
   bankName: z.string().trim().max(150).nullable().optional(),
   bankAccountHolderName: z.string().trim().max(150).nullable().optional(),
   bankAccountNumber: z.string().trim().max(100).nullable().optional(),
@@ -196,11 +194,9 @@ export function normalizeOtherInvoiceSettings(value: unknown) {
 
   return {
     ...DEFAULT_OTHER_INVOICE_SETTINGS,
-    ...stored,
     prefix: typeof stored.prefix === 'string' ? stored.prefix : 'KE',
     salesPersonName: optionalText('salesPersonName'),
     businessEmail: optionalText('businessEmail'),
-    bankAccountDetails: optionalText('bankAccountDetails'),
     bankName: optionalText('bankName'),
     bankAccountHolderName: optionalText('bankAccountHolderName'),
     bankAccountNumber: optionalText('bankAccountNumber'),
@@ -233,7 +229,6 @@ router.patch(
       'prefix',
       'salesPersonName',
       'businessEmail',
-      'bankAccountDetails',
       'bankName',
       'bankAccountHolderName',
       'bankAccountNumber',
@@ -242,9 +237,7 @@ router.patch(
     ] as const) {
       if (req.body[key] === undefined) continue;
       const value = req.body[key];
-      payload[key] = typeof value === 'string' && key !== 'bankAccountDetails'
-        ? value.trim() || null
-        : value;
+      payload[key] = typeof value === 'string' ? value.trim() || null : value;
     }
 
     const setting = await prisma.$transaction(async (tx) => {

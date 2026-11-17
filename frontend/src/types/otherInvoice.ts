@@ -74,7 +74,9 @@ export interface OtherInvoiceBusinessSnapshot {
   businessAddress: string | null;
   businessSalesPersonName: string | null;
   businessEmail: string | null;
-  businessBankAccountDetails: string | null;
+  businessBankName: string | null;
+  businessBankAccountHolderName: string | null;
+  businessBankAccountNumber: string | null;
   businessBankBranch: string | null;
   businessPhone: string | null;
 }

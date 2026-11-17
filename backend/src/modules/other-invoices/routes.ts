@@ -14,10 +14,40 @@ import {
   OtherInvoiceExcelExportQuerySchema,
   OtherInvoicePdfExportQuerySchema,
 } from './export-rules.js';
+import { snapshotBankDetails } from './document-data.js';
 
 const router = Router();
 
 router.use(authenticate);
+
+const OtherInvoiceResponseFields = {
+  id: true,
+  invoiceNumber: true,
+  customerName: true,
+  outletAddress: true,
+  customerPhone: true,
+  invoiceDate: true,
+  subtotal: true,
+  discountPercent: true,
+  discountAmount: true,
+  packingCharge: true,
+  grandTotal: true,
+  status: true,
+  businessName: true,
+  businessAddress: true,
+  businessSalesPersonName: true,
+  businessEmail: true,
+  businessBankName: true,
+  businessBankAccountHolderName: true,
+  businessBankAccountNumber: true,
+  businessBankBranch: true,
+  businessPhone: true,
+  createdBy: true,
+  createdAt: true,
+  voidedAt: true,
+  voidedBy: true,
+  voidReason: true,
+} satisfies Prisma.OtherInvoiceSelect;
 
 class InvoiceError extends Error {
   constructor(
@@ -417,6 +447,7 @@ async function createInvoiceTransaction(
       const invoiceDate = new Date(
         `${input.invoiceDate}T00:00:00.000Z`,
       );
+      const bankSnapshot = snapshotBankDetails(invoiceConfig);
 
       const invoice = await tx.otherInvoice.create({
         data: {
@@ -435,11 +466,10 @@ async function createInvoiceTransaction(
           businessAddress: settingText(business, 'address'),
           businessSalesPersonName: salesPersonName,
           businessEmail: settingText(invoiceConfig, 'businessEmail'),
-          businessBankAccountDetails: settingText(
-            invoiceConfig,
-            'bankAccountDetails',
-          ),
-          businessBankBranch: settingText(invoiceConfig, 'bankBranch'),
+          businessBankName: bankSnapshot.bankName,
+          businessBankAccountHolderName: bankSnapshot.accountHolderName,
+          businessBankAccountNumber: bankSnapshot.accountNumber,
+          businessBankBranch: bankSnapshot.branch,
           businessPhone: settingText(invoiceConfig, 'businessPhone'),
 
           createdBy: userId,
@@ -448,7 +478,8 @@ async function createInvoiceTransaction(
             create: lines,
           },
         },
-        include: {
+        select: {
+          ...OtherInvoiceResponseFields,
           items: true,
         },
       });
@@ -562,7 +593,10 @@ async function updateInvoiceTransaction(
 
       const previous = await tx.otherInvoice.findUnique({
         where: { id },
-        include: { items: true },
+        select: {
+          ...OtherInvoiceResponseFields,
+          items: true,
+        },
       });
 
       if (!previous) {
@@ -805,7 +839,10 @@ async function updateInvoiceTransaction(
           packingCharge,
           grandTotal,
         },
-        include: { items: true },
+        select: {
+          ...OtherInvoiceResponseFields,
+          items: true,
+        },
       });
 
       await tx.auditLog.create({
@@ -1029,7 +1066,9 @@ router.get(
         businessAddress: true,
         businessSalesPersonName: true,
         businessEmail: true,
-        businessBankAccountDetails: true,
+        businessBankName: true,
+        businessBankAccountHolderName: true,
+        businessBankAccountNumber: true,
         businessBankBranch: true,
         businessPhone: true,
         createdAt: true,
@@ -1072,10 +1111,22 @@ router.get(
   async (req, res) => {
     const invoice = await prisma.otherInvoice.findUnique({
       where: { id: req.params.id },
-      include: {
+      select: {
+        ...OtherInvoiceResponseFields,
         items: {
           orderBy: { skuSnapshot: 'asc' },
-          include: {
+          select: {
+            id: true,
+            invoiceId: true,
+            itemId: true,
+            skuSnapshot: true,
+            nameEnSnapshot: true,
+            nameSiSnapshot: true,
+            quantity: true,
+            marketPriceSnapshot: true,
+            unitCostSnapshot: true,
+            unitSellingPrice: true,
+            lineTotal: true,
             item: {
               select: {
                 isActive: true,

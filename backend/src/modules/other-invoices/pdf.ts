@@ -233,17 +233,12 @@ function drawBankDetails(
   doc.font('Helvetica-Bold').fontSize(8).fillColor('#334155')
     .text('BANK DETAILS', PAGE_MARGIN, y);
   y += 14;
-  const rows: Array<[string, string]> = data.bank.legacyDetails
-    ? [
-        ['Account details', data.bank.legacyDetails],
-        ...(data.bank.branch ? [['Branch', data.bank.branch] as [string, string]] : []),
-      ]
-    : [
-        ['Bank Name', data.bank.bankName],
-        ['Account Holder Name', data.bank.accountHolderName],
-        ['Account Number', data.bank.accountNumber],
-        ['Branch', data.bank.branch],
-      ].filter((row): row is [string, string] => Boolean(row[1]));
+  const rows: Array<[string, string]> = [
+    ['Bank Name', data.bank.bankName],
+    ['Account Holder Name', data.bank.accountHolderName],
+    ['Account Number', data.bank.accountNumber],
+    ['Branch', data.bank.branch],
+  ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
   for (const [label, value] of rows) {
     doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#64748b')
       .text(`${label}:`, PAGE_MARGIN, y, { continued: true });

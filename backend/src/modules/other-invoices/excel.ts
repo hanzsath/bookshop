@@ -287,17 +287,12 @@ export async function renderOtherInvoiceExcel(
     heading.font = { bold: true, size: 9, color: { argb: 'FF334155' } };
     styleSection(worksheet.getRow(nextRow), columnCount);
     nextRow += 1;
-    const rows: Array<[string, string]> = data.bank.legacyDetails
-      ? [
-          ['Account details', data.bank.legacyDetails],
-          ...(data.bank.branch ? [['Branch', data.bank.branch] as [string, string]] : []),
-        ]
-      : [
-          ['Bank Name', data.bank.bankName],
-          ['Account Holder Name', data.bank.accountHolderName],
-          ['Account Number', data.bank.accountNumber],
-          ['Branch', data.bank.branch],
-        ].filter((row): row is [string, string] => Boolean(row[1]));
+    const rows: Array<[string, string]> = [
+      ['Bank Name', data.bank.bankName],
+      ['Account Holder Name', data.bank.accountHolderName],
+      ['Account Number', data.bank.accountNumber],
+      ['Branch', data.bank.branch],
+    ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
     for (const [label, value] of rows) {
       const cell = writeMerged(worksheet, nextRow, 1, columnCount, `${label}: ${value}`);
       cell.font = { size: 9, color: { argb: 'FF334155' } };

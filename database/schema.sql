@@ -324,6 +324,9 @@ CREATE TABLE other_invoices (
     business_sales_person_name VARCHAR(150),
     business_email VARCHAR(254),
     business_bank_account_details VARCHAR(300),
+    business_bank_name VARCHAR(150),
+    business_bank_account_holder_name VARCHAR(150),
+    business_bank_account_number VARCHAR(100),
     business_bank_branch VARCHAR(150),
     business_phone VARCHAR(50),
 
@@ -457,7 +460,9 @@ VALUES
             'prefix', 'KE',
             'salesPersonName', NULL,
             'businessEmail', NULL,
-            'bankAccountDetails', NULL,
+            'bankName', NULL,
+            'bankAccountHolderName', NULL,
+            'bankAccountNumber', NULL,
             'bankBranch', NULL,
             'businessPhone', NULL
         )

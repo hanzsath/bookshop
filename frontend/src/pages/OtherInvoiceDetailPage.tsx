@@ -357,10 +357,28 @@ export default function OtherInvoiceDetailPage() {
           <Detail label="Address" value={invoice.businessAddress} />
           <Detail label="Business email" value={invoice.businessEmail} />
           <Detail label="Business phone" value={invoice.businessPhone} />
-          <Detail label="Bank branch" value={invoice.businessBankBranch} />
-          <div className="sm:col-span-2"><Detail label="Bank account details" value={invoice.businessBankAccountDetails} /></div>
         </dl>
       </section>
+
+      {[
+        invoice.businessBankName,
+        invoice.businessBankAccountHolderName,
+        invoice.businessBankAccountNumber,
+        invoice.businessBankBranch,
+      ].some((value) => Boolean(value?.trim())) && (
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
+            <h2 className="text-sm font-semibold text-slate-900">Bank information</h2>
+            <p className="mt-1 text-sm text-slate-500">Bank details saved with this invoice.</p>
+          </div>
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-5 p-5 sm:grid-cols-2 sm:px-6">
+            <Detail label="Bank name" value={invoice.businessBankName} />
+            <Detail label="Account holder" value={invoice.businessBankAccountHolderName} />
+            <Detail label="Account number" value={invoice.businessBankAccountNumber} />
+            <Detail label="Branch" value={invoice.businessBankBranch} />
+          </dl>
+        </section>
+      )}
 
       <Modal
         open={voidOpen}
