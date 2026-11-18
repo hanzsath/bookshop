@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 export interface OtherInvoiceDocumentLine {
   skuSnapshot: string;
   nameEnSnapshot: string;
+  nameSiSnapshot: string;
   quantity: number;
   unitSellingPrice: Prisma.Decimal | string;
   lineTotal: Prisma.Decimal | string;
@@ -16,6 +17,7 @@ export interface OtherInvoiceDocumentData {
     customerName: string | null;
     outletAddress: string | null;
     customerPhone: string | null;
+    status: string;
     subtotal: Prisma.Decimal | string;
     discountPercent: Prisma.Decimal | string;
     discountAmount: Prisma.Decimal | string;

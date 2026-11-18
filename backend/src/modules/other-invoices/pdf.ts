@@ -1,17 +1,29 @@
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import { getOtherInvoiceDocumentData } from './export-data.js';
 import {
   decimal,
   hasBankDetails,
   hasDiscount,
-  invoiceTableHeaders,
   marketPriceDifference,
   type OtherInvoiceDocumentData,
 } from './document-data.js';
 
-const PAGE_MARGIN = 40;
-const FOOTER_SPACE = 34;
-const SUMMARY_RESERVE = 290;
+const PAGE_MARGIN = 38;
+const FOOTER_SPACE = 32;
+const FINAL_SECTION_RESERVE = 360;
+const FONT_NAME = 'InvoiceUnicode';
+const FONT_PATH = fileURLToPath(new URL(
+  '../../../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',
+  import.meta.url,
+));
+
+type Column = {
+  key: 'sku' | 'description' | 'quantity' | 'marketPrice' | 'unitPrice' | 'lineTotal';
+  label: string;
+  x: number;
+  width: number;
+  align: 'left' | 'center' | 'right';
+};
 
 function money(value: unknown): string {
   return `Rs. ${Number(value).toLocaleString('en-LK', {
@@ -24,44 +36,207 @@ function invoiceDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function safeInvoiceNumber(value: string): string {
+export function safeInvoiceNumber(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
-function tableColumns(
+function textHeight(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  font: string,
+  fontSize: number,
+  width: number,
+  lineGap = 1,
+): number {
+  doc.font(font).fontSize(fontSize);
+  return Math.max(fontSize + 2, doc.heightOfString(text || ' ', { width, lineGap }));
+}
+
+function drawUnicodeText(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  fontSize: number,
+  color = '#1e293b',
+  align: 'left' | 'right' | 'center' = 'left',
+  lineGap = 1,
+  noWrap = false,
+): number {
+  const height = textHeight(doc, text, FONT_NAME, fontSize, width, lineGap);
+  doc.font(FONT_NAME).fontSize(fontSize).fillColor(color)
+    .text(text, x, y, {
+      width,
+      lineGap,
+      align,
+      ...(noWrap ? { lineBreak: false, ellipsis: true } : {}),
+    });
+  return height;
+}
+
+function tableColumns(left: number, width: number, includeMarketPrice: boolean): Column[] {
+  const definitions: Array<Omit<Column, 'x' | 'width'> & { width: number }> = includeMarketPrice
+    ? [
+      { key: 'sku', label: 'SKU', width: 61, align: 'left' },
+      { key: 'description', label: 'Item name (EN / SI)', width: 174, align: 'left' },
+      { key: 'quantity', label: 'Qty', width: 37, align: 'right' },
+      { key: 'marketPrice', label: 'Market price', width: 70, align: 'right' },
+      { key: 'unitPrice', label: 'Unit price', width: 80, align: 'right' },
+      { key: 'lineTotal', label: 'Line total', width: width - 422, align: 'right' },
+    ]
+    : [
+      { key: 'sku', label: 'SKU', width: 66, align: 'left' },
+      { key: 'description', label: 'Item name (EN / SI)', width: 238, align: 'left' },
+      { key: 'quantity', label: 'Qty', width: 42, align: 'right' },
+      { key: 'unitPrice', label: 'Unit price', width: 82, align: 'right' },
+      { key: 'lineTotal', label: 'Line total', width: width - 428, align: 'right' },
+    ];
+
+  let x = left;
+  return definitions.map(({ width: columnWidth, ...column }) => {
+    const result = { ...column, x, width: columnWidth };
+    x += columnWidth;
+    return result;
+  });
+}
+
+function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData): number {
+  const { invoice } = data;
+  const pageWidth = doc.page.width - PAGE_MARGIN * 2;
+  const logoX = PAGE_MARGIN;
+  const logoY = 37;
+  const businessX = PAGE_MARGIN + 76;
+  const businessWidth = pageWidth - 76 - 145;
+  let businessY = 38;
+
+  if (data.logo) {
+    doc.image(data.logo.buffer, logoX, logoY, {
+      fit: [62, 52],
+      align: 'center',
+      valign: 'center',
+    });
+  }
+
+  businessY += drawUnicodeText(
+    doc,
+    invoice.businessName,
+    businessX,
+    businessY,
+    businessWidth,
+    14,
+    '#172b4d',
+  ) + 3;
+
+  const businessLines = [invoice.businessAddress, invoice.businessPhone, invoice.businessEmail]
+    .filter((value): value is string => Boolean(value?.trim()));
+  for (const line of businessLines) {
+    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 8.5, '#52627a') + 2;
+  }
+
+  const titleX = PAGE_MARGIN + pageWidth - 140;
+  doc.font('Helvetica-Bold').fontSize(19).fillColor('#4f6bed')
+    .text('INVOICE', titleX, 39, { width: 140, align: 'right', lineBreak: false });
+  if (invoice.status.toLowerCase() === 'void') {
+    doc.roundedRect(titleX + 71, 65, 69, 20, 4).fill('#fef2f2');
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#b91c1c')
+      .text('VOID', titleX + 71, 71, { width: 69, align: 'center', lineBreak: false });
+  }
+
+  const headerBottom = Math.max(logoY + 52, businessY, 91);
+  doc.moveTo(PAGE_MARGIN, headerBottom + 9)
+    .lineTo(PAGE_MARGIN + pageWidth, headerBottom + 9)
+    .strokeColor('#4f6bed').lineWidth(1.5).stroke();
+
+  const panelY = headerBottom + 21;
+  const gap = 12;
+  const panelWidth = (pageWidth - gap) / 2;
+  const rightX = PAGE_MARGIN + panelWidth + gap;
+  const innerWidth = panelWidth - 20;
+  const customerRows = [
+    invoice.customerName || 'Walk-in customer',
+    invoice.outletAddress,
+    invoice.customerPhone,
+  ].filter((value): value is string => Boolean(value?.trim()));
+  const invoiceRows = [
+    `Invoice number  ${invoice.invoiceNumber}`,
+    `Invoice date  ${invoiceDate(invoice.invoiceDate)}`,
+    ...(invoice.status.toLowerCase() === 'void' ? ['Status  Void'] : []),
+  ];
+  const customerHeight = customerRows.reduce(
+    (height, line, index) => height
+      + textHeight(doc, line, FONT_NAME, index === 0 ? 9.5 : 8.5, innerWidth) + 4,
+    30,
+  );
+  const invoiceHeight = invoiceRows.reduce(
+    (height, line) => height + textHeight(doc, line, FONT_NAME, 8.7, innerWidth) + 4,
+    30,
+  );
+  const panelHeight = Math.max(74, customerHeight, invoiceHeight);
+
+  doc.roundedRect(PAGE_MARGIN, panelY, panelWidth, panelHeight, 6)
+    .fillAndStroke('#f5f8ff', '#dce3ef');
+  doc.roundedRect(rightX, panelY, panelWidth, panelHeight, 6)
+    .fillAndStroke('#f5f8ff', '#dce3ef');
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#52627a')
+    .text('CUSTOMER / OUTLET', PAGE_MARGIN + 10, panelY + 9, { characterSpacing: 0.5 });
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#52627a')
+    .text('INVOICE DETAILS', rightX + 10, panelY + 9, { characterSpacing: 0.5 });
+
+  let rowY = panelY + 25;
+  customerRows.forEach((line, index) => {
+    rowY += drawUnicodeText(
+      doc,
+      line,
+      PAGE_MARGIN + 10,
+      rowY,
+      innerWidth,
+      index === 0 ? 9.5 : 8.5,
+      index === 0 ? '#172b4d' : '#52627a',
+    ) + 4;
+  });
+  rowY = panelY + 25;
+  invoiceRows.forEach((line) => {
+    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 8.7, '#334155') + 4;
+  });
+
+  const tableY = panelY + panelHeight + 17;
+  doc.moveTo(PAGE_MARGIN, tableY - 7)
+    .lineTo(PAGE_MARGIN + pageWidth, tableY - 7)
+    .strokeColor('#dce3ef').lineWidth(0.7).stroke();
+  return tableY;
+}
+
+function drawContinuationHeader(
+  doc: PDFKit.PDFDocument,
+  invoiceNumber: string,
+  columns: Column[],
   left: number,
   width: number,
-  includeMarketPrice: boolean,
-) {
-  const widths = includeMarketPrice
-    ? [32, 180, 75, 75, 75, width - 437]
-    : [32, 225, 85, 85, width - 427];
-  const labels = invoiceTableHeaders(includeMarketPrice);
-  let x = left;
-  return widths.map((columnWidth, index) => {
-    const column = {
-      label: labels[index],
-      x,
-      width: columnWidth,
-      align: index === 1 ? 'left' as const : 'right' as const,
-    };
-    x += columnWidth;
-    return column;
-  });
+): number {
+  doc.font('Helvetica-Bold').fontSize(9).fillColor('#172b4d')
+    .text(`INVOICE ${invoiceNumber} — CONTINUED`, left, PAGE_MARGIN, {
+      width,
+      lineBreak: false,
+      ellipsis: true,
+    });
+  doc.moveTo(left, PAGE_MARGIN + 17).lineTo(left + width, PAGE_MARGIN + 17)
+    .strokeColor('#dce3ef').lineWidth(0.7).stroke();
+  return drawTableHeader(doc, PAGE_MARGIN + 25, columns, left, width);
 }
 
 function drawTableHeader(
   doc: PDFKit.PDFDocument,
   y: number,
-  columns: ReturnType<typeof tableColumns>,
+  columns: Column[],
   left: number,
   width: number,
 ): number {
-  const height = 28;
-  doc.rect(left, y, width, height).fill('#eaf0f8');
+  const height = 27;
+  doc.roundedRect(left, y, width, height, 4).fill('#284b77');
   columns.forEach((column) => {
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#334155')
-      .text(column.label, column.x + 4, y + 9, {
+    doc.font('Helvetica-Bold').fontSize(7.4).fillColor('#ffffff')
+      .text(column.label, column.x + 4, y + 8, {
         width: column.width - 8,
         align: column.align,
         lineBreak: false,
@@ -71,89 +246,97 @@ function drawTableHeader(
   return y + height;
 }
 
-function drawPageHeader(
+function itemRowHeight(
+  doc: PDFKit.PDFDocument,
+  line: OtherInvoiceDocumentData['invoice']['items'][number],
+  descriptionWidth: number,
+): number {
+  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.5, descriptionWidth - 12, 1);
+  const sinhala = line.nameSiSnapshot.trim() !== line.nameEnSnapshot.trim()
+    ? line.nameSiSnapshot
+    : '';
+  const sinhalaHeight = sinhala
+    ? textHeight(doc, sinhala, FONT_NAME, 8.3, descriptionWidth - 12, 1)
+    : 0;
+  return Math.max(29, englishHeight + sinhalaHeight + (sinhala ? 12 : 8));
+}
+
+function drawItemRow(
+  doc: PDFKit.PDFDocument,
+  y: number,
+  rowHeight: number,
+  columns: Column[],
+  line: OtherInvoiceDocumentData['invoice']['items'][number],
+  index: number,
+): void {
+  const left = columns[0].x;
+  const right = columns[columns.length - 1].x + columns[columns.length - 1].width;
+  if (index % 2 === 0) doc.rect(left, y, right - left, rowHeight).fill('#f7f9fd');
+  doc.moveTo(left, y + rowHeight).lineTo(right, y + rowHeight)
+    .strokeColor('#e6ebf3').lineWidth(0.5).stroke();
+
+  const paddingX = 5;
+  const top = y + 6;
+  const values: Partial<Record<Column['key'], string>> = {
+    sku: line.skuSnapshot,
+    quantity: String(line.quantity),
+    marketPrice: line.marketPriceSnapshot === null ? '—' : money(line.marketPriceSnapshot),
+    unitPrice: money(line.unitSellingPrice),
+    lineTotal: money(line.lineTotal),
+  };
+  for (const column of columns) {
+    if (column.key === 'description') continue;
+    const value = values[column.key] ?? '';
+    const availableWidth = column.width - paddingX * 2;
+    let valueFontSize = 8.2;
+    doc.font(FONT_NAME);
+    while (valueFontSize > 6 && doc.fontSize(valueFontSize).widthOfString(value) > availableWidth) {
+      valueFontSize -= 0.2;
+    }
+    drawUnicodeText(
+      doc,
+      value,
+      column.x + paddingX,
+      top,
+      availableWidth,
+      valueFontSize,
+      column.key === 'lineTotal' ? '#172b4d' : '#334155',
+      column.align,
+      1,
+      true,
+    );
+  }
+
+  const description = columns.find((column) => column.key === 'description')!;
+  const textX = description.x + paddingX;
+  const textWidth = description.width - paddingX * 2;
+  let textY = top;
+  textY += drawUnicodeText(doc, line.nameEnSnapshot, textX, textY, textWidth, 8.5, '#172b4d') + 2;
+  if (line.nameSiSnapshot.trim() !== line.nameEnSnapshot.trim()) {
+    drawUnicodeText(doc, line.nameSiSnapshot, textX, textY, textWidth, 8.3, '#52627a');
+  }
+}
+
+function finalSectionHeight(
   doc: PDFKit.PDFDocument,
   data: OtherInvoiceDocumentData,
+  includeMarketPrice: boolean,
 ): number {
-  const { invoice } = data;
-  const width = doc.page.width - PAGE_MARGIN * 2;
-  doc.font('Helvetica-Bold').fontSize(19).fillColor('#0f172a')
-    .text('INVOICE', PAGE_MARGIN, 28, { width, align: 'center' });
-
-  const logoX = PAGE_MARGIN;
-  const logoY = 58;
-  if (data.logo) {
-    doc.image(data.logo.buffer, logoX, logoY, {
-      fit: [74, 54],
-      align: 'center',
-      valign: 'center',
-    });
-  }
-
-  const businessX = PAGE_MARGIN + 92;
-  const businessWidth = width - 92;
-  let businessY = 59;
-  doc.font('Helvetica-Bold').fontSize(15).fillColor('#0f172a')
-    .text(invoice.businessName, businessX, businessY, { width: businessWidth });
-  businessY = doc.y + 3;
-  const businessLines = [
-    invoice.businessAddress,
-    invoice.businessPhone,
-    invoice.businessEmail,
-  ].filter((value): value is string => Boolean(value?.trim()));
-  for (const line of businessLines) {
-    doc.font('Helvetica').fontSize(8.5).fillColor('#475569')
-      .text(line, businessX, businessY, { width: businessWidth });
-    businessY = doc.y + 2;
-  }
-
-  const detailY = Math.max(125, businessY + 8);
-  const gap = 12;
-  const detailWidth = (width - gap) / 2;
-  const rightX = PAGE_MARGIN + detailWidth + gap;
-  const name = invoice.customerName || 'Walk-in customer';
-  const nameY = detailY + 23;
-  const nameWidth = detailWidth - 20;
-  const outletLines = [invoice.outletAddress, invoice.customerPhone]
-    .filter((value): value is string => Boolean(value?.trim()));
-  doc.font('Helvetica-Bold').fontSize(10);
-  const nameHeight = doc.heightOfString(name, { width: nameWidth });
-  let detailHeight = nameY + nameHeight + 3 - detailY;
-  for (const line of outletLines) {
-    doc.font('Helvetica').fontSize(8);
-    detailHeight += doc.heightOfString(line, { width: nameWidth }) + 2;
-  }
-  detailHeight = Math.max(68, detailHeight + 7);
-  doc.roundedRect(PAGE_MARGIN, detailY, detailWidth, detailHeight, 5)
-    .fill('#f8fafc');
-  doc.roundedRect(rightX, detailY, detailWidth, detailHeight, 5)
-    .fill('#f8fafc');
-
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#64748b')
-    .text('OUTLET', PAGE_MARGIN + 10, detailY + 9);
-  doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a')
-    .text(name, PAGE_MARGIN + 10, nameY, { width: nameWidth });
-  let customerY = doc.y + 3;
-  for (const line of outletLines) {
-    doc.font('Helvetica').fontSize(8).fillColor('#475569')
-      .text(line, PAGE_MARGIN + 10, customerY, { width: nameWidth });
-    customerY = doc.y + 2;
-  }
-
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#64748b')
-    .text('INVOICE DETAILS', rightX + 10, detailY + 9);
-  doc.font('Helvetica').fontSize(9).fillColor('#334155')
-    .text(`Invoice Number  ${invoice.invoiceNumber}`, rightX + 10, detailY + 25, {
-      width: detailWidth - 20,
-      lineBreak: false,
-      ellipsis: true,
-    })
-    .text(`Invoice Date  ${invoiceDate(invoice.invoiceDate)}`, rightX + 10, detailY + 43);
-
-  const tableY = detailY + detailHeight + 12;
-  doc.moveTo(PAGE_MARGIN, tableY - 5).lineTo(PAGE_MARGIN + width, tableY - 5)
-    .strokeColor('#cbd5e1').lineWidth(0.7).stroke();
-  return tableY;
+  const invoice = data.invoice;
+  const totalRows = 2
+    + Number(hasDiscount(data))
+    + Number(decimal(invoice.packingCharge).gt(0))
+    + Number(includeMarketPrice && Boolean(marketPriceDifference(data)));
+  const disclaimer = includeMarketPrice && marketPriceDifference(data) ? 17 : 0;
+  const bankRows = hasBankDetails(data)
+    ? 16 + Math.ceil([
+      data.bank.bankName,
+      data.bank.accountHolderName,
+      data.bank.accountNumber,
+      data.bank.branch,
+    ].filter((value): value is string => Boolean(value?.trim())).length / 2) * 38
+    : 0;
+  return 30 + totalRows * 24 + disclaimer + bankRows + 20 + 80;
 }
 
 function drawTotals(
@@ -162,13 +345,13 @@ function drawTotals(
   includeMarketPrice: boolean,
   y: number,
 ): number {
-  const { invoice } = data;
-  const left = PAGE_MARGIN + (doc.page.width - PAGE_MARGIN * 2) * 0.48;
-  const width = doc.page.width - PAGE_MARGIN - left;
+  const invoice = data.invoice;
+  const pageWidth = doc.page.width - PAGE_MARGIN * 2;
+  const width = pageWidth * 0.55;
+  const left = PAGE_MARGIN + pageWidth - width;
   const rows: Array<{ label: string; value: string; prominent?: boolean }> = [
-    { label: 'Items subtotal', value: money(invoice.subtotal) },
+    { label: 'Subtotal', value: money(invoice.subtotal) },
   ];
-
   if (hasDiscount(data)) {
     rows.push({
       label: `Discount (${decimal(invoice.discountPercent).toFixed(2)}%)`,
@@ -176,95 +359,93 @@ function drawTotals(
     });
   }
   if (decimal(invoice.packingCharge).gt(0)) {
-    rows.push({ label: 'Packing Price', value: money(invoice.packingCharge) });
+    rows.push({ label: 'Packing charge', value: money(invoice.packingCharge) });
   }
-  if (includeMarketPrice) {
-    const difference = marketPriceDifference(data);
-    if (difference) {
-      rows.push({
-        label: 'Market Price Difference / Estimated Profit',
-        value: money(difference),
-      });
-    }
+  const marketDifference = includeMarketPrice ? marketPriceDifference(data) : null;
+  if (marketDifference) {
+    rows.push({ label: 'Market price difference', value: money(marketDifference) });
   }
-  rows.push({ label: 'Grand Total', value: money(invoice.grandTotal), prominent: true });
+  rows.push({ label: 'Grand total', value: money(invoice.grandTotal), prominent: true });
 
   rows.forEach((row) => {
+    const height = row.prominent ? 25 : 18;
     if (row.prominent) {
-      doc.moveTo(left, y - 5).lineTo(left + width, y - 5)
-        .strokeColor('#94a3b8').lineWidth(0.8).stroke();
+      doc.roundedRect(left, y, width, height, 4).fill('#eaf0ff');
     }
-    const fontSize = row.prominent ? 12 : 8.5;
+    const color = row.prominent ? '#172b4d' : '#52627a';
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(fontSize);
-    const labelWidth = width * 0.66;
-    const labelHeight = doc.heightOfString(row.label, { width: labelWidth });
-    const rowHeight = Math.max(row.prominent ? 18 : 14, labelHeight);
-    doc.fillColor(row.prominent ? '#0f172a' : '#475569')
-      .text(row.label, left, y, { width: labelWidth });
+      .fontSize(row.prominent ? 11 : 8.5).fillColor(color)
+      .text(row.label, left + 9, y + (row.prominent ? 7 : 4), {
+        width: width * 0.58,
+        lineBreak: false,
+        ellipsis: true,
+      });
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(fontSize)
-      .fillColor(row.prominent ? '#0f172a' : '#475569')
-      .text(row.value, left + labelWidth, y + Math.max(0, (rowHeight - fontSize) / 2), {
-        width: width - labelWidth,
+      .fontSize(row.prominent ? 11 : 8.5).fillColor(color)
+      .text(row.value, left + width * 0.58, y + (row.prominent ? 7 : 4), {
+        width: width * 0.42 - 9,
         align: 'right',
         lineBreak: false,
       });
-    y += rowHeight + (row.prominent ? 6 : 3);
+    y += height + 3;
   });
 
-  if (includeMarketPrice && marketPriceDifference(data)) {
+  if (marketDifference) {
     doc.font('Helvetica-Oblique').fontSize(7).fillColor('#64748b')
-      .text('Market-price comparison only; this is not accounting profit.', left, y - 1, {
+      .text('Market-price comparison only; not accounting profit.', left, y, {
         width,
         align: 'right',
+        lineBreak: false,
       });
-    y += 12;
+    y += 15;
   }
   return y + 8;
 }
 
-function drawBankDetails(
-  doc: PDFKit.PDFDocument,
-  data: OtherInvoiceDocumentData,
-  y: number,
-): number {
+function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData, y: number): number {
   if (!hasBankDetails(data)) return y;
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#334155')
-    .text('BANK DETAILS', PAGE_MARGIN, y);
-  y += 14;
-  const rows: Array<[string, string]> = [
-    ['Bank Name', data.bank.bankName],
-    ['Account Holder Name', data.bank.accountHolderName],
-    ['Account Number', data.bank.accountNumber],
+  const pageWidth = doc.page.width - PAGE_MARGIN * 2;
+  doc.font('Helvetica-Bold').fontSize(8).fillColor('#284b77')
+    .text('BANK DETAILS', PAGE_MARGIN, y, { characterSpacing: 0.5 });
+  y += 15;
+
+  const fields: Array<[string, string]> = [
+    ['Bank name', data.bank.bankName],
+    ['Account holder', data.bank.accountHolderName],
+    ['Account number', data.bank.accountNumber],
     ['Branch', data.bank.branch],
   ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
-  for (const [label, value] of rows) {
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#64748b')
-      .text(`${label}:`, PAGE_MARGIN, y, { continued: true });
-    doc.font('Helvetica').fontSize(7.5).fillColor('#334155')
-      .text(` ${value}`, { width: doc.page.width - PAGE_MARGIN * 2 });
-    y = doc.y + 3;
+  const gap = 18;
+  const cellWidth = (pageWidth - gap) / 2;
+  const valueWidth = cellWidth - 8;
+  for (let index = 0; index < fields.length; index += 2) {
+    let rowHeight = 0;
+    for (let columnIndex = 0; columnIndex < 2; columnIndex += 1) {
+      const field = fields[index + columnIndex];
+      if (!field) continue;
+      const x = PAGE_MARGIN + columnIndex * (cellWidth + gap);
+      doc.font('Helvetica').fontSize(7).fillColor('#64748b')
+        .text(field[0].toUpperCase(), x, y, { characterSpacing: 0.3 });
+      const valueHeight = drawUnicodeText(doc, field[1], x, y + 9, valueWidth, 8.2, '#334155');
+      rowHeight = Math.max(rowHeight, valueHeight + 12);
+    }
+    y += Math.max(30, rowHeight) + 5;
   }
-  return y + 4;
+  return y;
 }
 
-function drawSignatures(
-  doc: PDFKit.PDFDocument,
-  y: number,
-): void {
+function drawSignatures(doc: PDFKit.PDFDocument, y: number): void {
   const width = doc.page.width - PAGE_MARGIN * 2;
-  const gap = 32;
+  const gap = 34;
   const half = (width - gap) / 2;
-  const top = y + 12;
-  doc.moveTo(PAGE_MARGIN, top + 50).lineTo(PAGE_MARGIN + half, top + 50)
+  const lineY = y + 49;
+  doc.moveTo(PAGE_MARGIN, lineY).lineTo(PAGE_MARGIN + half, lineY)
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
-  doc.moveTo(PAGE_MARGIN + half + gap, top + 50)
-    .lineTo(PAGE_MARGIN + width, top + 50)
+  doc.moveTo(PAGE_MARGIN + half + gap, lineY).lineTo(PAGE_MARGIN + width, lineY)
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
-  doc.font('Helvetica').fontSize(8).fillColor('#475569')
-    .text('Signature', PAGE_MARGIN, top + 56, { width: half, align: 'center' })
-    .text('Company Seal', PAGE_MARGIN + half + gap, top + 56, {
+  doc.font('Helvetica').fontSize(8).fillColor('#52627a')
+    .text('Signature', PAGE_MARGIN, lineY + 6, { width: half, align: 'center' })
+    .text('Company Seal', PAGE_MARGIN + half + gap, lineY + 6, {
       width: half,
       align: 'center',
     });
@@ -289,6 +470,7 @@ export async function renderOtherInvoicePdf(
       CreationDate: new Date(),
     },
   });
+  doc.registerFont(FONT_NAME, FONT_PATH);
   const chunks: Buffer[] = [];
   doc.on('data', (chunk: Buffer) => chunks.push(chunk));
   const completed = new Promise<void>((resolve, reject) => {
@@ -296,65 +478,48 @@ export async function renderOtherInvoicePdf(
     doc.on('error', reject);
   });
 
+  const left = PAGE_MARGIN;
   const width = doc.page.width - PAGE_MARGIN * 2;
-  const columns = tableColumns(PAGE_MARGIN, width, includeMarketPrice);
+  const columns = tableColumns(left, width, includeMarketPrice);
+  const bottomLimit = doc.page.height - PAGE_MARGIN - FOOTER_SPACE - 12;
+  const summaryHeight = finalSectionHeight(doc, data, includeMarketPrice);
   let y = drawPageHeader(doc, data);
-  y = drawTableHeader(doc, y, columns, PAGE_MARGIN, width);
+  y = drawTableHeader(doc, y, columns, left, width);
 
   for (const [index, line] of data.invoice.items.entries()) {
-    const nameColumn = columns[1];
-    doc.font('Helvetica').fontSize(8.5);
-    const nameHeight = doc.heightOfString(line.nameEnSnapshot, {
-      width: nameColumn.width - 10,
-    });
-    const rowHeight = Math.max(26, nameHeight + 12);
-    const rowLimit = doc.page.height - PAGE_MARGIN - FOOTER_SPACE - SUMMARY_RESERVE;
-    if (y + rowHeight > rowLimit) {
+    const rowHeight = itemRowHeight(
+      doc,
+      line,
+      columns.find((column) => column.key === 'description')!.width,
+    );
+    if (y + rowHeight > bottomLimit) {
       doc.addPage();
-      y = PAGE_MARGIN + 5;
-      y = drawTableHeader(doc, y, columns, PAGE_MARGIN, width);
+      y = drawContinuationHeader(doc, data.invoice.invoiceNumber, columns, left, width);
     }
-
-    if (index % 2 === 0) {
-      doc.rect(PAGE_MARGIN, y, width, rowHeight).fill('#f8fafc');
-    }
-    const values: string[] = [
-      line.skuSnapshot,
-      line.nameEnSnapshot,
-      String(line.quantity),
-    ];
-    if (includeMarketPrice) {
-      values.push(line.marketPriceSnapshot === null
-        ? '—'
-        : money(line.marketPriceSnapshot));
-    }
-    values.push(money(line.unitSellingPrice), money(line.lineTotal));
-    columns.forEach((column, columnIndex) => {
-      doc.font('Helvetica').fontSize(8.5).fillColor('#0f172a')
-        .text(values[columnIndex], column.x + 5, y + 7, {
-          width: column.width - 10,
-          align: column.align,
-          lineBreak: columnIndex === 1,
-          ellipsis: columnIndex !== 1,
-        });
-    });
+    drawItemRow(doc, y, rowHeight, columns, line, index);
     y += rowHeight;
   }
 
-  const bottomLimit = doc.page.height - PAGE_MARGIN - FOOTER_SPACE;
-  if (y + SUMMARY_RESERVE > bottomLimit) {
+  if (y + summaryHeight > bottomLimit) {
     doc.addPage();
-    y = PAGE_MARGIN + 5;
+    y = PAGE_MARGIN;
+    doc.font('Helvetica-Bold').fontSize(9).fillColor('#172b4d')
+      .text(`INVOICE ${data.invoice.invoiceNumber} — SUMMARY`, left, y, {
+        width,
+        lineBreak: false,
+        ellipsis: true,
+      });
+    y += 25;
   }
-  y = drawTotals(doc, data, includeMarketPrice, y + 12);
+  y = drawTotals(doc, data, includeMarketPrice, y + 10);
   y = drawBankDetails(doc, data, y);
-  drawSignatures(doc, y);
+  drawSignatures(doc, y + 2);
 
   const pages = doc.bufferedPageRange();
   for (let pageIndex = 0; pageIndex < pages.count; pageIndex += 1) {
     doc.switchToPage(pages.start + pageIndex);
-    const footerY = doc.page.height - PAGE_MARGIN - 8;
-    doc.font('Helvetica').fontSize(7).fillColor('#94a3b8')
+    const footerY = doc.page.height - PAGE_MARGIN - FOOTER_SPACE - 10;
+    doc.font('Helvetica').fontSize(7).fillColor('#8290a5')
       .text(
         `Page ${pageIndex + 1} of ${pages.count}`,
         PAGE_MARGIN,

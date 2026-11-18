@@ -16,6 +16,7 @@ export async function getOtherInvoiceDocumentData(
           select: {
             skuSnapshot: true,
             nameEnSnapshot: true,
+            nameSiSnapshot: true,
             quantity: true,
             unitSellingPrice: true,
             lineTotal: true,
@@ -35,6 +36,7 @@ export async function getOtherInvoiceDocumentData(
     customerName: invoice.customerName,
     outletAddress: invoice.outletAddress,
     customerPhone: invoice.customerPhone,
+    status: invoice.status,
     subtotal: invoice.subtotal,
     discountPercent: invoice.discountPercent,
     discountAmount: invoice.discountAmount,
