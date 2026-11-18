@@ -45,21 +45,31 @@ router.get('/', authorizeAnyCompany('students:view'), asyncHandler(async (req, r
 }));
 
 // ---- POST /api/stock/movements  — add / adjust stock ----
-const MovementSchema = z.object({
+const MovementFields = z.object({
   itemId: z.string().uuid(),
-  quantityDelta: z.coerce.number().int().min(-2_147_483_647).max(2_147_483_647).refine((v) => v !== 0, {
-    message: 'Quantity cannot be zero',
-  }),
   reason: z.enum(['opening_stock', 'purchase', 'return', 'adjustment']),
   note: z.string().max(500).optional().nullable(),
 });
+
+const MovementSchema = z.union([
+  MovementFields.extend({
+    quantity: z.number().int().min(0).max(2_147_483_647),
+    expectedQuantity: z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  }).strict(),
+  MovementFields.extend({
+    quantityDelta: z.coerce.number().int().min(-2_147_483_647).max(2_147_483_647).refine((v) => v !== 0, {
+      message: 'Quantity cannot be zero',
+    }),
+  }).strict(),
+]);
 
 router.post(
   '/movements',
   authorize('stock:adjust'),
   validate(MovementSchema),
   asyncHandler(async (req: AuthRequest, res) => {
-    const { itemId, quantityDelta, reason, note } = req.body;
+    const input = req.body as z.infer<typeof MovementSchema>;
+    const { itemId, reason, note } = input;
     const userId = req.user!.id;
 
     const item = await prisma.item.findUnique({ where: { id: itemId } });
@@ -67,8 +77,25 @@ router.post(
 
     const result = await prisma.$transaction(async (tx) => {
       let inv;
+      let quantityDelta;
 
-      if (quantityDelta > 0) {
+      if ('quantity' in input) {
+        // The upsert obtains the inventory row lock, including when the row is new.
+        const current = await tx.inventory.upsert({
+          where: { itemId },
+          create: { itemId, quantity: 0, lowStockThreshold: 10 },
+          update: { quantity: { increment: 0 } },
+        });
+        if (current.quantity !== input.expectedQuantity) {
+          throw Object.assign(new Error('Stock changed. Reopen the adjustment and confirm the new quantity.'), { status: 409 });
+        }
+        quantityDelta = input.quantity - current.quantity;
+        if (quantityDelta === 0 || quantityDelta > 2_147_483_647) {
+          throw Object.assign(new Error('Stock adjustment must be nonzero and within the supported range.'), { status: 400 });
+        }
+        inv = await tx.inventory.update({ where: { itemId }, data: { quantity: input.quantity } });
+      } else if (input.quantityDelta > 0) {
+        quantityDelta = input.quantityDelta;
         inv = await tx.inventory.upsert({
           where: { itemId },
           create: {
@@ -79,6 +106,7 @@ router.post(
           update: { quantity: { increment: quantityDelta } },
         });
       } else {
+        quantityDelta = input.quantityDelta;
         const updated = await tx.inventory.updateMany({
           where: { itemId, quantity: { gte: -quantityDelta } },
           data: { quantity: { increment: quantityDelta } },
@@ -89,6 +117,7 @@ router.post(
           return {
             insufficient: true as const,
             currentQuantity: current?.quantity ?? 0,
+            quantityDelta,
           };
         }
 
@@ -127,7 +156,7 @@ router.post(
 
     if ('insufficient' in result) {
       return res.status(400).json({
-        error: `Cannot reduce stock below zero. Current: ${result.currentQuantity}, change: ${quantityDelta}`,
+        error: `Cannot reduce stock below zero. Current: ${result.currentQuantity}, change: ${result.quantityDelta}`,
       });
     }
 

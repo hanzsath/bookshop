@@ -109,6 +109,9 @@ function getStockError(
   ) {
     return 'The stock changed before this update. Reload the page and check the current quantity.';
   }
+  if (failure.status === 409 && context === 'adjust' && typeof failure.message === 'string') {
+    return failure.message;
+  }
   if (failure.status === 400 && context === 'adjust') {
     return 'Please check the quantity and adjustment reason.';
   }
@@ -327,7 +330,9 @@ export default function StockPage() {
     try {
       await api.post('/stock/movements', {
         itemId: item.id,
-        quantityDelta: delta,
+        ...(direction === 'set'
+          ? { quantity, expectedQuantity: current }
+          : { quantityDelta: delta }),
         reason,
         note: note.trim() || null,
       });
@@ -348,6 +353,16 @@ export default function StockPage() {
         await openHistory(refreshedItem);
       }
     } catch (e: unknown) {
+      if (direction === 'set' && e instanceof Error && 'status' in e && e.status === 409) {
+        const refreshedItem = (await load())?.find((row) => row.id === item.id);
+        if (refreshedItem) {
+          setAdjust((current) => current?.item.id === item.id
+            ? { ...current, item: refreshedItem, confirmedDestructiveChange: false }
+            : current);
+          setAdjustError('Stock changed. Review the latest quantity before submitting again.');
+          return;
+        }
+      }
       setAdjustError(getStockError(e, 'Unable to adjust stock. Please try again.', 'adjust'));
     } finally {
       setSaving(false);
