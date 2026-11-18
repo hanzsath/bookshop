@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
-import { useAuth } from '../lib/auth';
 import { initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
@@ -62,7 +61,6 @@ const DEFAULT_PAGE_SIZE = 50;
 
 export default function SalesPage() {
   const { active, loading } = useCompany();
-  const { user } = useAuth();
   const toast = useToast();
 
   const [sales, setSales] = useState<SaleListItem[]>([]);
@@ -80,7 +78,7 @@ export default function SalesPage() {
   const [voiding, setVoiding] = useState(false);
   const [exportingSaleId, setExportingSaleId] = useState<string | null>(null);
 
-  const canVoid = user?.role === 'superadmin' || user?.role === 'admin';
+  const canVoid = active?.permissions?.includes('sales:void') ?? false;
 
   useEffect(() => {
     let cancelled = false;

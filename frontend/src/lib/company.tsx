@@ -8,6 +8,7 @@ export interface Company {
   isActive: boolean;
   packingChargeEnabled: boolean;
   packingCharge: string | number;
+  permissions?: string[];
 }
 
 interface CompanyCtx {

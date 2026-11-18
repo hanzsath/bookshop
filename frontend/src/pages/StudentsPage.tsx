@@ -119,6 +119,7 @@ export default function StudentsPage() {
         subtitle="Manage student records and find students quickly."
       />
 
+      {active.permissions?.includes('students:edit') && (
       <div className="flex justify-end">
         <button
           type="button"
@@ -129,6 +130,7 @@ export default function StudentsPage() {
           Add Student
         </button>
       </div>
+      )}
 
       <section className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">

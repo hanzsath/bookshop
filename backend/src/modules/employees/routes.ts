@@ -96,29 +96,32 @@ router.get('/:id', authorize('salaries:enter'), asyncHandler(async (req, res) =>
 // ---- POST /api/employees ----
 router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
-    const employee = await prisma.employee.create({
-      data: {
-        employeeNumber: req.body.employeeNumber,
-        fullName: req.body.fullName,
-        nic: normalizeNic(req.body.nic),
-        phone: req.body.phone || null,
-        email: req.body.email || null,
-        address: req.body.address || null,
-        jobTitle: req.body.jobTitle || null,
-        dateJoined: req.body.dateJoined
-          ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
-          : null,
-      },
-    });
+    const employee = await prisma.$transaction(async (tx) => {
+      const employee = await tx.employee.create({
+        data: {
+          employeeNumber: req.body.employeeNumber,
+          fullName: req.body.fullName,
+          nic: normalizeNic(req.body.nic),
+          phone: req.body.phone || null,
+          email: req.body.email || null,
+          address: req.body.address || null,
+          jobTitle: req.body.jobTitle || null,
+          dateJoined: req.body.dateJoined
+            ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
+            : null,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        action: 'employee.created',
-        entityType: 'employee',
-        entityId: employee.id,
-        details: { employeeNumber: employee.employeeNumber },
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'employee.created',
+          entityType: 'employee',
+          entityId: employee.id,
+          details: { employeeNumber: employee.employeeNumber },
+        },
+      });
+      return employee;
     });
 
     res.status(201).json(employee);
@@ -138,32 +141,35 @@ router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), as
 // ---- PATCH /api/employees/:id ----
 router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
-    const employee = await prisma.employee.update({
-      where: { id: req.params.id },
-      data: {
-        fullName: req.body.fullName,
-        nic: req.body.nic === undefined ? undefined : normalizeNic(req.body.nic),
-        phone: req.body.phone === '' ? null : req.body.phone,
-        email: req.body.email === '' ? null : req.body.email,
-        address: req.body.address,
-        jobTitle: req.body.jobTitle,
-        dateJoined: req.body.dateJoined === undefined
-          ? undefined
-          : req.body.dateJoined
-            ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
-            : null,
-        isActive: req.body.isActive,
-      },
-    });
+    const employee = await prisma.$transaction(async (tx) => {
+      const employee = await tx.employee.update({
+        where: { id: req.params.id },
+        data: {
+          fullName: req.body.fullName,
+          nic: req.body.nic === undefined ? undefined : normalizeNic(req.body.nic),
+          phone: req.body.phone === '' ? null : req.body.phone,
+          email: req.body.email === '' ? null : req.body.email,
+          address: req.body.address,
+          jobTitle: req.body.jobTitle,
+          dateJoined: req.body.dateJoined === undefined
+            ? undefined
+            : req.body.dateJoined
+              ? new Date(`${req.body.dateJoined}T00:00:00.000Z`)
+              : null,
+          isActive: req.body.isActive,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        action: 'employee.updated',
-        entityType: 'employee',
-        entityId: employee.id,
-        details: req.body,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'employee.updated',
+          entityType: 'employee',
+          entityId: employee.id,
+          details: req.body,
+        },
+      });
+      return employee;
     });
 
     res.json(employee);
@@ -195,16 +201,18 @@ router.delete('/:id', authorize('salaries:enter'), asyncHandler(async (req: Auth
     });
   }
 
-  await prisma.employee.delete({ where: { id: req.params.id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.employee.delete({ where: { id: req.params.id } });
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.id,
-      action: 'employee.deleted',
-      entityType: 'employee',
-      entityId: employee.id,
-      details: { employeeNumber: employee.employeeNumber, fullName: employee.fullName },
-    },
+    await tx.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'employee.deleted',
+        entityType: 'employee',
+        entityId: employee.id,
+        details: { employeeNumber: employee.employeeNumber, fullName: employee.fullName },
+      },
+    });
   });
 
   res.json({ ok: true });

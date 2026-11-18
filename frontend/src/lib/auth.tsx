@@ -5,6 +5,7 @@ export interface AuthUser {
   id: string;
   username: string;
   displayName: string;
+  permissions: string[];
   role: 'superadmin' | 'admin' | 'user' | 'viewer';
 }
 

@@ -72,7 +72,15 @@ router.get('/', asyncHandler(async (req: AuthRequest, res) => {
         companyId: company.id,
         permission: 'students:view',
       });
-      return allowed ? company : null;
+      if (!allowed) return null;
+      const keys = ['students:edit', 'sales:create', 'sales:void'] as const;
+      const decisions = await Promise.all(keys.map((permission) => hasCompanyPermission({
+        userId: req.user!.id,
+        role: req.user!.role,
+        companyId: company.id,
+        permission,
+      })));
+      return { ...company, permissions: keys.filter((_, index) => decisions[index]) };
     }),
   );
   res.json(accessibleCompanies.filter((company) => company !== null));
@@ -80,21 +88,25 @@ router.get('/', asyncHandler(async (req: AuthRequest, res) => {
 
 router.post('/', authorize('companies:edit'), validate(CreateSchema), asyncHandler(async (req, res) => {
   try {
-    const company = await prisma.company.create({ data: req.body });
-    await prisma.auditLog.create({
-      data: {
-        userId: (req as any).user.id,
-        action: 'company.created',
-        entityType: 'company',
-        entityId: company.id,
-        details: {
-          code: company.code,
-          name: company.name,
-          packingChargeEnabled: company.packingChargeEnabled,
-          packingCharge: Number(company.packingCharge),
+    const company = await prisma.$transaction(async (tx) => {
+      const company = await tx.company.create({ data: req.body });
+      await tx.auditLog.create({
+        data: {
+          userId: (req as any).user.id,
+          action: 'company.created',
+          entityType: 'company',
+          entityId: company.id,
+          details: {
+            code: company.code,
+            name: company.name,
+            packingChargeEnabled: company.packingChargeEnabled,
+            packingCharge: Number(company.packingCharge),
+          },
         },
-      },
+      });
+      return company;
     });
+
     res.status(201).json(company);
   } catch (e: any) {
     if (e.code === 'P2002') return res.status(409).json({ error: 'Company code already exists' });
@@ -127,52 +139,56 @@ router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
 
 router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), asyncHandler(async (req, res) => {
   try {
-    const before = await prisma.company.findUnique({
-      where: { id: req.params.id },
-    });
+    const company = await prisma.$transaction(async (tx) => {
+      const before = await tx.company.findUnique({
+        where: { id: req.params.id },
+      });
 
-    if (!before) return res.status(404).json({ error: 'Not found' });
+      if (!before) return null;
 
-    const company = await prisma.company.update({
-      where: { id: req.params.id },
-      data: req.body,
-    });
+      const company = await tx.company.update({
+        where: { id: req.params.id },
+        data: req.body,
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: (req as any).user.id,
-        action: 'company.updated',
-        entityType: 'company',
-        entityId: company.id,
-        details: req.body,
-      },
-    });
-
-    const packingSettingsChanged =
-      req.body.packingChargeEnabled !== undefined ||
-      req.body.packingCharge !== undefined;
-
-    if (packingSettingsChanged) {
-      await prisma.auditLog.create({
+      await tx.auditLog.create({
         data: {
           userId: (req as any).user.id,
-          action: 'company.packing_settings_updated',
+          action: 'company.updated',
           entityType: 'company',
           entityId: company.id,
-          details: {
-            before: {
-              packingChargeEnabled: before.packingChargeEnabled,
-              packingCharge: Number(before.packingCharge),
-            },
-            after: {
-              packingChargeEnabled: company.packingChargeEnabled,
-              packingCharge: Number(company.packingCharge),
-            },
-          },
+          details: req.body,
         },
       });
-    }
 
+      const packingSettingsChanged =
+        req.body.packingChargeEnabled !== undefined ||
+        req.body.packingCharge !== undefined;
+
+      if (packingSettingsChanged) {
+        await tx.auditLog.create({
+          data: {
+            userId: (req as any).user.id,
+            action: 'company.packing_settings_updated',
+            entityType: 'company',
+            entityId: company.id,
+            details: {
+              before: {
+                packingChargeEnabled: before.packingChargeEnabled,
+                packingCharge: Number(before.packingCharge),
+              },
+              after: {
+                packingChargeEnabled: company.packingChargeEnabled,
+                packingCharge: Number(company.packingCharge),
+              },
+            },
+          },
+        });
+      }
+      return company;
+    });
+
+    if (!company) return res.status(404).json({ error: 'Not found' });
     res.json(company);
   } catch (e: any) {
     if (e.code === 'P2002') return res.status(409).json({ error: 'Company code already exists' });
@@ -195,19 +211,22 @@ router.delete('/:id', authorize('companies:edit'), asyncHandler(async (req, res)
     });
   }
 
-  const updated = await prisma.company.update({
-    where: { id: req.params.id },
-    data: { isActive: false },
-  });
+  const updated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.company.update({
+      where: { id: req.params.id },
+      data: { isActive: false },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      userId: (req as any).user.id,
-      action: 'company.deactivated',
-      entityType: 'company',
-      entityId: updated.id,
-      details: { code: updated.code, name: updated.name },
-    },
+    await tx.auditLog.create({
+      data: {
+        userId: (req as any).user.id,
+        action: 'company.deactivated',
+        entityType: 'company',
+        entityId: updated.id,
+        details: { code: updated.code, name: updated.name },
+      },
+    });
+    return updated;
   });
 
   res.json({ ok: true, company: updated });

@@ -1,3 +1,4 @@
+import { hasPermission } from '../lib/permissions';
 
 import {
   useCallback,
@@ -109,7 +110,7 @@ export default function CompaniesPage() {
   const toast = useToast();
 
   const canExport =
-    user?.role === 'superadmin' || user?.role === 'admin';
+    hasPermission(user, 'companies:edit');
 
   const [rows, setRows] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);

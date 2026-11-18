@@ -1,3 +1,4 @@
+import { hasPermission } from '../lib/permissions';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
@@ -254,7 +255,7 @@ async function downloadFile(
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const canViewProfit = user?.role === 'superadmin' || user?.role === 'admin';
+  const canViewProfit = hasPermission(user, 'finance:view');
   const [tab, setTab] = useState<Tab>('overview');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
@@ -1504,7 +1505,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
   const [exporting, setExporting] = useState(false);
 
   const canViewFinancials =
-    user?.role === 'superadmin' || user?.role === 'admin';
+    hasPermission(user, 'finance:view');
 
   const canExport = canViewFinancials;
 

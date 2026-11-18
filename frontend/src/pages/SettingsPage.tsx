@@ -1,3 +1,5 @@
+import { useAuth } from '../lib/auth';
+import { hasPermission } from '../lib/permissions';
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
@@ -56,6 +58,9 @@ function errorMessage(error: unknown, fallback: string) {
 
 export default function SettingsPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const canEditBusiness = hasPermission(user, 'settings:edit');
+  const canEditInvoices = hasPermission(user, 'other-invoices:settings');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -139,11 +144,13 @@ export default function SettingsPage() {
   }
 
   useEffect(() => {
-    void load();
-    void loadLogo();
-    void loadOtherInvoiceSettings();
+    if (canEditBusiness) {
+      void load();
+      void loadLogo();
+    }
+    if (canEditInvoices) void loadOtherInvoiceSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canEditBusiness, canEditInvoices]);
 
   const canSaveBusiness = form.name.trim().length > 0 && !saving;
 
@@ -305,6 +312,7 @@ export default function SettingsPage() {
       />
 
       {/* Business details */}
+      {canEditBusiness && (
       <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
@@ -479,8 +487,10 @@ export default function SettingsPage() {
           </div>
         </form>
       </section>
+      )}
 
       {/* Global business logo */}
+      {canEditBusiness && (
       <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600">
@@ -558,8 +568,10 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Others invoice settings */}
+      {canEditInvoices && (
       <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-600">
@@ -806,6 +818,7 @@ export default function SettingsPage() {
           </form>
         )}
       </section>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { validate } from '../../middleware/validate.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { getAllowedGlobalPermissions } from '../../middleware/authorize.js';
 import { verifyTurnstile } from '../../lib/turnstile.js';
 
 const router = Router();
@@ -86,6 +87,8 @@ router.post('/login', validate(LoginSchema), asyncHandler(async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
+  const permissions = await getAllowedGlobalPermissions(user.id, user.role.name);
+
   // ---- Success ----
   const token = crypto.randomBytes(48).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -127,6 +130,7 @@ router.post('/login', validate(LoginSchema), asyncHandler(async (req, res) => {
       username: user.username,
       displayName: user.displayName,
       role: user.role.name,
+      permissions,
     },
   });
 }));
@@ -165,8 +169,10 @@ router.post('/logout', authenticate, asyncHandler(async (req: AuthRequest, res) 
 // ----------------------------------------------------------------
 // GET /me
 // ----------------------------------------------------------------
-router.get('/me', authenticate, (req: AuthRequest, res) => {
-  res.json({ user: req.user });
-});
+router.get('/me', authenticate, asyncHandler(async (req: AuthRequest, res) => {
+  const user = req.user!;
+  const permissions = await getAllowedGlobalPermissions(user.id, user.role);
+  res.json({ user: { ...user, permissions } });
+}));
 
 export default router;

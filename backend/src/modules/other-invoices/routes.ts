@@ -1,5 +1,6 @@
 import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Router } from 'express';
+import { logRequestError } from '../../middleware/error-handler.js';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -941,7 +942,7 @@ router.get(
         })),
       );
     } catch (error) {
-      console.error('Failed to load Others Billing items:', error);
+      logRequestError('Failed to load Others Billing items:', error);
       res.status(500).json({
         message: 'Failed to load items for Others Billing',
       });
@@ -1214,7 +1215,7 @@ router.post(
           continue;
         }
 
-        console.error('Failed to create Others invoice:', error);
+        logRequestError('Failed to create Others invoice:', error);
 
         return res.status(500).json({
           error: 'Failed to create invoice. No invoice or stock changes were committed.',
@@ -1250,7 +1251,7 @@ router.patch(
           continue;
         }
 
-        console.error('Failed to update Others invoice:', error);
+        logRequestError('Failed to update Others invoice:', error);
         return res.status(500).json({
           error: 'Failed to update invoice. No invoice or stock changes were committed.',
         });
@@ -1409,7 +1410,7 @@ router.post(
         return res.status(error.status).json({ error: error.message });
       }
 
-      console.error('Failed to void Others invoice:', error);
+      logRequestError('Failed to void Others invoice:', error);
 
       return res.status(500).json({
         error: 'Failed to void invoice. No invoice or stock changes were committed.',

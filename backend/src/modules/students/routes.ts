@@ -136,32 +136,35 @@ router.post(
     }
 
     try {
-      const student = await prisma.student.create({
-        data: {
-          companyId,
-          studentNumber: studentNumber.trim(),
-          barcode: barcode.trim(),
-          fullName: fullName || '',
-          phone: phone || null,
-          email: email === '' ? null : email || null,
-          address: address || null,
-          notes: notes || null,
-        },
-        include: { company: true },
-      });
-
-      await prisma.auditLog.create({
-        data: {
-          userId: req.user!.id,
-          action: 'student.created',
-          entityType: 'student',
-          entityId: student.id,
-          details: {
+      const student = await prisma.$transaction(async (tx) => {
+        const student = await tx.student.create({
+          data: {
             companyId,
-            companyCode: company.code,
-            studentNumber: student.studentNumber,
+            studentNumber: studentNumber.trim(),
+            barcode: barcode.trim(),
+            fullName: fullName || '',
+            phone: phone || null,
+            email: email === '' ? null : email || null,
+            address: address || null,
+            notes: notes || null,
           },
-        },
+          include: { company: true },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: 'student.created',
+            entityType: 'student',
+            entityId: student.id,
+            details: {
+              companyId,
+              companyCode: company.code,
+              studentNumber: student.studentNumber,
+            },
+          },
+        });
+        return student;
       });
 
       res.status(201).json(student);
@@ -285,32 +288,35 @@ router.patch(
     }
 
     try {
-      const student = await prisma.student.update({
-        where: { id },
-        data: {
-          studentNumber: req.body.studentNumber?.trim(),
-          barcode:
-            req.body.barcode === undefined
-              ? undefined
-              : req.body.barcode?.trim() || null,
-          fullName: req.body.fullName?.trim(),
-          phone: req.body.phone === '' ? null : req.body.phone,
-          email: req.body.email === '' ? null : req.body.email,
-          address: req.body.address,
-          notes: req.body.notes,
-          isActive: req.body.isActive,
-        },
-        include: { company: true },
-      });
+      const student = await prisma.$transaction(async (tx) => {
+        const student = await tx.student.update({
+          where: { id },
+          data: {
+            studentNumber: req.body.studentNumber?.trim(),
+            barcode:
+              req.body.barcode === undefined
+                ? undefined
+                : req.body.barcode?.trim() || null,
+            fullName: req.body.fullName?.trim(),
+            phone: req.body.phone === '' ? null : req.body.phone,
+            email: req.body.email === '' ? null : req.body.email,
+            address: req.body.address,
+            notes: req.body.notes,
+            isActive: req.body.isActive,
+          },
+          include: { company: true },
+        });
 
-      await prisma.auditLog.create({
-        data: {
-          userId: req.user!.id,
-          action: 'student.updated',
-          entityType: 'student',
-          entityId: id,
-          details: req.body,
-        },
+        await tx.auditLog.create({
+          data: {
+            userId: req.user!.id,
+            action: 'student.updated',
+            entityType: 'student',
+            entityId: id,
+            details: req.body,
+          },
+        });
+        return student;
       });
 
       res.json(student);

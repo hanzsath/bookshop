@@ -1,3 +1,4 @@
+import { useCompany } from '../lib/company';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -31,7 +32,6 @@ interface NavItem {
   end?: boolean;
   featured?: boolean;
   permission?: Permission;
-  adminOnly?: boolean;
 }
 
 interface NavGroup {
@@ -81,7 +81,7 @@ const INVENTORY: NavItem[] = [
     to: '/items',
     label: 'Items',
     icon: <IconBox size={19} />,
-    adminOnly: true,
+    permission: 'items:edit',
   },
   {
     to: '/stock',
@@ -95,13 +95,13 @@ const INSIGHTS: NavItem[] = [
     to: '/reports',
     label: 'Reports',
     icon: <IconTrendUp size={19} />,
-    adminOnly: true,
+    permission: 'reports:view',
   },
   {
     to: '/exports',
     label: 'Exports',
     icon: <IconDownload size={19} />,
-    adminOnly: true,
+    permission: 'exports:create',
   },
 ];
 
@@ -121,17 +121,15 @@ export default function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { user } = useAuth();
+  const { active } = useCompany();
   const location = useLocation();
 
-  const isSuperadmin = user?.role === 'superadmin';
-  const isAdmin = user?.role === 'admin';
-  const canManageStaff = isSuperadmin || isAdmin;
+  const canManagePermissions = user?.role === 'superadmin' || user?.role === 'admin';
 
   const filterItems = (items: NavItem[]) =>
     items.filter(
       (item) =>
-        (!item.permission || hasPermission(user, item.permission)) &&
-        (!item.adminOnly || canManageStaff),
+        (!item.permission || hasPermission(user, item.permission)),
     );
 
   const administration: NavItem[] = [
@@ -140,7 +138,7 @@ export default function Sidebar({
       label: 'Companies',
       icon: <IconBuilding size={19} />,
     },
-    ...(canManageStaff
+    ...(hasPermission(user, 'salaries:enter')
       ? [
           {
             to: '/employees',
@@ -162,21 +160,17 @@ export default function Sidebar({
   ];
 
   const settingsItems: NavItem[] = [
-    ...(canManageStaff
+    { to: '/audit', label: 'Audit Log', icon: <IconWarning size={19} />, permission: 'audit:view' },
+    ...(hasPermission(user, 'settings:edit') || hasPermission(user, 'other-invoices:settings')
       ? [
           {
             to: '/settings',
             label: 'General Settings',
             icon: <IconSettings size={19} />,
           },
-          {
-            to: '/audit',
-            label: 'Audit Log',
-            icon: <IconWarning size={19} />,
-          },
         ]
       : []),
-    ...(isSuperadmin
+    ...(hasPermission(user, 'users:manage')
       ? [
           {
             to: '/users',
@@ -185,7 +179,7 @@ export default function Sidebar({
           },
         ]
       : []),
-    ...(canManageStaff
+    ...(canManagePermissions
       ? [
           {
             to: '/permissions',
@@ -198,7 +192,8 @@ export default function Sidebar({
 
   const groups: NavGroup[] = [
     { title: 'Workspace', items: filterItems(WORKSPACE) },
-    { title: 'Sales', items: filterItems(SALES) },
+    { title: 'Sales', items: filterItems(SALES).filter((item) => item.to !== '/sales/new' ||
+      !active || active.permissions?.includes('sales:create')) },
     { title: 'People', items: filterItems(PEOPLE) },
     { title: 'Inventory', items: filterItems(INVENTORY) },
     { title: 'Insights', items: filterItems(INSIGHTS) },

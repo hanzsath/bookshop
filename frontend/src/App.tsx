@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
-import { CompanyProvider } from './lib/company';
+import { CompanyProvider, useCompany } from './lib/company';
 import { hasPermission } from './lib/permissions';
 import type { Permission } from './lib/permissions';
 import { ToastProvider } from './components/ui/Toast';
@@ -48,12 +48,6 @@ function AdminOnly({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function SuperadminOnly({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
-  if (user?.role !== 'superadmin') return <Navigate to="/" replace />;
-  return <>{children}</>;
-}
-
 function PermissionOnly({
   permission,
   children,
@@ -62,7 +56,17 @@ function PermissionOnly({
   children: React.ReactNode;
 }) {
   const { user } = useAuth();
-  if (!hasPermission(user, permission)) return <Navigate to="/" replace />;
+  if (!hasPermission(user, permission) &&
+      !(permission === 'settings:edit' && hasPermission(user, 'other-invoices:settings'))) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function CompanyPermissionOnly({ permission, children }: {
+  permission: 'students:edit' | 'sales:create';
+  children: React.ReactNode;
+}) {
+  const { active } = useCompany();
+  if (active && !active.permissions?.includes(permission)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 
@@ -83,19 +87,19 @@ export default function App() {
             <Route path="/alerts" element={<AlertsPage />} />
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/students" element={<StudentsPage />} />
-            <Route path="/students/new" element={<StudentCreatePage />} />
+            <Route path="/students/new" element={<CompanyPermissionOnly permission="students:edit"><StudentCreatePage /></CompanyPermissionOnly>} />
             <Route path="/students/:id" element={<StudentDetailPage />} />
             <Route
               path="/items"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="items:edit">
                   <ItemsPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route path="/stock" element={<StockPage />} />
             <Route path="/sales" element={<SalesPage />} />
-            <Route path="/sales/new" element={<NewSalePage />} />
+            <Route path="/sales/new" element={<CompanyPermissionOnly permission="sales:create"><NewSalePage /></CompanyPermissionOnly>} />
             <Route path="/sales/:id/edit" element={<SaleEditPage />} />
             <Route path="/sales/:id" element={<BillPage />} />
             <Route
@@ -141,67 +145,69 @@ export default function App() {
             <Route
               path="/reports"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="reports:view">
                   <ReportsPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route
               path="/exports"
               element={
+                <PermissionOnly permission="exports:create">
                 <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading exports...</div>}>
                   <ExportsPage />
                 </Suspense>
+                </PermissionOnly>
               }
             />
 
             <Route
               path="/employees"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="salaries:enter">
                   <EmployeesPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route
               path="/salaries"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="salaries:enter">
                   <SalariesPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
 
             <Route
               path="/attendance"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="salaries:enter">
                   <AttendancePage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route
               path="/audit"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="audit:view">
                   <AuditPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route
               path="/settings"
               element={
-                <AdminOnly>
+                <PermissionOnly permission="settings:edit">
                   <SettingsPage />
-                </AdminOnly>
+                </PermissionOnly>
               }
             />
             <Route
               path="/users"
               element={
-                <SuperadminOnly>
+                <PermissionOnly permission="users:manage">
                   <UsersPage />
-                </SuperadminOnly>
+                </PermissionOnly>
               }
             />
             <Route

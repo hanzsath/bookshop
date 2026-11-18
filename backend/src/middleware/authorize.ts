@@ -92,6 +92,12 @@ export async function checkGlobalPermission(
   };
 }
 
+export async function getAllowedGlobalPermissions(userId: string, role: string): Promise<string[]> {
+  const permissions = Object.keys(PERMISSIONS).filter((key) => !COMPANY_SCOPED_PERMISSIONS.has(key));
+  const decisions = await Promise.all(permissions.map((key) => checkGlobalPermission(userId, role, key)));
+  return permissions.filter((_, index) => decisions[index].allowed);
+}
+
 export function authorize(permission: string) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
     if (!req.user) {

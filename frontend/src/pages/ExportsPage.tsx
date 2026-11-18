@@ -1,3 +1,4 @@
+import { hasPermission } from '../lib/permissions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -248,7 +249,7 @@ export default function ExportsPage() {
   const { user } = useAuth();
   const { active, loading: companyLoading } = useCompany();
   const toast = useToast();
-  const canCreateExport = user?.role === 'superadmin' || user?.role === 'admin';
+  const canCreateExport = hasPermission(user, 'exports:create');
 
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
