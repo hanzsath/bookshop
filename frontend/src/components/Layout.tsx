@@ -63,7 +63,7 @@ export default function Layout() {
   }, [mobileOpen, isMobile]);
 
   return (
-    <div className="app-shell flex h-dvh overflow-hidden bg-slate-50 text-slate-900">
+    <div className="app-shell flex h-dvh overflow-hidden max-[374px]:min-w-0">
       {isMobile && mobileOpen && (
         <button
           type="button"
@@ -91,7 +91,7 @@ export default function Layout() {
           />
         </div>
 
-        <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+        <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5 sm:py-6 lg:px-6 max-[374px]:px-3">
           <div className="mx-auto w-full max-w-[1600px]">
             <Outlet />
           </div>

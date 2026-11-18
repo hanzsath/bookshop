@@ -126,7 +126,7 @@ export default function Modal({
   const width = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-2xl' : size === 'xl' ? 'max-w-4xl' : 'max-w-md';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div className="modal-root fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
         className={`modal-backdrop absolute inset-0 bg-slate-900/40 backdrop-blur-sm ${isClosing ? 'modal-backdrop-closing' : ''}`}
         onClick={() => !closeDisabled && onClose()}
@@ -150,7 +150,7 @@ export default function Modal({
             type="button"
             onClick={onClose}
             disabled={closeDisabled}
-            className="shrink-0 rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Close"
           >
             <IconX size={16} />

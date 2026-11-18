@@ -12,12 +12,22 @@
     height: 100%;
   }
 
+  @media screen {
+    html,
+    body {
+      max-width: 100%;
+      overflow-x: clip;
+    }
+  }
+
   html {
     scroll-behavior: smooth;
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased;
+    @apply font-sans antialiased;
+    background: var(--color-background);
+    color: var(--color-text-primary);
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -32,6 +42,10 @@
 
   button {
     -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(button, input, select, textarea, a) {
+    touch-action: manipulation;
   }
 
   ::selection {
@@ -60,33 +74,83 @@
 
   .btn {
     @apply inline-flex items-center justify-center gap-2
-      rounded-lg px-4 py-2 text-sm font-medium
-      transition-colors duration-150
+      px-4 text-sm font-semibold
       disabled:cursor-not-allowed disabled:opacity-50
       select-none whitespace-nowrap;
+    min-height: var(--height-control);
+    border-radius: var(--radius-control);
+    transition:
+      background-color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease,
+      color var(--motion-fast) ease,
+      box-shadow var(--motion-fast) ease,
+      transform var(--motion-fast) ease;
   }
 
   .btn-primary {
-    @apply btn bg-brand-600 text-white
-      shadow-sm hover:bg-brand-700
-      active:bg-brand-700;
+    @apply btn text-white shadow-sm;
+    background: var(--color-primary);
   }
 
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-primary-hover);
+    box-shadow: 0 3px 10px rgb(64 88 212 / 20%);
+  }
+
+  .btn-primary:active:not(:disabled) { transform: translateY(1px); }
+
   .btn-secondary {
-    @apply btn border border-slate-200 bg-white text-slate-700
-      shadow-sm hover:border-slate-300 hover:bg-slate-50;
+    @apply btn border bg-white shadow-sm;
+    border-color: var(--color-border);
+    color: var(--color-text-primary);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-muted);
   }
 
   .btn-danger {
-    @apply btn bg-red-600 text-white hover:bg-red-700;
+    @apply btn text-white;
+    background: var(--color-danger);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--color-danger-hover);
+    box-shadow: 0 3px 10px rgb(220 38 38 / 18%);
   }
 
   .btn-ghost {
     @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900;
   }
 
+  .badge {
+    @apply inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium;
+    border-radius: 999px;
+  }
+
+  .badge-neutral { background: var(--color-neutral-soft); border-color: var(--color-border); color: var(--color-neutral-text); }
+  .badge-success { background: var(--color-success-soft); border-color: var(--color-success-border); color: var(--color-success-text); }
+  .badge-warning { background: var(--color-warning-soft); border-color: var(--color-warning-border); color: var(--color-warning-text); }
+  .badge-danger { background: var(--color-danger-soft); border-color: var(--color-danger-border); color: var(--color-danger-text); }
+  .badge-brand { background: var(--color-primary-soft); border-color: var(--color-primary-border); color: var(--color-primary-text); }
+
+  .app-toast {
+    @apply rounded-xl border px-3 py-2 text-sm shadow-pop;
+    display: flex;
+    width: 100%;
+    max-width: 24rem;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .toast-success { border-color: var(--color-success-border); background: var(--color-success-soft); color: var(--color-success-text); }
+  .toast-error { border-color: var(--color-danger-border); background: var(--color-danger-soft); color: var(--color-danger-text); }
+  .toast-info { border-color: var(--color-border); background: white; color: var(--color-text-primary); }
+
   .btn-sm {
-    @apply px-3 py-1.5 text-xs;
+    @apply px-3 text-xs;
+    min-height: var(--height-control-sm);
   }
 
   .btn-icon {
@@ -96,13 +160,21 @@
   /* Inputs */
 
   .form-input {
-    @apply w-full rounded-xl border border-slate-200
-      bg-white px-3.5 py-2.5 text-sm text-slate-900
+    @apply w-full border bg-white px-3.5 text-sm
       placeholder:text-slate-400
-      transition-colors duration-150
-      hover:border-slate-300
-      focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15
       outline-none;
+    min-height: var(--height-control);
+    border-color: var(--color-border);
+    border-radius: var(--radius-control);
+    color: var(--color-text-primary);
+    transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+  }
+
+  .form-input:hover:not(:disabled) { border-color: var(--color-border-strong); }
+
+  .form-input:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus);
   }
 
   .form-input[disabled] {
@@ -110,12 +182,13 @@
   }
 
   .form-input.error {
-    @apply border-red-400 focus:border-red-500
-      focus:ring-red-500/15;
+    @apply border-red-400 focus:border-red-500 focus:ring-red-500/15;
+    box-shadow: 0 0 0 1px rgb(220 38 38 / 10%);
   }
 
   .form-label {
-    @apply mb-1.5 block text-sm font-medium text-slate-700;
+    @apply mb-1.5 block font-medium text-slate-700;
+    font-size: var(--font-size-label);
   }
 
   .form-hint {
@@ -131,6 +204,7 @@
   .card {
     @apply overflow-hidden rounded-card border
       border-slate-200/80 bg-white shadow-card;
+    border-color: var(--color-border);
   }
 
   .card-pad {
@@ -166,6 +240,11 @@
     @apply bg-slate-50;
   }
 
+  .table-base tbody td,
+  .table-base thead th {
+    padding-block: 0.75rem;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .btn,
     .form-input,
@@ -185,15 +264,24 @@
   /* Reusable layout helpers */
 
   .page-container {
-    @apply mx-auto w-full max-w-[1600px] p-4 sm:p-6 lg:p-8;
+    @apply mx-auto w-full max-w-[1600px] p-4 sm:p-5 lg:p-6;
   }
 
   .section-title {
-    @apply text-base font-semibold tracking-tight text-slate-900;
+    @apply font-semibold tracking-tight text-slate-900;
+    font-size: var(--font-size-section-title);
   }
 
   .muted-text {
     @apply text-sm leading-6 text-slate-500;
+  }
+
+  .page-title {
+    color: var(--color-text-primary);
+    font-size: var(--font-size-page-title);
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    line-height: 1.2;
   }
 
   .sinhala {
@@ -212,7 +300,9 @@
 
 @layer components {
   .app-shell {
-    background: #f6f8fc;
+    width: 100%;
+    overflow: hidden;
+    background: var(--color-background);
     height: 100vh;
     height: 100dvh;
     min-height: 0;
@@ -230,40 +320,39 @@
 
   .app-workspace {
     min-width: 0;
+    min-height: 0;
     background:
       radial-gradient(
         ellipse at top right,
-        rgb(226 232 255 / 24%),
+        rgb(79 107 237 / 5%),
         transparent 45%
       ),
-      #f6f8fc;
+      var(--color-background);
   }
 
   .app-sidebar {
-    background: linear-gradient(
-      180deg,
-      #e9eef7 0%,
-      #e5ebf5 48%,
-      #e9eef7 100%
-    );
-    border-right-color: #d6deeb;
-    box-shadow: 5px 0 24px rgb(30 41 59 / 4%);
+    background: var(--color-surface);
+    border-right-color: var(--color-border);
+    box-shadow: 4px 0 18px rgb(30 41 59 / 3%);
   }
 
   .app-header {
     background: rgb(255 255 255 / 94%);
-    border-bottom-color: #e4eaf3;
-    box-shadow: 0 2px 14px rgb(30 41 59 / 3%);
+    border-bottom-color: var(--color-border);
+    box-shadow: 0 2px 12px rgb(30 41 59 / 3%);
   }
 
   .app-main {
-    scrollbar-color: #d5dbea transparent;
+    width: 100%;
+    overscroll-behavior-x: contain;
+    scrollbar-color: var(--color-border-strong) transparent;
     scrollbar-width: thin;
     overscroll-behavior-y: contain;
   }
 
   #main-sidebar-navigation {
     overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
   }
 
   .app-main::-webkit-scrollbar {
@@ -271,14 +360,14 @@
   }
 
   .app-main::-webkit-scrollbar-thumb {
-    background: #d5dbea;
+    background: var(--color-border-strong);
     border: 2px solid transparent;
     border-radius: 999px;
     background-clip: padding-box;
   }
 
   .app-main::-webkit-scrollbar-thumb:hover {
-    background: #b8c4dc;
+    background: var(--color-scrollbar-hover);
     background-clip: padding-box;
   }
 
@@ -302,6 +391,41 @@
     .app-sidebar a span {
       transition: none !important;
     }
+  }
+}
+
+@layer components {
+  .app-main :where(table) { max-width: 100%; }
+
+  .app-main :where(img, svg, video, canvas) { max-width: 100%; }
+
+  .app-main :where(input, select, textarea) { min-width: 0; }
+
+  .app-main :where(.overflow-x-auto) {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-panel > :nth-child(2) {
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .header-dropdown { box-shadow: var(--shadow-popover); }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
@@ -515,6 +639,66 @@
       animation: none;
     }
   }
+}
+
+@media screen {
+  /* Keep shared controls on the semantic palette even when pages add utilities. */
+  .app-shell { background-color: var(--color-background); }
+
+  .btn-primary { background-color: var(--color-primary); }
+  .btn-primary:hover:not(:disabled) { background-color: var(--color-primary-hover); }
+  .btn-secondary { border-color: var(--color-border); color: var(--color-text-primary); }
+  .btn-secondary:hover:not(:disabled) {
+    border-color: var(--color-border-strong);
+    background-color: var(--color-surface-muted);
+  }
+  .btn-danger { background-color: var(--color-danger); }
+  .btn-danger:hover:not(:disabled) { background-color: var(--color-danger-hover); }
+
+  .form-input {
+    min-height: var(--height-control);
+    border-color: var(--color-border);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+  }
+  .form-input:hover:not(:disabled) { border-color: var(--color-border-strong); }
+  .form-input:focus-visible {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-focus);
+  }
+  .form-input.error,
+  .form-input.error:focus-visible {
+    border-color: var(--color-danger);
+    box-shadow: 0 0 0 3px rgb(220 38 38 / 18%);
+  }
+  .form-input:disabled {
+    cursor: not-allowed;
+    background-color: var(--color-neutral-soft);
+    color: var(--color-text-secondary);
+  }
+
+  .app-main :where(select:not([multiple]), textarea) {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+  }
+  .app-main :where(select:not([multiple])) {
+    min-height: var(--height-control);
+    padding-inline: 0.75rem;
+  }
+  .app-main :where(select, textarea):focus-visible {
+    border-color: var(--color-primary);
+    outline: none;
+    box-shadow: var(--shadow-focus);
+  }
+
+  .app-header :where(button, a) { min-height: 2.75rem; }
+  .app-header :where(button.grid, a.grid) { min-width: 2.75rem; }
+
+  .modal-root { overflow-y: auto; overscroll-behavior: contain; }
+  .modal-panel { border-radius: var(--radius-dialog); }
 }
 
 /* ---------- Print: A4 bills ---------- */

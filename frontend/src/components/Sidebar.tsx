@@ -280,7 +280,7 @@ export default function Sidebar({
           type="button"
           aria-label="Close navigation"
           onClick={onCloseMobile}
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg
             text-slate-500 transition-colors hover:bg-white/80 hover:text-slate-800
             focus-visible:ring-2 focus-visible:ring-brand-500/50 sm:hidden"
         >
@@ -406,7 +406,7 @@ function SettingsSection({
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
         aria-controls="sidebar-settings-items"
-        className={`group flex min-h-10 w-full items-center gap-2.5
+        className={`group flex min-h-11 w-full items-center gap-2.5
           rounded-xl px-2.5 text-left text-[13px] font-semibold
           outline-none transition-colors duration-200
           hover:bg-white/65 focus-visible:ring-2
@@ -476,7 +476,7 @@ function NavItem({
       title={!open ? item.label : undefined}
       aria-label={!open ? item.label : undefined}
       className={({ isActive }) => {
-        const base = `group relative flex min-h-10 items-center
+        const base = `group relative flex min-h-11 items-center
           rounded-xl text-[13px] outline-none
           transition-[background-color,color,box-shadow,transform]
           duration-200 ease-out focus-visible:ring-2
@@ -488,8 +488,8 @@ function NavItem({
             base,
             'my-1',
             isActive
-              ? 'bg-emerald-100 font-semibold text-emerald-900 shadow-sm shadow-emerald-950/[0.04]'
-              : 'font-medium text-emerald-900 hover:bg-emerald-100/80',
+              ? 'bg-brand-100 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04]'
+              : 'font-medium text-brand-800 hover:bg-brand-100/80',
           ].join(' ');
         }
 
@@ -516,7 +516,7 @@ function NavItem({
               aria-hidden="true"
               className={`sidebar-active-indicator absolute bottom-2 left-0
                 top-2 w-[3px] rounded-r-full ${
-                  isActive ? 'bg-emerald-600' : 'bg-emerald-400'
+                  isActive ? 'bg-brand-700' : 'bg-brand-500'
                 }`}
             />
           )}
@@ -528,8 +528,8 @@ function NavItem({
               ${
                 item.featured
                   ? isActive
-                    ? 'bg-emerald-200/80 text-emerald-900'
-                    : 'bg-emerald-100/80 text-emerald-800 group-hover:bg-emerald-200/70'
+                    ? 'bg-brand-200/80 text-brand-800'
+                    : 'bg-brand-100/80 text-brand-800 group-hover:bg-brand-200/70'
                   : isActive
                     ? 'bg-brand-50 text-brand-700'
                     : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800'
@@ -547,9 +547,7 @@ function NavItem({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className={`mr-1 h-1.5 w-1.5 shrink-0 rounded-full ${
-                    item.featured ? 'bg-emerald-600' : 'bg-brand-600'
-                  }`}
+                  className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-700"
                 />
               )}
             </>

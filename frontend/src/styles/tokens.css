@@ -1,0 +1,59 @@
+:root {
+  color-scheme: light;
+
+  --color-primary: #4f6bed;
+  --color-primary-hover: #4058d4;
+  --color-primary-soft: #eef1ff;
+  --color-primary-border: #c8d2ff;
+  --color-primary-text: #3449b8;
+
+  --color-background: #f6f8fc;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8faff;
+  --color-text-primary: #1e293b;
+  --color-text-secondary: #64748b;
+  --color-text-muted: #8290a4;
+  --color-border: #dce3ef;
+  --color-border-strong: #c8d2e2;
+
+  --color-success: #16a34a;
+  --color-success-soft: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-success-text: #166534;
+  --color-warning: #d97706;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fcd34d;
+  --color-warning-text: #92400e;
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-border: #fecaca;
+  --color-danger-text: #991b1b;
+  --color-info: #2563eb;
+  --color-neutral-soft: #f1f5f9;
+  --color-neutral-text: #475569;
+  --color-scrollbar-hover: #9aa9c1;
+
+  --font-size-page-title: 1.5rem;
+  --font-size-section-title: 1rem;
+  --font-size-body: 0.875rem;
+  --font-size-label: 0.8125rem;
+  --font-size-helper: 0.75rem;
+
+  --space-control-x: 0.875rem;
+  --space-control-y: 0.625rem;
+  --height-control: 2.75rem;
+  --height-control-sm: 2.5rem;
+
+  --radius-control: 0.75rem;
+  --radius-card: 0.875rem;
+  --radius-dialog: 1rem;
+
+  --shadow-card: 0 1px 2px rgb(30 41 59 / 4%), 0 3px 10px rgb(30 41 59 / 3%);
+  --shadow-popover: 0 18px 48px -20px rgb(15 23 42 / 28%);
+  --shadow-focus: 0 0 0 3px rgb(79 107 237 / 20%);
+
+  --motion-fast: 150ms;
+  --motion-standard: 200ms;
+  --motion-slow: 240ms;
+}

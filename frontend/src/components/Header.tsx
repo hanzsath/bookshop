@@ -162,7 +162,7 @@ export default function Header({
         items-center justify-between gap-3 border-b px-4
         backdrop-blur-xl transition-colors duration-200
         sm:gap-4 sm:px-6 lg:px-8
-        max-sm:h-auto max-sm:min-h-16 max-sm:flex-wrap max-sm:py-2"
+        max-sm:h-auto max-sm:min-h-16 max-sm:flex-wrap max-sm:py-2 max-[374px]:px-3"
     >
       {/* Company switcher */}
       <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:w-full sm:flex-none">
