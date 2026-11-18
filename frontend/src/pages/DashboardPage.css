@@ -1,0 +1,24 @@
+.dashboard-enter {
+  animation: dashboard-enter var(--motion-slow) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dashboard-lead-metric {
+  transition:
+    border-color var(--motion-standard) ease,
+    box-shadow var(--motion-standard) ease;
+}
+
+.dashboard-lead-metric:hover {
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-card);
+}
+
+@keyframes dashboard-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-enter { animation: none !important; }
+  .dashboard-lead-metric { transition: none !important; }
+}

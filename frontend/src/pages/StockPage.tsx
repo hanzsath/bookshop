@@ -8,6 +8,7 @@ import { isStockHistoryMovement } from '../lib/stock-history';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import Badge from '../components/ui/Badge';
 import { useToast } from '../components/ui/Toast';
 import {
   IconSearch,
@@ -467,25 +468,25 @@ export default function StockPage() {
             label: 'Units in stock',
             value: stats.units,
             hint: 'Available units across items',
-            color: 'text-emerald-700',
+            color: 'text-[var(--color-success-text)]',
             icon: <IconCheck size={19} />,
-            iconClass: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+            iconClass: 'bg-[var(--color-success-soft)] text-[var(--color-success-text)] ring-[var(--color-success-border)]',
           },
           {
             label: 'Low-stock items',
             value: stats.low,
             hint: 'Positive quantity at or below threshold',
-            color: 'text-amber-700',
+            color: 'text-[var(--color-warning-text)]',
             icon: <IconWarning size={19} />,
-            iconClass: 'bg-amber-50 text-amber-700 ring-amber-100',
+            iconClass: 'bg-[var(--color-warning-soft)] text-[var(--color-warning-text)] ring-[var(--color-warning-border)]',
           },
           {
             label: 'Out-of-stock items',
             value: stats.out,
             hint: 'No units currently available',
-            color: 'text-rose-700',
+            color: 'text-[var(--color-danger-text)]',
             icon: <IconX size={19} />,
-            iconClass: 'bg-rose-50 text-rose-700 ring-rose-100',
+            iconClass: 'bg-[var(--color-danger-soft)] text-[var(--color-danger-text)] ring-[var(--color-danger-border)]',
           },
         ].map((stat) => (
           <div
@@ -525,20 +526,7 @@ export default function StockPage() {
         {filterOptions.map((option) => {
           const active = filter === option.value;
 
-          const colors: Record<Filter, string> = {
-            all: active
-              ? 'border-blue-200 bg-blue-50 text-blue-800'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50',
-            ok: active
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/60',
-            low: active
-              ? 'border-amber-200 bg-amber-50 text-amber-800'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/60',
-            out: active
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-rose-300 hover:bg-rose-50/60',
-          };
+          const activeFilterClass = `stock-filter--active-${option.value}`;
 
           return (
             <button
@@ -547,7 +535,7 @@ export default function StockPage() {
               aria-pressed={active}
               disabled={loading}
               onClick={() => setFilter(option.value)}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition-[background-color,border-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-2 motion-reduce:transition-none ${colors[option.value]}`}
+              className={`stock-filter inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-2 ${active ? activeFilterClass : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}`}
             >
               {option.label}
               <span
@@ -673,14 +661,8 @@ export default function StockPage() {
                   const status =
                     qty <= 0 ? 'out' : qty <= threshold ? 'low' : 'ok';
 
-                  const statusStyle = {
-                    out: 'bg-rose-50 text-rose-700 ring-rose-600/15',
-                    low: 'bg-amber-50 text-amber-800 ring-amber-600/15',
-                    ok: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
-                  }[status];
-
                   const actionButtonClass =
-                    'stock-action inline-flex min-h-9 min-w-[82px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50';
+                    'stock-action inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50';
 
                   return (
                     <tr key={item.id} className="stock-table-row">
@@ -700,15 +682,7 @@ export default function StockPage() {
                       </td>
 
                       <td className="table-num">
-                        <span
-                          className={`inline-flex min-w-12 justify-end rounded-lg px-2.5 py-1 text-lg font-bold tabular-nums ${
-                            status === 'out'
-                              ? 'bg-rose-50 text-rose-700'
-                              : status === 'low'
-                                ? 'bg-amber-50 text-amber-800'
-                                : 'bg-emerald-50 text-emerald-800'
-                          }`}
-                        >
+                        <span className={`stock-quantity stock-quantity--${status} inline-flex min-w-12 justify-end rounded-lg px-2.5 py-1 text-lg font-bold tabular-nums`}>
                           {qty.toLocaleString()}
                         </span>
                       </td>
@@ -718,13 +692,11 @@ export default function StockPage() {
                       </td>
 
                       <td>
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusStyle}`}
-                        >
+                        <Badge tone={status === 'out' ? 'danger' : status === 'low' ? 'warning' : 'success'}>
                           {status === 'out' ? (
                             <IconWarning size={13} />
                           ) : status === 'low' ? (
-                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-warning)]" />
                           ) : (
                             <IconCheck size={13} />
                           )}
@@ -734,7 +706,7 @@ export default function StockPage() {
                             : status === 'low'
                               ? 'Low stock'
                               : 'In stock'}
-                        </span>
+                        </Badge>
                       </td>
 
                       <td>
@@ -743,7 +715,7 @@ export default function StockPage() {
                             <>
                           <button
                             type="button"
-                            className={`${actionButtonClass} border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100 focus-visible:ring-emerald-500`}
+                            className={`${actionButtonClass} stock-action--in`}
                             onClick={() => openAdjust(item, 'in')}
                             title="Add stock"
                             aria-label={`Stock in for ${item.nameEn} (${item.sku})`}
@@ -754,7 +726,7 @@ export default function StockPage() {
 
                           <button
                             type="button"
-                            className={`${actionButtonClass} border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300 hover:bg-rose-100 focus-visible:ring-rose-500`}
+                            className={`${actionButtonClass} stock-action--out`}
                             onClick={() => openAdjust(item, 'out')}
                             title="Remove stock"
                             aria-label={`Stock out for ${item.nameEn} (${item.sku})`}
@@ -766,7 +738,7 @@ export default function StockPage() {
 
                           <button
                             type="button"
-                            className={`${actionButtonClass} border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100 focus-visible:ring-indigo-500`}
+                            className={`${actionButtonClass} stock-action--set`}
                             onClick={() => openAdjust(item, 'set')}
                             title="Set exact stock quantity"
                             aria-label={`Set stock quantity for ${item.nameEn} (${item.sku})`}
@@ -779,7 +751,7 @@ export default function StockPage() {
 
                           <button
                             type="button"
-                            className={`${actionButtonClass} border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300 hover:bg-blue-100 focus-visible:ring-blue-500`}
+                            className={`${actionButtonClass} stock-action--history`}
                             onClick={() => void openHistory(item)}
                             title={`View history for ${item.sku}`}
                             aria-label={`View stock history for ${item.nameEn} (${item.sku})`}
@@ -828,7 +800,7 @@ export default function StockPage() {
             <button
               type="submit"
               form="stock-adjust-form"
-              className="btn-primary justify-center bg-blue-600 hover:bg-blue-700"
+              className="btn-primary justify-center"
               disabled={saving || !adjust || (reducesStock && !adjust.confirmedDestructiveChange)}
             >
               {saving ? (
@@ -846,7 +818,7 @@ export default function StockPage() {
         {adjust && (
           <form id="stock-adjust-form" onSubmit={submitAdjust} className="stock-adjust-form space-y-4">
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-700 ring-1 ring-slate-200">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-700 ring-1 ring-slate-200">
                 <IconBox size={20} />
               </div>
 
@@ -864,7 +836,7 @@ export default function StockPage() {
                   <div className="text-[11px] font-semibold uppercase text-slate-500">SKU</div>
                   <div className="mt-1 font-mono text-xs font-semibold text-slate-700">{adjust.item.sku}</div>
                 </div>
-                <div className="border-l border-emerald-100 pl-3 text-right sm:pl-4">
+                <div className="border-l border-slate-200 pl-3 text-right sm:pl-4">
                   <div className="text-[11px] font-semibold uppercase text-slate-500">Current quantity</div>
                   <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
                     {currentQuantity.toLocaleString()}
@@ -1030,14 +1002,14 @@ export default function StockPage() {
                   <p className="text-[11px] font-medium text-slate-500">
                     {adjust.direction === 'set' ? 'New quantity' : adjust.direction === 'in' ? 'Adding' : 'Removing'}
                   </p>
-                  <p className={`mt-1 text-lg font-semibold tabular-nums ${adjust.direction === 'out' ? 'text-rose-700' : adjust.direction === 'in' ? 'text-emerald-700' : 'text-indigo-700'}`}>
+                  <p className={`stock-preview--${adjust.direction} mt-1 text-lg font-semibold tabular-nums`}>
                     {adjust.direction === 'out' ? '−' : adjust.direction === 'in' ? '+' : ''}{adjust.quantity.toLocaleString()}
                   </p>
                 </div>
                 <span className="text-slate-300" aria-hidden="true">→</span>
                 <div className="min-w-0 border-l border-slate-200 pl-2 sm:pl-3">
                   <p className="text-[11px] font-semibold text-slate-600">Expected final</p>
-                  <p className={`mt-1 text-2xl font-bold leading-none tabular-nums ${previewQuantity < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                  <p className={`stock-preview--${previewQuantity < 0 ? 'invalid' : 'final'} mt-1 text-2xl font-bold leading-none tabular-nums`}>
                     {previewQuantity.toLocaleString()}
                   </p>
                 </div>
@@ -1058,7 +1030,7 @@ export default function StockPage() {
         }}
         title={
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
               <IconReceipt size={19} />
             </span>
             <span className="min-w-0">
@@ -1100,15 +1072,15 @@ export default function StockPage() {
                 <p className="text-xs font-medium text-slate-500">SKU</p>
                 <p className="mt-1.5 break-all font-mono text-sm font-semibold text-slate-900">{historyItem.sku}</p>
               </div>
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3.5">
-                <p className="text-xs font-medium text-emerald-700">Current stock</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-emerald-800">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="text-xs font-medium text-slate-600">Current stock</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-slate-900">
                   {historyItem.inventory?.quantity ?? 0}
                 </p>
               </div>
-              <div className="col-span-2 rounded-xl border border-blue-100 bg-blue-50/60 p-3.5 sm:col-span-1">
-                <p className="text-xs font-medium text-blue-700">Movement records</p>
-                <p className="mt-1 text-xl font-bold tabular-nums text-blue-800">{movements.length}</p>
+              <div className="col-span-2 rounded-xl border border-brand-100 bg-brand-50/60 p-3.5 sm:col-span-1">
+                <p className="text-xs font-medium text-brand-700">Movement records</p>
+                <p className="mt-1 text-xl font-bold tabular-nums text-brand-800">{movements.length}</p>
               </div>
             </div>
 
@@ -1246,7 +1218,7 @@ export default function StockPage() {
                       <tr>
                         <th>Date & Time</th>
                         <th>Movement</th>
-                        <th className="table-num">Quantity</th>
+                        <th className="table-num">Movement qty</th>
                         <th>Reason</th>
                         <th>Performed by</th>
                       </tr>
@@ -1265,23 +1237,15 @@ export default function StockPage() {
                             </td>
 
                             <td>
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${
-                                  added
-                                    ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-                                    : 'bg-rose-50 text-rose-700 ring-rose-200'
-                                }`}
-                              >
+                              <Badge tone={added ? 'success' : 'danger'}>
                                 {added ? <IconPlus size={13} /> : <span aria-hidden="true">−</span>}
                                 {added ? 'Stock In' : 'Stock Out'}
-                              </span>
+                              </Badge>
                             </td>
 
                             <td className="table-num">
                               <span
-                                className={`text-base font-bold tabular-nums ${
-                                  added ? 'text-emerald-700' : 'text-rose-700'
-                                }`}
+                                className={`stock-delta--${added ? 'in' : 'out'} text-base font-bold tabular-nums`}
                               >
                                 {added ? '+' : ''}
                                 {movement.quantityDelta.toLocaleString()}
@@ -1289,9 +1253,9 @@ export default function StockPage() {
                             </td>
 
                             <td>
-                              <span className="text-sm text-slate-700">
+                              <Badge tone="neutral" className="stock-reason-badge">
                                 {reasonLabels[movement.reason] || movement.reason}
-                              </span>
+                              </Badge>
                             </td>
 
                             <td>

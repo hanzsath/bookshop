@@ -9,6 +9,7 @@ import { companyColor } from '../lib/companyColor';
 import StatCard from '../components/ui/StatCard';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
+import './DashboardPage.css';
 
 import {
   IconUsers,
@@ -282,24 +283,24 @@ export default function DashboardPage() {
           </div>
         ) : (
           <>
-            <section className="dashboard-lead-metric relative isolate overflow-hidden rounded-card border border-emerald-200/80 bg-emerald-50/80 p-5 shadow-card sm:col-span-2 sm:p-6">
+            <section className="dashboard-lead-metric relative isolate overflow-hidden rounded-card border border-brand-200/80 bg-brand-50/80 p-5 shadow-card sm:col-span-2 sm:p-6">
               <div className="relative flex h-full flex-col justify-between gap-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-emerald-800/75">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-800">
                       Sales · last 30 days
                     </p>
-                    <p className="mt-4 break-words text-3xl font-semibold leading-none tabular-nums text-emerald-950 sm:text-4xl">
+                    <p className="mt-4 break-words text-3xl font-semibold leading-none tabular-nums text-slate-900 sm:text-4xl">
                       {formatCurrency(summary?.salesLast30d.total ?? 0)}
                     </p>
                   </div>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-emerald-200/80 bg-white/80 text-emerald-700 shadow-sm">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-200/80 bg-white/80 text-brand-700 shadow-sm">
                     <IconReceipt size={20} />
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t border-emerald-200/70 pt-3">
-                  <span className="text-xs text-emerald-900/70">Completed sales</span>
-                  <span className="text-sm font-semibold tabular-nums text-emerald-950">
+                <div className="flex items-center justify-between gap-3 border-t border-brand-200/70 pt-3">
+                  <span className="text-xs text-slate-600">Completed sales</span>
+                  <span className="text-sm font-semibold tabular-nums text-slate-900">
                     {(summary?.salesLast30d.count ?? 0).toLocaleString()}
                   </span>
                 </div>

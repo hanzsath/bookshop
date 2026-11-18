@@ -5,6 +5,7 @@ import './ItemsPage.css';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import Badge from '../components/ui/Badge';
 import {
   IconPlus,
   IconBox,
@@ -160,7 +161,7 @@ function ColorFields({
             type="color"
             value={colorCode || DEFAULT_ITEM_COLOR}
             onChange={(event) => onChange(event.target.value)}
-            className="h-11 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 transition-shadow focus-visible:ring-2 focus-visible:ring-emerald-500/30"
+            className="h-11 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 transition-shadow focus-visible:ring-2 focus-visible:ring-brand-500/30"
           />
         </div>
         <div className="min-w-0 flex-1 sm:max-w-48">
@@ -212,7 +213,7 @@ function ItemStatusField({
         type="checkbox"
         checked={isActive}
         onChange={(event) => onActiveChange(event.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
       />
       <span>
         <span className="block text-sm font-medium text-slate-800">Active item</span>
@@ -238,7 +239,7 @@ function StudentBillingField({
         type="checkbox"
         checked={enabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
       />
       <span>
         <span className="block text-sm font-medium text-slate-800">Available for Student Billing</span>
@@ -260,7 +261,7 @@ function FormSection({
   return (
     <section className="space-y-3 border-t border-slate-100 pt-4 first:border-0 first:pt-0">
       <div className="flex items-center gap-2">
-        <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-[11px] font-semibold text-emerald-800">{number}</span>
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-50 text-[11px] font-semibold text-brand-800">{number}</span>
         <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
       </div>
       {children}
@@ -635,10 +636,10 @@ export default function ItemsPage() {
   }).length;
 
   const summary = [
-    { label: 'Total items', value: items.length, icon: IconPackage, tone: 'emerald' },
-    { label: 'Active items', value: activeCount, icon: IconCheck, tone: 'blue' },
-    { label: 'Inactive items', value: inactiveCount, icon: IconBox, tone: 'slate' },
-    { label: 'Low stock', value: lowStockCount, icon: IconWarning, tone: 'amber' },
+    { label: 'Total items', value: items.length, icon: IconPackage, tone: 'brand' },
+    { label: 'Active items', value: activeCount, icon: IconCheck, tone: 'success' },
+    { label: 'Inactive items', value: inactiveCount, icon: IconBox, tone: 'neutral' },
+    { label: 'Low stock', value: lowStockCount, icon: IconWarning, tone: 'warning' },
   ];
 
   return (
@@ -649,7 +650,7 @@ export default function ItemsPage() {
         actions={canEditItems ? (
           <button
             type="button"
-            className="btn-primary min-h-10 justify-center bg-blue-600 shadow-sm hover:bg-blue-700 focus-visible:ring-blue-500/30"
+            className="btn-primary min-h-10 justify-center"
             onClick={() => {
               setForm({ ...initialForm });
               setErr(null);
@@ -680,7 +681,7 @@ export default function ItemsPage() {
 
       {/* Catalogue table */}
       <section className="items-table-card card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-slate-100 bg-white px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
             <h2 className="font-semibold text-slate-900">Catalogue</h2>
             <p className="mt-1 text-sm text-slate-500" aria-live="polite">
@@ -774,7 +775,7 @@ export default function ItemsPage() {
           <div className="p-8 text-center">
             <div className="mx-auto flex max-w-md flex-col items-center gap-3">
               <IconWarning size={28} />
-              <p className="text-sm text-rose-600">{loadError}</p>
+              <p className="items-load-error text-sm">{loadError}</p>
               <button
                 type="button"
                 className="btn-secondary"
@@ -820,11 +821,18 @@ export default function ItemsPage() {
                 {filtered.map((item) => {
                   const inactive = item.isActive === false;
                   const discount = discountPercent(item);
+                  const stockQuantity = Number(item.inventory?.quantity ?? 0);
+                  const lowStockThreshold = item.inventory?.lowStockThreshold ?? 10;
+                  const stockStatus = stockQuantity <= 0
+                    ? 'out'
+                    : stockQuantity <= lowStockThreshold
+                      ? 'low'
+                      : 'ok';
 
                   return (
                     <tr
                       key={item.id}
-                      className={`transition-colors hover:bg-emerald-50/30 ${
+                      className={`transition-colors hover:bg-brand-50/50 ${
                         inactive ? 'opacity-60' : ''
                       }`}
                     >
@@ -871,20 +879,29 @@ export default function ItemsPage() {
                         </span>
                       </td>
 
-                      <td className="table-num whitespace-nowrap font-semibold tabular-nums text-slate-800">
-                        {Number(item.inventory?.quantity ?? 0).toLocaleString()}
+                      <td className="table-num whitespace-nowrap">
+                        <div className="flex min-w-[5.5rem] flex-col items-end gap-1">
+                          <span className={`items-stock-quantity items-stock-quantity--${stockStatus} tabular-nums`}>
+                            {stockQuantity.toLocaleString()}
+                          </span>
+                          {stockStatus !== 'ok' && (
+                            <Badge tone={stockStatus === 'out' ? 'danger' : 'warning'}>
+                              {stockStatus === 'out' ? 'Out of stock' : 'Low stock'}
+                            </Badge>
+                          )}
+                        </div>
                       </td>
 
                       <td>
-                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${item.studentBillingEnabled ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-200' : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200'}`}>
+                        <Badge tone={item.studentBillingEnabled ? 'success' : 'neutral'}>
                           {item.studentBillingEnabled ? 'Enabled' : 'Disabled'}
-                        </span>
+                        </Badge>
                       </td>
 
                       <td>
-                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${inactive ? 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200' : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200'}`}>
+                        <Badge tone={inactive ? 'neutral' : 'success'}>
                           {inactive ? 'Inactive' : 'Active'}
-                        </span>
+                        </Badge>
                       </td>
 
                       {canEditItems && (
@@ -893,7 +910,7 @@ export default function ItemsPage() {
                             {inactive && (
                               <button
                                 type="button"
-                                className="btn-secondary btn-sm whitespace-nowrap text-emerald-700 transition-colors hover:border-emerald-200 hover:bg-emerald-50"
+                                className="btn-secondary btn-sm item-reactivate whitespace-nowrap"
                                 onClick={() => void reactivate(item)}
                               >
                                 Reactivate
@@ -909,7 +926,7 @@ export default function ItemsPage() {
                             {!inactive && (
                                 <button
                                   type="button"
-                                  className="btn-icon h-8 w-8 rounded-lg p-1.5 text-rose-600 transition-colors hover:bg-rose-50"
+                                  className="btn-icon item-deactivate h-11 w-11 rounded-lg p-1.5"
                                   onClick={() => setDeleteTarget(item)}
                                   title="Deactivate item"
                                   aria-label={`Deactivate ${item.nameEn}`}
@@ -945,7 +962,7 @@ export default function ItemsPage() {
               type="submit"
               form="add-item-form"
               disabled={saving}
-              className="btn-primary min-w-32 justify-center bg-blue-600 hover:bg-blue-700"
+              className="btn-primary min-w-32 justify-center"
             >
               <IconPlus size={16} />
               {saving ? 'Adding…' : 'Add Item'}
@@ -957,15 +974,15 @@ export default function ItemsPage() {
           <FormSection number="01" title="Basic information">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <label htmlFor="item-sku" className="form-label">SKU <span className="text-rose-500">*</span></label>
+                <label htmlFor="item-sku" className="form-label">SKU <span className="item-required">*</span></label>
                 <input id="item-sku" className="form-input" value={form.sku} onChange={(event) => updateField('sku', event.target.value)} placeholder="e.g. PEN-001" autoComplete="off" required maxLength={60} />
               </div>
               <div>
-                <label htmlFor="item-name-si" className="form-label">Sinhala name <span className="text-rose-500">*</span></label>
+                <label htmlFor="item-name-si" className="form-label">Sinhala name <span className="item-required">*</span></label>
                 <input id="item-name-si" className="form-input sinhala" value={form.nameSi} onChange={(event) => updateField('nameSi', event.target.value)} placeholder="භාණ්ඩයේ නම" required maxLength={200} />
               </div>
               <div>
-                <label htmlFor="item-name-en" className="form-label">English name <span className="text-rose-500">*</span></label>
+                <label htmlFor="item-name-en" className="form-label">English name <span className="item-required">*</span></label>
                 <input id="item-name-en" className="form-input" value={form.nameEn} onChange={(event) => updateField('nameEn', event.target.value)} placeholder="Item name" required maxLength={200} />
               </div>
             </div>
@@ -974,7 +991,7 @@ export default function ItemsPage() {
           <FormSection number="02" title="Pricing">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <label htmlFor="item-cost" className="form-label">Cost price (LKR) <span className="text-rose-500">*</span></label>
+                <label htmlFor="item-cost" className="form-label">Cost price (LKR) <span className="item-required">*</span></label>
                 <input id="item-cost" className="form-input" type="number" min="0" max={MAX_PRICE} step="0.01" value={form.costPrice} onChange={(event) => updateField('costPrice', event.target.value)} placeholder="0.00" required />
               </div>
               <div>
@@ -983,7 +1000,7 @@ export default function ItemsPage() {
                 <p className="form-hint">Leave empty if the market price is unknown.</p>
               </div>
               <div>
-                <label htmlFor="item-selling" className="form-label">Selling price (LKR) <span className="text-rose-500">*</span></label>
+                <label htmlFor="item-selling" className="form-label">Selling price (LKR) <span className="item-required">*</span></label>
                 <input id="item-selling" className="form-input" type="number" min="0" max={MAX_PRICE} step="0.01" value={form.sellingPrice} onChange={(event) => updateField('sellingPrice', event.target.value)} placeholder="0.00" required />
               </div>
             </div>
@@ -1024,7 +1041,7 @@ export default function ItemsPage() {
           </FormSection>
 
           {err && (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700">
+            <div role="alert" className="items-inline-error flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm">
               <IconWarning size={17} className="mt-0.5 shrink-0" />
               <span>{err}</span>
             </div>
@@ -1052,7 +1069,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-primary justify-center bg-blue-600 hover:bg-blue-700"
+              className="btn-primary justify-center"
               onClick={() => void submitEdit()}
               disabled={editSaving}
             >
@@ -1185,7 +1202,7 @@ export default function ItemsPage() {
             {editErr && (
               <div
                 role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+                className="items-inline-error rounded-xl border px-3 py-2 text-sm"
               >
                 {editErr}
               </div>
@@ -1213,7 +1230,7 @@ export default function ItemsPage() {
             </button>
             <button
               type="button"
-              className="btn-secondary justify-center border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300 hover:bg-rose-100"
+              className="btn-danger justify-center"
               onClick={() => void submitDelete()}
               disabled={deleting}
             >
