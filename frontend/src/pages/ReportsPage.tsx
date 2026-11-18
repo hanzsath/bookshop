@@ -1,9 +1,10 @@
 import { hasPermission } from '../lib/permissions';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { reportBucketRange } from '../lib/report-overview';
+import { formatReportAxisMoney, formatReportTrendPeriod, reportChartTicks } from '../lib/report-chart';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -891,6 +892,8 @@ function OverviewTrendChart({
   onSelect: (range: [string, string]) => void;
   positiveTone?: boolean;
 }) {
+  const chartId = useId();
+  const [selectedPeriod, setSelectedPeriod] = useState<string | null>(null);
   const points = trends
     .map((trend) => ({ period: trend.period, value: trend[metric] }))
     .filter((point): point is { period: string; value: number } => typeof point.value === 'number');
@@ -898,44 +901,73 @@ function OverviewTrendChart({
     return <p className="overview-chart-unavailable">No report data is available for this period.</p>;
   }
 
-  const width = 720;
-  const height = 220;
-  const top = 18;
-  const bottom = 38;
-  const left = 20;
-  const right = 20;
+  const width = 800;
+  const height = 264;
+  const top = 20;
+  const bottom = 34;
+  const left = 112;
+  const right = 24;
   const values = points.map((point) => point.value);
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
   const span = max - min || 1;
+  const isFlat = max === min;
   const coords = points.map((point, index) => ({
     ...point,
     x: points.length === 1 ? width / 2 : left + index * (width - left - right) / (points.length - 1),
-    y: top + ((max - point.value) / span) * (height - top - bottom),
+    y: isFlat
+      ? top + (height - top - bottom) / 2
+      : top + ((max - point.value) / span) * (height - top - bottom),
   }));
   const line = coords.map((point) => `${point.x},${point.y}`).join(' ');
+  const ticks = reportChartTicks(min, max, top, height, bottom);
+  const chartLabel = `${metric === 'totalRevenue' ? 'Revenue' : 'Operating profit'} over time`;
+  const chartDescription = points.length === 1
+    ? `One ${grouping} period, ${points[0].period}, with a value of ${formatValue(points[0].value)}. Select the point to view details.`
+    : `${points.length} ${grouping} periods from ${points[0].period} through ${points[points.length - 1].period}. Select a point to view its report details.`;
 
   return (
     <div className={`overview-trend-chart ${positiveTone ? 'is-profit-trend' : ''}`}>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${metric === 'totalRevenue' ? 'Revenue' : 'Operating profit'} over time`}>
-        <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} className="overview-chart-axis" />
+      <svg viewBox={`0 0 ${width} ${height}`} role="group" aria-labelledby={`${chartId}-title ${chartId}-description`}>
+        <title id={`${chartId}-title`}>{chartLabel}</title>
+        <desc id={`${chartId}-description`}>{chartDescription}</desc>
+        {ticks.map((tick) => (
+          <g className="overview-chart-tick" key={tick.fraction} aria-hidden="true">
+            <line
+              x1={left}
+              y1={tick.y}
+              x2={width - right}
+              y2={tick.y}
+              className={tick.value === 0 ? 'overview-chart-axis' : 'overview-chart-gridline'}
+            />
+            <text x={left - 12} y={tick.y} textAnchor="end" dominantBaseline="middle">
+              {formatReportAxisMoney(tick.value)}
+            </text>
+          </g>
+        ))}
         {min < 0 && max > 0 && (
           <line y1={top + (max / span) * (height - top - bottom)} y2={top + (max / span) * (height - top - bottom)} x1={left} x2={width - right} className="overview-chart-zero" />
         )}
         {coords.length > 1 && <polyline points={line} className="overview-trend-line" />}
         {coords.map((point) => {
           const dateRange = reportBucketRange(point.period, grouping, from, to);
+          const selected = selectedPeriod === point.period;
           return (
             <g
               key={point.period}
-              className="overview-trend-point"
+              className={`overview-trend-point ${selected ? 'is-selected' : ''}`}
               role="button"
               tabIndex={0}
               aria-label={`${point.period}: ${formatValue(point.value)}. View details.`}
-              onClick={() => onSelect(dateRange)}
+              aria-pressed={selected}
+              onClick={() => {
+                setSelectedPeriod(point.period);
+                onSelect(dateRange);
+              }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
+                  setSelectedPeriod(point.period);
                   onSelect(dateRange);
                 }
               }}
@@ -947,10 +979,10 @@ function OverviewTrendChart({
           );
         })}
       </svg>
-      <div className="overview-trend-labels">
-        <span>{points[0].period}</span>
-        {points.length > 2 && <span>{points[Math.floor(points.length / 2)].period}</span>}
-        {points.length > 1 && <span>{points[points.length - 1].period}</span>}
+      <div className="overview-trend-labels" aria-hidden="true">
+        <span>{formatReportTrendPeriod(points[0].period, grouping)}</span>
+        {points.length > 2 && <span>{formatReportTrendPeriod(points[Math.floor(points.length / 2)].period, grouping)}</span>}
+        {points.length > 1 && <span>{formatReportTrendPeriod(points[points.length - 1].period, grouping)}</span>}
       </div>
     </div>
   );
