@@ -1,29 +1,18 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
-import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { AuditQuerySchema } from './audit-rules.js';
 
 const router = Router();
 router.use(authenticate);
 
-const QuerySchema = z.object({
-  q: z.string().optional(),
-  action: z.string().optional(),
-  userId: z.string().uuid().optional(),
-  entityType: z.string().optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
-});
-
 router.get(
   '/',
   authorize('audit:view'),
-  validate(QuerySchema, 'query'),
+  validate(AuditQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { q, action, userId, entityType, from, to, limit, offset } = req.query as any;
 

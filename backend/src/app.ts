@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { createCsrfOriginProtection } from './middleware/csrf-origin.js';
+import { requestTargetLimit } from './lib/query-bounds.js';
 import authRoutes from './modules/auth/routes.js';
 import companyRoutes from './modules/companies/routes.js';
 import studentRoutes from './modules/students/routes.js';
@@ -34,6 +35,7 @@ app.use('/api', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
 });
+app.use('/api', requestTargetLimit());
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use('/api', createCsrfOriginProtection(env.CORS_ORIGIN));

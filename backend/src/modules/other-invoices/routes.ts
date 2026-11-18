@@ -9,6 +9,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
+import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import {
   getOtherInvoiceRevision,
   getOtherInvoiceStockAdjustments,
@@ -889,9 +890,12 @@ router.get(
 
 // GET /api/other-invoices/items
 // Returns active items regardless of student billing eligibility.
+const OtherInvoiceItemQuerySchema = z.object({ q: OptionalSearchTextSchema }).passthrough();
+
 router.get(
   '/items',
   authorize('other-invoices:create'),
+  validate(OtherInvoiceItemQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     try {
       const q = typeof req.query.q === 'string'

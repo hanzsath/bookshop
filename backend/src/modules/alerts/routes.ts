@@ -5,6 +5,7 @@ import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { MAX_PAGINATION_OFFSET } from '../../lib/pagination.js';
 
 const router = Router();
 router.use(authenticate);
@@ -76,7 +77,7 @@ router.get('/low-stock', authorizeAnyCompany('students:view'), asyncHandler(asyn
 // ----------------------------------------------------------------
 const HistorySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
-  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  offset: z.coerce.number().int().min(0).max(MAX_PAGINATION_OFFSET).default(0),
 });
 
 router.get(

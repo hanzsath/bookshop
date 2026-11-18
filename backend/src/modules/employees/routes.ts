@@ -4,6 +4,8 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { z } from 'zod';
+import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import {
   EmployeeCreateSchema,
   EmployeeUpdateSchema,
@@ -14,7 +16,12 @@ const router = Router();
 router.use(authenticate);
 
 // ---- GET /api/employees ----
-router.get('/', authorize('salaries:enter'), asyncHandler(async (req, res) => {
+const EmployeeListQuerySchema = z.object({
+  q: OptionalSearchTextSchema,
+  filter: z.string().optional(),
+}).passthrough();
+
+router.get('/', authorize('salaries:enter'), validate(EmployeeListQuerySchema, 'query'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const filter = (req.query.filter as string) || 'all'; // all | active | inactive
 

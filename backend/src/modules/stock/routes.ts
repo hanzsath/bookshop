@@ -6,12 +6,18 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 
 const router = Router();
 router.use(authenticate);
 
 // ---- GET /api/stock  — inventory with item info ----
-router.get('/', authorizeAnyCompany('students:view'), asyncHandler(async (req, res) => {
+const StockListQuerySchema = z.object({
+  q: OptionalSearchTextSchema,
+  filter: z.string().optional(),
+}).passthrough();
+
+router.get('/', authorizeAnyCompany('students:view'), validate(StockListQuerySchema, 'query'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const filter = (req.query.filter as string) || 'all'; // all | low | out | ok
 

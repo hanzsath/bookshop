@@ -6,6 +6,7 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 
 const router = Router();
 router.use(authenticate);
@@ -87,7 +88,12 @@ function toNullableDecimal(v: unknown): Prisma.Decimal | null {
 // ----------------------------------------------------------------
 // GET / — list items
 // ----------------------------------------------------------------
-router.get('/', authorize('items:edit'), asyncHandler(async (req, res) => {
+const ItemListQuerySchema = z.object({
+  q: OptionalSearchTextSchema,
+  includeInactive: z.string().optional(),
+}).passthrough();
+
+router.get('/', authorize('items:edit'), validate(ItemListQuerySchema, 'query'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const includeInactive = req.query.includeInactive === 'true';
 

@@ -7,6 +7,7 @@ import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
+import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 
 const router = Router();
 router.use(authenticate);
@@ -54,7 +55,7 @@ const UpdateSchema = z.object({
 });
 
 const SearchSchema = z.object({
-  q: z.string().optional(),
+  q: OptionalSearchTextSchema,
   companyId: z.string().uuid(),
   includeInactive: z
     .union([z.boolean(), z.enum(['true', 'false'])])

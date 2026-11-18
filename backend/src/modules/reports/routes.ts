@@ -6,6 +6,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import { reportExportConcurrencyLimit } from '../../lib/request-concurrency.js';
 import {
   getOverviewData,
   type ReportGrouping,
@@ -582,6 +583,7 @@ const ExportCompanyParamsSchema = z.object({
 router.get(
   '/export/company/:companyId',
   authorize('reports:view'),
+  reportExportConcurrencyLimit,
   validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
@@ -634,6 +636,7 @@ router.get(
 router.get(
   '/export/items',
   authorize('finance:view'),
+  reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
     try {
@@ -667,6 +670,7 @@ router.get(
 router.get(
   '/export/sales/:companyId',
   authorize('reports:view'),
+  reportExportConcurrencyLimit,
   validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
@@ -717,6 +721,7 @@ router.get(
 router.get(
   '/export/sales-by-company/pdf',
   authorize('reports:view'),
+  reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
     try {
@@ -748,6 +753,7 @@ router.get(
 router.get(
   '/export/sales-by-company/excel',
   authorize('reports:view'),
+  reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
     try {

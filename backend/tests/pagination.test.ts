@@ -18,6 +18,13 @@ test('pagination accepts supported page sizes and numeric query strings', () => 
   }
 });
 
+test('pagination preserves large but bounded offsets', () => {
+  assert.deepEqual(
+    PaginationQuerySchema.parse({ limit: '100', offset: '1000000' }),
+    { limit: 100, offset: 1_000_000 },
+  );
+});
+
 test('pagination rejects invalid limits and offsets', () => {
   for (const query of [
     { limit: '0' },
@@ -25,7 +32,7 @@ test('pagination rejects invalid limits and offsets', () => {
     { limit: '1.5' },
     { offset: '-1' },
     { offset: '1.5' },
-    { offset: '10000001' },
+    { offset: '1000001' },
   ]) {
     assert.equal(PaginationQuerySchema.safeParse(query).success, false);
   }

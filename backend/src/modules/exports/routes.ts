@@ -17,6 +17,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import { reportExportConcurrencyLimit } from '../../lib/request-concurrency.js';
 import {
   createExportRow,
   DownloadSchema,
@@ -308,6 +309,7 @@ router.post(
 
 router.post(
   '/company-sales/download',
+  reportExportConcurrencyLimit,
   validate(DownloadSchema),
   asyncHandler(async (req: AuthRequest, res) => {
     const input = req.body as z.infer<typeof DownloadSchema>;
