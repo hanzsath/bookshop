@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import Logo from '../components/Logo';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { IconEye, IconEyeOff, IconLock, IconUser } from '../components/icons';
+import './LoginPage.css';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -48,80 +49,83 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-50 px-4 py-10">
-      {/* Decorative background */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-      >
-        <div className="absolute -left-32 -top-32 h-80 w-80 rounded-full bg-brand-100/50 blur-3xl" />
-        <div className="absolute -bottom-40 -right-24 h-96 w-96 rounded-full bg-indigo-100/50 blur-3xl" />
-        <div className="absolute inset-0 bg-[radial-gradient(#94a3b8_0.7px,transparent_0.7px)] [background-size:24px_24px] opacity-[0.16]" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-[420px]">
-        {/* Brand */}
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-5 grid h-[76px] w-[76px] place-items-center rounded-[24px] border border-white/80 bg-white shadow-[0_8px_30px_rgba(30,64,175,0.10)]">
-            <Logo size={48} />
+    <main className="login-page">
+      <section className="login-visual" aria-label="Bookshop management workspace">
+        <div className="login-visual-pattern" aria-hidden="true" />
+        <div className="login-visual-content">
+          <div className="login-visual-brand">
+            <span className="login-logo-mark" aria-hidden="true"><Logo size={34} /></span>
+            <span>Bookshop <small>Management</small></span>
           </div>
 
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Bookshop
-          </h1>
+          <div className="login-visual-copy">
+            <p className="login-eyebrow">A clearer view of your business</p>
+            <h2>Manage your business with confidence.</h2>
+            <p>One workspace for sales, inventory, students, and everyday operations.</p>
+          </div>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Bookshop Management System
-          </p>
+          <div className="login-illustration" aria-hidden="true">
+            <div className="login-orbit login-orbit-one" />
+            <div className="login-orbit login-orbit-two" />
+            <div className="login-illustration-card login-illustration-stock">
+              <span className="login-illustration-icon">▤</span>
+              <span><b>Inventory</b><small>Stock at a glance</small></span>
+              <span className="login-stock-bars"><i /><i /><i /><i /></span>
+            </div>
+            <div className="login-illustration-card login-illustration-sales">
+              <span className="login-sales-icon">↗</span>
+              <span><b>Sales overview</b><small>Today’s activity</small></span>
+              <svg viewBox="0 0 180 58" role="presentation">
+                <path d="M2 47 C24 42 27 45 43 32 S68 40 84 25 S110 31 126 18 S149 23 178 4" />
+                <path className="login-chart-area" d="M2 47 C24 42 27 45 43 32 S68 40 84 25 S110 31 126 18 S149 23 178 4 V58 H2 Z" />
+              </svg>
+            </div>
+            <div className="login-book-stack">
+              <div className="login-book login-book-back"><span>LEARN</span></div>
+              <div className="login-book login-book-middle"><span>GROW</span></div>
+              <div className="login-book login-book-front"><span>YOUR<br />BOOKSHOP</span></div>
+              <div className="login-book-base" />
+            </div>
+            <div className="login-illustration-note"><span>✓</span> Everything in its place</div>
+          </div>
+          <p className="login-visual-footer">Thoughtful tools for the work you do every day.</p>
         </div>
+      </section>
 
-        {/* Login card */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_12px_40px_rgba(15,23,42,0.07)] sm:p-8">
-          <div className="mb-7">
-            <h2 className="text-xl font-semibold tracking-tight text-slate-900">
-              Welcome back
-            </h2>
-            <p className="mt-1.5 text-sm leading-6 text-slate-500">
-              Sign in to continue to your workspace.
-            </p>
+      <section className="login-form-side" aria-labelledby="login-title">
+        <div className="login-form-wrap">
+          <div className="login-mobile-brand">
+            <span className="login-logo-mark" aria-hidden="true"><Logo size={30} /></span>
+            <span>Bookshop <small>Management</small></span>
           </div>
 
-          <form onSubmit={submit} className="space-y-5">
+          <div className="login-form-heading">
+            <p className="login-form-kicker">Your workspace awaits</p>
+            <h1 id="login-title">Welcome back</h1>
+            <p>Sign in to continue to your workspace.</p>
+          </div>
+
+          <form onSubmit={submit} className="login-form">
             {error && (
               <div
                 role="alert"
-                className="flex gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+                className="login-error"
               >
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-rose-100 font-semibold"
-                >
-                  !
-                </span>
-                <p className="min-w-0 leading-5">{error}</p>
+                <span aria-hidden="true" className="login-error-icon">!</span>
+                <p>{error}</p>
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="username"
-                className="mb-2 block text-sm font-medium text-slate-700"
-              >
-                Username
-              </label>
-
-              <div className="relative">
-                <IconUser
-                  size={18}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
+            <div className="login-field">
+              <label htmlFor="username">Username</label>
+              <div className="login-input-wrap">
+                <IconUser size={18} aria-hidden="true" />
 
                 <input
                   id="username"
                   name="username"
                   type="text"
                   autoComplete="username"
-                  autoFocus
                   required
                   maxLength={100}
                   value={username}
@@ -131,26 +135,15 @@ export default function LoginPage() {
                   }}
                   placeholder="Enter your username"
                   disabled={busy}
-                  className="form-input pl-11"
+                  className="login-input"
                 />
               </div>
             </div>
 
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <label
-                  htmlFor="password"
-                  className="block text-sm font-medium text-slate-700"
-                >
-                  Password
-                </label>
-              </div>
-
-              <div className="relative">
-                <IconLock
-                  size={18}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
+            <div className="login-field">
+              <label htmlFor="password">Password</label>
+              <div className="login-input-wrap">
+                <IconLock size={18} aria-hidden="true" />
 
                 <input
                   id="password"
@@ -165,7 +158,7 @@ export default function LoginPage() {
                   }}
                   placeholder="Enter your password"
                   disabled={busy}
-                  className="form-input pl-11 pr-12"
+                  className="login-input login-input-password"
                 />
 
                 <button
@@ -174,7 +167,7 @@ export default function LoginPage() {
                   disabled={busy}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
-                  className="absolute right-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50"
+                  className="login-password-toggle"
                 >
                   {showPassword ? (
                     <IconEyeOff size={18} />
@@ -186,10 +179,11 @@ export default function LoginPage() {
             </div>
 
             {turnstileSiteKey ? (
-              <div className="flex justify-center">
+              <div className="login-captcha">
                 <Turnstile
                   key={captchaKey}
                   siteKey={turnstileSiteKey}
+                  options={{ size: 'compact' }}
                   onSuccess={(token) => {
                     setCaptchaToken(token);
                     setError(null);
@@ -204,7 +198,7 @@ export default function LoginPage() {
                 />
               </div>
             ) : (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="login-config-error">
                 Security verification is not configured. Please contact the administrator.
               </p>
             )}
@@ -218,12 +212,13 @@ export default function LoginPage() {
                 !captchaToken ||
                 !turnstileSiteKey
               }
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition duration-200 hover:bg-brand-700 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:shadow-sm"
+              aria-busy={busy}
+              className="login-submit"
             >
               {busy && (
                 <span
                   aria-hidden="true"
-                  className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                  className="login-spinner"
                 />
               )}
 
@@ -231,24 +226,18 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-100" />
-            <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Secure access
-            </span>
-            <div className="h-px flex-1 bg-slate-100" />
+          <div className="login-secure-note">
+            <span />
+            <span>Secure access</span>
+            <span />
           </div>
-        </section>
 
-        <footer className="mt-7 text-center">
-          <p className="text-xs text-slate-400">
-            © {new Date().getFullYear()} Bookshop Management
-          </p>
-          <p className="mt-1.5 text-[11px] text-slate-400">
-            Authorized staff only
-          </p>
-        </footer>
-      </div>
+          <footer className="login-footer">
+            <p>© {new Date().getFullYear()} Bookshop Management</p>
+            <p className="login-footer-note">Authorized staff only</p>
+          </footer>
+        </div>
+      </section>
     </main>
   );
 }
