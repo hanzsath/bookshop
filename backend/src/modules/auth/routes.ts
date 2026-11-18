@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import crypto from 'node:crypto';
-import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { validate } from '../../middleware/validate.js';
@@ -9,15 +8,10 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { getAllowedGlobalPermissions } from '../../middleware/authorize.js';
 import { verifyTurnstile } from '../../lib/turnstile.js';
 import { verifyLoginCredentials } from '../../lib/auth-security.js';
+import { LoginSchema } from './auth-rules.js';
 
 const router = Router();
 const SESSION_DAYS = 7;
-
-const LoginSchema = z.object({
-  username: z.string().min(1),
-  password: z.string().min(1),
-  turnstileToken: z.string().min(1).max(2048),
-});
 
 // ----------------------------------------------------------------
 // POST /login

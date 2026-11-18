@@ -4,6 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/error-handler.js';
+import { createCsrfOriginProtection } from './middleware/csrf-origin.js';
 import authRoutes from './modules/auth/routes.js';
 import companyRoutes from './modules/companies/routes.js';
 import studentRoutes from './modules/students/routes.js';
@@ -29,8 +30,13 @@ export const app = express();
 
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+app.use('/api', createCsrfOriginProtection(env.CORS_ORIGIN));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRoutes);
