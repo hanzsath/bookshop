@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import { createServer, type Server } from 'node:http';
 
 import { prisma } from '../src/config/database.js';
+import { PERMISSIONS } from '../src/middleware/authorize.js';
 import { createAuthenticate } from '../src/middleware/authenticate.js';
 import {
   createPermissionManagementRouter,
@@ -105,15 +106,15 @@ test('real session authentication and permission APIs work with PostgreSQL', asy
       scope: string;
     }>;
 
-    assert.equal(definitions.length, 18);
-    assert.equal(
-      definitions.filter((item) => item.scope === 'company').length,
-      4,
+    assert.deepEqual(
+      definitions.map(({ key }) => key).sort(),
+      Object.keys(PERMISSIONS).sort(),
     );
-    assert.equal(
-      definitions.filter((item) => item.scope === 'global').length,
-      14,
+    assert.deepEqual(
+      definitions.filter(({ scope }) => scope === 'company').map(({ key }) => key).sort(),
+      ['sales:create', 'sales:edit', 'sales:void', 'students:edit', 'students:view'],
     );
+    assert(definitions.every(({ scope }) => scope === 'company' || scope === 'global'));
 
     // 2. Real role-default lookup.
     const defaultsResponse = await fetch(
@@ -129,7 +130,7 @@ test('real session authentication and permission APIs work with PostgreSQL', asy
     };
 
     assert.equal(defaults.role, 'superadmin');
-    assert.equal(defaults.permissions.length, 18);
+    assert.equal(defaults.permissions.length, definitions.length);
 
     const protectedPermission = defaults.permissions.find(
       (item) => item.key === 'users:manage',
@@ -153,7 +154,7 @@ test('real session authentication and permission APIs work with PostgreSQL', asy
 
     assert.equal(effective.user.id, superadmin.id);
     assert.equal(effective.user.role, 'superadmin');
-    assert.equal(effective.permissions.length, 18);
+    assert.equal(effective.permissions.length, definitions.length);
 
     assert.equal(
       effective.permissions.find(

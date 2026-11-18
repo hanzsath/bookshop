@@ -85,6 +85,7 @@ function getCreateError(reason: unknown): string {
 export default function NewSalePage() {
   const { active, loading } = useCompany();
   const { user } = useAuth();
+  const canRegisterStudent = active?.permissions?.includes('students:edit') ?? false;
   const toast = useToast();
   const canOverrideStock = user?.role === 'admin' || user?.role === 'superadmin';
 
@@ -251,6 +252,7 @@ export default function NewSalePage() {
   // --------------------------------------------------
 
   useEffect(() => {
+    if (!canRegisterStudent) setMode('existing');
     setExistingSelected(null);
     setExistingSearch('');
     setExistingResults([]);
@@ -270,6 +272,7 @@ export default function NewSalePage() {
     active?.id,
     active?.packingChargeEnabled,
     active?.packingCharge,
+    canRegisterStudent,
   ]);
 
   // --------------------------------------------------
@@ -589,8 +592,13 @@ export default function NewSalePage() {
       return;
     }
 
+    if (mode === 'new' && !canRegisterStudent) {
+      setErr('You do not have permission to register a student in this company.');
+      return;
+    }
+
     if (mode === 'existing' && !existingSelected) {
-      setErr('Select an existing student or choose New student.');
+      setErr(canRegisterStudent ? 'Select an existing student or choose New student.' : 'Select an existing student.');
       return;
     }
 
@@ -860,11 +868,12 @@ export default function NewSalePage() {
                 </h2>
 
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Select a registered student or register a new one.
+                  {canRegisterStudent ? 'Select a registered student or register a new one.' : 'Select a registered student.'}
                 </p>
               </div>
             </div>
 
+            {canRegisterStudent && (
             <div role="group" aria-label="Choose student type" className="sale-student-mode grid grid-cols-2 gap-2 rounded-xl bg-slate-100/80 p-1.5">
 
               {(['existing', 'new'] as const).map((studentMode) => (
@@ -890,6 +899,8 @@ export default function NewSalePage() {
               ))}
 
             </div>
+
+            )}
 
             {mode === 'existing' && (
               <div className="space-y-3">

@@ -52,11 +52,14 @@ test('PostgreSQL audit regressions', async (t) => {
   for (const [key, roles] of Object.entries(PERMISSIONS)) {
     const [module, action] = key.split(':');
     const scope = module === 'students' || module === 'sales' ? 'company' : 'global';
-    const { id } = await prisma.permissionDefinition.create({ data: { key, module, action, scope } });
+    const isProtected = key === 'users:manage';
+    const { id } = await prisma.permissionDefinition.create({ data: { key, module, action, scope, isProtected } });
     definitions.set(key, id);
-    await prisma.rolePermissionDefault.createMany({
-      data: roles.map((name) => ({ roleId: accounts.get(name)!.roleId, permissionId: id, effect: 'allow' })),
-    });
+    if (!isProtected) {
+      await prisma.rolePermissionDefault.createMany({
+        data: roles.map((name) => ({ roleId: accounts.get(name)!.roleId, permissionId: id, effect: 'allow' })),
+      });
+    }
   }
 
   function request(account: string, path: string, method = 'GET', body?: unknown) {

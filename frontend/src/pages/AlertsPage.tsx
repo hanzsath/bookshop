@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { hasPermission } from '../lib/permissions';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -61,7 +62,7 @@ function timeAgo(iso: string): string {
 export default function AlertsPage() {
   const { user } = useAuth();
   const toast = useToast();
-  const canReorder = user?.role !== 'viewer';
+  const canReorder = hasPermission(user, 'stock:adjust');
 
   const [tab, setTab] = useState<Tab>('active');
 
@@ -150,7 +151,7 @@ export default function AlertsPage() {
   }
 
   async function submitReorder() {
-    if (!reorderTarget) return;
+    if (!canReorder || !reorderTarget) return;
     if (reorderQty <= 0) {
       toast.error('Quantity must be greater than zero');
       return;
