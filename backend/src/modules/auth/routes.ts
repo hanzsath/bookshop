@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import crypto from 'node:crypto';
-import argon2 from 'argon2';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
@@ -9,6 +8,7 @@ import { validate } from '../../middleware/validate.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { getAllowedGlobalPermissions } from '../../middleware/authorize.js';
 import { verifyTurnstile } from '../../lib/turnstile.js';
+import { verifyLoginCredentials } from '../../lib/auth-security.js';
 
 const router = Router();
 const SESSION_DAYS = 7;
@@ -44,17 +44,20 @@ router.post('/login', validate(LoginSchema), asyncHandler(async (req, res) => {
     include: { role: true },
   });
 
-  // ---- Failure: unknown user or inactive ----
-  if (!user || !user.isActive) {
+  const credentialsValid = await verifyLoginCredentials(user, password);
+
+  // ---- Failure: unknown user, inactive account, or wrong password ----
+  if (!user || !user.isActive || !credentialsValid) {
+    const reason = !user ? 'unknown_user' : !user.isActive ? 'inactive' : 'bad_password';
     await prisma.auditLog
       .create({
         data: {
-          userId: null,
+          userId: user?.id ?? null,
           action: 'auth.login_failed',
           entityType: 'auth',
           details: {
             username,
-            reason: user ? 'inactive' : 'unknown_user',
+            reason,
             ip,
             userAgent,
           },
@@ -63,27 +66,6 @@ router.post('/login', validate(LoginSchema), asyncHandler(async (req, res) => {
       .catch(() => {
         // Never let audit failures block the login response
       });
-    return res.status(401).json({ error: 'Invalid credentials' });
-  }
-
-  // ---- Failure: wrong password ----
-  const ok = await argon2.verify(user.passwordHash, password);
-  if (!ok) {
-    await prisma.auditLog
-      .create({
-        data: {
-          userId: user.id,
-          action: 'auth.login_failed',
-          entityType: 'auth',
-          details: {
-            username,
-            reason: 'bad_password',
-            ip,
-            userAgent,
-          },
-        },
-      })
-      .catch(() => {});
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
