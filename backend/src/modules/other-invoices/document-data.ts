@@ -95,11 +95,12 @@ export function hasBankDetails(data: OtherInvoiceDocumentData): boolean {
 
 export function invoiceTableHeaders(includeMarketPrice: boolean): string[] {
   return [
-    'Item Number',
-    'Item Name EN',
-    'Unit / Quantity',
-    ...(includeMarketPrice ? ['Market Price'] : []),
-    'Sale Price',
-    'Net Amount',
+    'SKU',
+    'Item name (EN)',
+    'Item name (SI)',
+    'Quantity',
+    ...(includeMarketPrice ? ['Market price (comparison)'] : []),
+    'Unit selling price',
+    'Line total',
   ];
 }

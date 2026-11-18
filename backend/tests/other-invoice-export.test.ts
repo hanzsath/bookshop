@@ -81,6 +81,16 @@ function documentData(
   };
 }
 
+function findRowByValue(worksheet: ExcelJS.Worksheet, value: unknown): ExcelJS.Row | undefined {
+  let result: ExcelJS.Row | undefined;
+  worksheet.eachRow((row) => {
+    row.eachCell((cell) => {
+      if (cell.value === value) result = row;
+    });
+  });
+  return result;
+}
+
 function getPdfPageText(pdf: Buffer): string[] {
   const source = pdf.toString('latin1');
   const pages = [...source.matchAll(
@@ -187,13 +197,14 @@ test('export calculations respect discount, packing, and only calculate availabl
   assert.equal(hasDiscount(data), true);
   assert.equal(marketPriceDifference(data)?.toFixed(2), '60.00');
   assert.deepEqual(invoiceTableHeaders(false), [
-    'Item Number',
-    'Item Name EN',
-    'Unit / Quantity',
-    'Sale Price',
-    'Net Amount',
+    'SKU',
+    'Item name (EN)',
+    'Item name (SI)',
+    'Quantity',
+    'Unit selling price',
+    'Line total',
   ]);
-  assert.equal(invoiceTableHeaders(true).includes('Market Price'), true);
+  assert.equal(invoiceTableHeaders(true).includes('Market price (comparison)'), true);
 
   const missingMarket = documentData({
     items: [
@@ -339,32 +350,139 @@ test('Excel export uses invoice structure, optional market column, logo, and sav
     assert.ok(sheet);
     assert.equal(sheet.getImages().length, 1);
 
-    let header: string[] = [];
+    const headerRow = findRowByValue(sheet, 'SKU');
+    assert.ok(headerRow);
+    assert.deepEqual(
+      headerRow.values.filter((value): value is string => typeof value === 'string'),
+      invoiceTableHeaders(includeMarketPrice),
+    );
+    const line = sheet.getRow(headerRow.number + 1);
+    assert.equal(line.getCell(2).value, 'Exercise Book');
+    assert.equal(line.getCell(3).value, 'අභ්‍යාස පොත');
+    assert.equal(line.getCell(3).font?.name, 'Noto Sans Sinhala');
+    assert.equal(line.getCell(4).value, 2);
+    assert.equal(line.getCell(includeMarketPrice ? 6 : 5).value, 40);
+    assert.equal(line.getCell(includeMarketPrice ? 7 : 6).value, 80);
+
     const textValues: string[] = [];
-    sheet.eachRow((row) => {
-      for (const value of row.values) {
-        if (typeof value === 'string') textValues.push(value);
-      }
-      if (row.values.includes('Item Number')) {
-        header = row.values.filter((value): value is string => typeof value === 'string');
-      }
-    });
-    assert.deepEqual(header, invoiceTableHeaders(includeMarketPrice));
+    sheet.eachRow((row) => row.eachCell((cell) => {
+      if (typeof cell.value === 'string') textValues.push(cell.value);
+    }));
     assert.ok(textValues.includes('Bank Name: People’s Bank'));
-    assert.ok(textValues.includes('Account Holder Name: Bookshop Ltd'));
+    assert.ok(textValues.includes('Account Holder: Bookshop Ltd'));
     assert.ok(textValues.includes('Account Number: 0012345'));
     assert.ok(textValues.includes('Branch: Colombo'));
+    assert.ok(textValues.includes('Market-price comparison only; this is not accounting profit.')
+      === includeMarketPrice);
 
     let grandTotal: unknown;
+    let subtotal: unknown;
+    let discount: unknown;
+    let packing: unknown;
+    let marketDifference: unknown;
     sheet.eachRow((row) => {
-      if (row.values.includes('Grand Total')) {
+      let isGrandTotal = false;
+      let isSubtotal = false;
+      let isDiscount = false;
+      let isPacking = false;
+      let isMarketDifference = false;
+      row.eachCell((cell) => {
+        if (cell.value === 'Grand total') isGrandTotal = true;
+        if (cell.value === 'Subtotal') isSubtotal = true;
+        if (typeof cell.value === 'string' && cell.value.startsWith('Discount (')) isDiscount = true;
+        if (cell.value === 'Packing charge') isPacking = true;
+        if (cell.value === 'Market price difference') isMarketDifference = true;
+      });
+      if (isGrandTotal) {
         grandTotal = row.getCell(row.cellCount).value;
       }
+      if (isSubtotal) {
+        subtotal = row.getCell(row.cellCount).value;
+      }
+      if (isDiscount) discount = row.getCell(row.cellCount).value;
+      if (isPacking) packing = row.getCell(row.cellCount).value;
+      if (isMarketDifference) marketDifference = row.getCell(row.cellCount).value;
     });
+    assert.equal(subtotal, 100);
+    assert.equal(discount, -10);
+    assert.equal(packing, 5);
+    assert.equal(typeof subtotal, 'number');
+    assert.equal(typeof discount, 'number');
+    assert.equal(typeof packing, 'number');
+    assert.equal(typeof grandTotal, 'number');
     assert.equal(grandTotal, 95);
+    assert.equal(marketDifference, includeMarketPrice ? 60 : undefined);
+    if (includeMarketPrice) assert.equal(typeof marketDifference, 'number');
+    let dateCell: ExcelJS.Cell | undefined;
+    sheet.eachRow((row) => row.eachCell((cell) => {
+      if (cell.value instanceof Date) dateCell = cell;
+    }));
+    assert.ok(dateCell);
+    assert.equal(dateCell.value?.getTime(), data.invoice.invoiceDate.getTime());
+    assert.equal(dateCell.numFmt, 'dd mmm yyyy');
     assert.equal(sheet.pageSetup.orientation, 'portrait');
     assert.equal(sheet.pageSetup.paperSize, 9);
+    assert.equal(sheet.pageSetup.fitToWidth, 1);
+    assert.equal(sheet.pageSetup.fitToHeight, 0);
+    assert.equal(sheet.views[0].state, 'frozen');
+    assert.ok(sheet.views[0].ySplit > headerRow.number - 1);
+    assert.equal(
+      sheet.autoFilter,
+      `A${headerRow.number}:${sheet.getColumn(invoiceTableHeaders(includeMarketPrice).length).letter}${headerRow.number + data.invoice.items.length}`,
+    );
+    assert.equal(sheet.pageSetup.printTitlesRow, `${headerRow.number}:${headerRow.number}`);
+    assert.match(sheet.pageSetup.printArea, /^A1:/);
+    assert.match(sheet.headerFooter.oddFooter, /Page &P of &N/);
   }
+});
+
+test('Excel keeps formula-like user text literal and creates printable long invoices', async () => {
+  const lines = Array.from({ length: 120 }, (_, index) => ({
+    skuSnapshot: index === 0 ? '=2+2' : `SKU-${index}`,
+    nameEnSnapshot: index === 0 ? '+SUM(1,1)' : `Long English description for item ${index} with useful details `.repeat(2),
+    nameSiSnapshot: index === 0 ? '-@SUM(1,1)' : `දිගු සිංහල විස්තරය ${index} `.repeat(3),
+    quantity: 2,
+    unitSellingPrice: '40.00',
+    lineTotal: '80.00',
+    marketPriceSnapshot: null,
+  }));
+  const data = documentData({ items: lines, customerName: '@SUM(1,1)' });
+  data.logo = null;
+  data.bank = { bankName: null, accountHolderName: null, accountNumber: null, branch: null };
+  const buffer = await renderOtherInvoiceExcel(data, false);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.getWorksheet('Invoice');
+  assert.ok(sheet);
+  assert.equal(sheet.getImages().length, 0);
+
+  const headerRow = findRowByValue(sheet, 'SKU');
+  assert.ok(headerRow);
+  const row = sheet.getRow(headerRow.number + 1);
+  for (const [column, literal] of [
+    [1, '=2+2'],
+    [2, '+SUM(1,1)'],
+    [3, '-@SUM(1,1)'],
+  ] as const) {
+    const cell = row.getCell(column);
+    assert.equal(cell.value, literal);
+    assert.equal(cell.type, ExcelJS.ValueType.String);
+    assert.equal(cell.formula, undefined);
+  }
+  let outletCell: ExcelJS.Cell | undefined;
+  sheet.eachRow((candidate) => candidate.eachCell((cell) => {
+    if (cell.value === 'Outlet Name: @SUM(1,1)') outletCell = cell;
+  }));
+  assert.ok(outletCell);
+  assert.notEqual(outletCell.type, ExcelJS.ValueType.Formula);
+  assert.ok(sheet.getRow(headerRow.number + 1).height >= 30);
+  assert.ok(sheet.getRow(headerRow.number + 2).height > 30);
+  assert.ok(sheet.getRow(headerRow.number + 120).height > 30);
+  assert.ok(sheet.pageSetup.printArea.endsWith(`F${sheet.rowCount}`));
+  assert.equal(sheet.pageSetup.printTitlesRow, `${headerRow.number}:${headerRow.number}`);
+  assert.equal(sheet.autoFilter, `A${headerRow.number}:F${headerRow.number + 120}`);
+  assert.equal(sheet.views[0].ySplit, headerRow.number);
+  assert.equal(findRowByValue(sheet, 'BANK DETAILS'), undefined);
 });
 
 test('zero discount and packing are omitted from optional financial rows', async () => {

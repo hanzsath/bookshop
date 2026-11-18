@@ -9,6 +9,18 @@ import {
   type OtherInvoiceDocumentData,
 } from './document-data.js';
 
+const COLORS = {
+  primary: 'FF4F6BED',
+  heading: 'FF172B4D',
+  muted: 'FF52627A',
+  border: 'FFDCE3EF',
+  surface: 'FFF5F8FF',
+  stripe: 'FFF8FAFC',
+  white: 'FFFFFFFF',
+} as const;
+
+const CURRENCY_FORMAT = '"Rs. "#,##0.00;[Red]-"Rs. "#,##0.00';
+
 function safeInvoiceNumber(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, '_');
 }
@@ -21,21 +33,29 @@ function styleSection(row: ExcelJS.Row, lastColumn: number): void {
   row.height = 21;
   for (let column = 1; column <= lastColumn; column += 1) {
     const cell = row.getCell(column);
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF0F8' } };
-    cell.font = { bold: true, color: { argb: 'FF334155' } };
-    cell.alignment = { vertical: 'middle' };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.surface } };
+    cell.font = { bold: true, color: { argb: COLORS.heading } };
+    cell.alignment = { vertical: 'middle', wrapText: true };
   }
 }
 
 function applyBorder(row: ExcelJS.Row, columnCount: number): void {
   for (let column = 1; column <= columnCount; column += 1) {
     row.getCell(column).border = {
-      top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-      right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      top: { style: 'thin', color: { argb: COLORS.border } },
+      left: { style: 'thin', color: { argb: COLORS.border } },
+      bottom: { style: 'thin', color: { argb: COLORS.border } },
+      right: { style: 'thin', color: { argb: COLORS.border } },
     };
   }
+}
+
+function writeText(cell: ExcelJS.Cell, value: string): ExcelJS.Cell {
+  // Assigning a primitive string (rather than a formula object) keeps user text literal.
+  cell.value = value;
+  cell.numFmt = '@';
+  cell.alignment = { vertical: 'middle', wrapText: true };
+  return cell;
 }
 
 function writeMerged(
@@ -47,10 +67,13 @@ function writeMerged(
   options: Partial<ExcelJS.Alignment> = {},
 ): ExcelJS.Cell {
   worksheet.mergeCells(row, firstColumn, row, lastColumn);
-  const cell = worksheet.getCell(row, firstColumn);
-  cell.value = value;
+  const cell = writeText(worksheet.getCell(row, firstColumn), value);
   cell.alignment = { vertical: 'middle', wrapText: true, ...options };
   return cell;
+}
+
+function estimateWrappedLines(value: string, width: number): number {
+  return Math.max(1, ...value.split('\n').map((line) => Math.ceil(line.length / Math.max(1, width * 1.15))));
 }
 
 export async function renderOtherInvoiceExcel(
@@ -71,29 +94,22 @@ export async function renderOtherInvoiceExcel(
       horizontalDpi: 300,
       verticalDpi: 300,
     },
-    properties: { defaultRowHeight: 18 },
+    properties: { defaultRowHeight: 19 },
   });
   const headers = invoiceTableHeaders(includeMarketPrice);
   const columnCount = headers.length;
-  const splitColumn = Math.ceil(columnCount / 2);
-  const rightStart = splitColumn + 1;
-  worksheet.columns = [
-    { width: 16 },
-    { width: 38 },
-    { width: 17 },
-    ...(includeMarketPrice ? [{ width: 17 }] : []),
-    { width: 17 },
-    { width: 19 },
-  ];
-  worksheet.views = [{ state: 'normal', showGridLines: false }];
-  worksheet.headerFooter.oddFooter = '&CPage &P of &N';
+  const widths = includeMarketPrice
+    ? [14, 22, 22, 10, 14, 15, 16]
+    : [15, 25, 25, 11, 17, 18];
+  worksheet.columns = widths.map((width) => ({ width }));
+  worksheet.headerFooter.oddFooter = '&L&F&CPage &P of &N&RInvoice';
 
   worksheet.mergeCells(1, 1, 1, columnCount);
   const title = worksheet.getCell(1, 1);
-  title.value = 'INVOICE';
-  title.font = { name: 'Arial', size: 18, bold: true, color: { argb: 'FF0F172A' } };
+  writeText(title, 'INVOICE');
+  title.font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: COLORS.primary } };
   title.alignment = { horizontal: 'center', vertical: 'middle' };
-  worksheet.getRow(1).height = 30;
+  worksheet.getRow(1).height = 31;
 
   if (data.logo) {
     const imageId = workbook.addImage({
@@ -113,69 +129,65 @@ export async function renderOtherInvoiceExcel(
     const rowIndex = index + 3;
     const cell = writeMerged(worksheet, rowIndex, 3, columnCount, value);
     cell.font = index === 0
-      ? { bold: true, size: 14, color: { argb: 'FF0F172A' } }
-      : { size: 9, color: { argb: 'FF475569' } };
-    worksheet.getRow(rowIndex).height = index === 0
-      ? Math.max(23, Math.ceil(value.length / 65) * 17)
-      : Math.max(17, Math.ceil(value.length / 65) * 14);
+      ? { name: 'Aptos Display', bold: true, size: 14, color: { argb: COLORS.heading } }
+      : { name: 'Aptos', size: 9, color: { argb: COLORS.muted } };
+    worksheet.getRow(rowIndex).height = Math.max(
+      index === 0 ? 23 : 17,
+      estimateWrappedLines(value, 55) * (index === 0 ? 17 : 14),
+    );
   });
 
   const detailStart = 8;
-  const leftEnd = Math.min(splitColumn, columnCount);
-  const rightEnd = columnCount;
+  const splitColumn = Math.ceil(columnCount / 2);
+  const rightStart = splitColumn + 1;
   const leftDetails = [
     ['Outlet Name', data.invoice.customerName || 'Walk-in customer'],
     ['Outlet Address', data.invoice.outletAddress],
     ['Customer Phone', data.invoice.customerPhone],
   ].filter((row): row is [string, string] => Boolean(row[1]));
-  const rightDetails = [
+  const rightDetails: Array<[string, string]> = [
     ['Invoice Number', data.invoice.invoiceNumber],
     ['Invoice Date', data.invoice.invoiceDate.toISOString().slice(0, 10)],
   ];
 
-  writeMerged(worksheet, detailStart, 1, leftEnd, 'CUSTOMER / OUTLET', { horizontal: 'left' })
-    .font = { bold: true, size: 9, color: { argb: 'FF334155' } };
-  writeMerged(worksheet, detailStart, rightStart, rightEnd, 'INVOICE DETAILS', { horizontal: 'left' })
-    .font = { bold: true, size: 9, color: { argb: 'FF334155' } };
+  writeMerged(worksheet, detailStart, 1, splitColumn, 'CUSTOMER / OUTLET')
+    .font = { bold: true, size: 9, color: { argb: COLORS.heading } };
+  writeMerged(worksheet, detailStart, rightStart, columnCount, 'INVOICE DETAILS')
+    .font = { bold: true, size: 9, color: { argb: COLORS.heading } };
   styleSection(worksheet.getRow(detailStart), columnCount);
   const detailRows = Math.max(leftDetails.length, rightDetails.length);
   for (let index = 0; index < detailRows; index += 1) {
     const rowNumber = detailStart + index + 1;
     const left = leftDetails[index];
-    if (left) {
-      const cell = writeMerged(
-        worksheet,
-        rowNumber,
-        1,
-        leftEnd,
-        `${left[0]}: ${left[1]}`,
-      );
-      cell.font = { size: 9, color: { argb: 'FF334155' } };
-    }
     const right = rightDetails[index];
-    if (right) {
-      const cell = writeMerged(
-        worksheet,
-        rowNumber,
-        rightStart,
-        rightEnd,
-        `${right[0]}: ${right[1]}`,
-      );
-      cell.font = { size: 9, color: { argb: 'FF334155' } };
+    if (left) {
+      writeMerged(worksheet, rowNumber, 1, splitColumn, `${left[0]}: ${left[1]}`)
+        .font = { size: 9, color: { argb: COLORS.heading } };
     }
-    worksheet.getRow(rowNumber).height = Math.max(
-      19,
-      Math.ceil(`${left?.[0] ?? right?.[0]}: ${left?.[1] ?? right?.[1]}`.length / 48) * 14,
-    );
+    if (right) {
+      if (right[0] === 'Invoice Date') {
+        writeText(worksheet.getCell(rowNumber, rightStart), 'Invoice Date:')
+          .font = { size: 9, color: { argb: COLORS.muted } };
+        worksheet.mergeCells(rowNumber, rightStart + 1, rowNumber, columnCount);
+        const value = worksheet.getCell(rowNumber, rightStart + 1);
+        value.value = data.invoice.invoiceDate;
+        value.numFmt = 'dd mmm yyyy';
+        value.alignment = { vertical: 'middle' };
+        value.font = { size: 9, color: { argb: COLORS.heading } };
+      } else {
+        writeMerged(worksheet, rowNumber, rightStart, columnCount, right[1]);
+      }
+    }
+    worksheet.getRow(rowNumber).height = 22;
   }
 
   const tableHeaderRow = detailStart + detailRows + 3;
   const header = worksheet.getRow(tableHeaderRow);
-  header.values = [undefined, ...headers];
-  header.height = 30;
+  header.values = headers;
+  header.height = 31;
   header.eachCell((cell) => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
-    cell.font = { bold: true, size: 9, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLORS.heading } };
+    cell.font = { name: 'Aptos', bold: true, size: 9, color: { argb: COLORS.white } };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
   });
   applyBorder(header, columnCount);
@@ -185,39 +197,65 @@ export async function renderOtherInvoiceExcel(
     const values: Array<string | number> = [
       line.skuSnapshot,
       line.nameEnSnapshot,
+      line.nameSiSnapshot,
       line.quantity,
     ];
     if (includeMarketPrice) {
-      values.push(line.marketPriceSnapshot === null
-        ? '—'
-        : toNumber(line.marketPriceSnapshot));
+      values.push(line.marketPriceSnapshot === null ? '—' : toNumber(line.marketPriceSnapshot));
     }
     values.push(toNumber(line.unitSellingPrice), toNumber(line.lineTotal));
     const row = worksheet.getRow(rowNumber);
-    row.values = [undefined, ...values];
-    row.height = Math.max(27, Math.ceil(line.nameEnSnapshot.length / 35) * 14);
+    row.values = values;
+    const englishWidth = widths[1];
+    const sinhalaWidth = widths[2];
+    row.height = Math.max(
+      30,
+      Math.max(
+        estimateWrappedLines(line.nameEnSnapshot, englishWidth),
+        estimateWrappedLines(line.nameSiSnapshot, sinhalaWidth),
+      ) * 16 + 8,
+    );
     row.eachCell((cell, column) => {
       cell.fill = {
         type: 'pattern',
         pattern: 'solid',
-        fgColor: { argb: index % 2 === 0 ? 'FFF8FAFC' : 'FFFFFFFF' },
+        fgColor: { argb: index % 2 === 0 ? COLORS.stripe : COLORS.white },
       };
-      cell.font = { size: 9, color: { argb: 'FF0F172A' } };
+      cell.font = {
+        name: column === 3 ? 'Noto Sans Sinhala' : 'Aptos',
+        size: 9,
+        color: { argb: COLORS.heading },
+      };
       cell.alignment = {
         vertical: 'middle',
-        horizontal: column === 2 ? 'left' : column === 1 ? 'left' : 'right',
-        wrapText: column === 2,
+        horizontal: column <= 3 ? 'left' : 'right',
+        wrapText: column === 1 || column === 2 || column === 3,
       };
-      if (typeof cell.value === 'number' && column >= 4) {
-        cell.numFmt = '"Rs. "#,##0.00;[Red]-"Rs. "#,##0.00';
+      if (typeof cell.value === 'string') cell.numFmt = '@';
+      if (typeof cell.value === 'number') {
+        cell.numFmt = column === 4 ? '#,##0' : CURRENCY_FORMAT;
       }
     });
     applyBorder(row, columnCount);
   });
 
+  const lastItemRow = Math.max(tableHeaderRow, tableHeaderRow + data.invoice.items.length);
+  const lastColumnLetter = worksheet.getColumn(columnCount).letter;
+  worksheet.autoFilter = {
+    from: { row: tableHeaderRow, column: 1 },
+    to: { row: lastItemRow, column: columnCount },
+  };
+  worksheet.views = [{
+    state: 'frozen',
+    ySplit: tableHeaderRow,
+    topLeftCell: `A${tableHeaderRow + 1}`,
+    showGridLines: false,
+    zoomScale: 85,
+  }];
+
   let nextRow = tableHeaderRow + data.invoice.items.length + 2;
   const totals: Array<{ label: string; value: number; prominent?: boolean }> = [
-    { label: 'Items subtotal', value: toNumber(data.invoice.subtotal) },
+    { label: 'Subtotal', value: toNumber(data.invoice.subtotal) },
   ];
   if (hasDiscount(data)) {
     totals.push({
@@ -226,77 +264,63 @@ export async function renderOtherInvoiceExcel(
     });
   }
   if (decimal(data.invoice.packingCharge).gt(0)) {
-    totals.push({
-      label: 'Packing Price',
-      value: toNumber(data.invoice.packingCharge),
-    });
+    totals.push({ label: 'Packing charge', value: toNumber(data.invoice.packingCharge) });
   }
   if (includeMarketPrice) {
     const difference = marketPriceDifference(data);
-    if (difference) {
-      totals.push({
-        label: 'Market Price Difference / Estimated Profit',
-        value: difference.toNumber(),
-      });
-    }
+    if (difference) totals.push({ label: 'Market price difference', value: difference.toNumber() });
   }
-  totals.push({
-    label: 'Grand Total',
-    value: toNumber(data.invoice.grandTotal),
-    prominent: true,
-  });
+  totals.push({ label: 'Grand total', value: toNumber(data.invoice.grandTotal), prominent: true });
 
   const totalsStart = Math.max(1, columnCount - 2);
   for (const total of totals) {
     worksheet.mergeCells(nextRow, totalsStart, nextRow, columnCount - 1);
     const label = worksheet.getCell(nextRow, totalsStart);
     const value = worksheet.getCell(nextRow, columnCount);
-    label.value = total.label;
+    writeText(label, total.label);
     value.value = total.value;
     label.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
     value.alignment = { horizontal: 'right', vertical: 'middle' };
     label.font = value.font = {
       bold: Boolean(total.prominent),
       size: total.prominent ? 12 : 9,
-      color: { argb: total.prominent ? 'FF0F172A' : 'FF475569' },
+      color: { argb: total.prominent ? COLORS.heading : COLORS.muted },
     };
-    value.numFmt = '"Rs. "#,##0.00;[Red]-"Rs. "#,##0.00';
+    value.numFmt = CURRENCY_FORMAT;
     if (total.prominent) {
-      label.border = value.border = {
-        top: { style: 'thin', color: { argb: 'FF94A3B8' } },
-      };
+      label.fill = value.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEAF0FF' } };
+      label.border = value.border = { top: { style: 'thin', color: { argb: 'FF94A3B8' } } };
     }
-    worksheet.getRow(nextRow).height = Math.max(
-      total.prominent ? 25 : 18,
-      Math.ceil(total.label.length / 34) * 14,
-    );
+    worksheet.getRow(nextRow).height = Math.max(total.prominent ? 26 : 20, estimateWrappedLines(total.label, 36) * 15);
     nextRow += 1;
   }
   if (includeMarketPrice && marketPriceDifference(data)) {
     worksheet.mergeCells(nextRow, totalsStart, nextRow, columnCount);
-    const note = worksheet.getCell(nextRow, totalsStart);
-    note.value = 'Market-price comparison only; this is not accounting profit.';
-    note.font = { italic: true, size: 8, color: { argb: 'FF64748B' } };
-    note.alignment = { horizontal: 'right' };
+    const note = writeText(
+      worksheet.getCell(nextRow, totalsStart),
+      'Market-price comparison only; this is not accounting profit.',
+    );
+    note.font = { italic: true, size: 8, color: { argb: COLORS.muted } };
+    note.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
     nextRow += 1;
   }
   nextRow += 1;
 
   if (hasBankDetails(data)) {
     const heading = writeMerged(worksheet, nextRow, 1, columnCount, 'BANK DETAILS');
-    heading.font = { bold: true, size: 9, color: { argb: 'FF334155' } };
+    heading.font = { bold: true, size: 9, color: { argb: COLORS.heading } };
     styleSection(worksheet.getRow(nextRow), columnCount);
     nextRow += 1;
     const rows: Array<[string, string]> = [
       ['Bank Name', data.bank.bankName],
-      ['Account Holder Name', data.bank.accountHolderName],
+      ['Account Holder', data.bank.accountHolderName],
       ['Account Number', data.bank.accountNumber],
       ['Branch', data.bank.branch],
     ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
     for (const [label, value] of rows) {
-      const cell = writeMerged(worksheet, nextRow, 1, columnCount, `${label}: ${value}`);
-      cell.font = { size: 9, color: { argb: 'FF334155' } };
-      worksheet.getRow(nextRow).height = Math.max(18, Math.ceil(`${label}: ${value}`.length / 90) * 14);
+      writeMerged(worksheet, nextRow, 1, columnCount, `${label}: ${value}`)
+        .font = { size: 9, color: { argb: COLORS.heading } };
+      worksheet.getRow(nextRow).height = Math.max(19, estimateWrappedLines(`${label}: ${value}`, 90) * 15);
       nextRow += 1;
     }
     nextRow += 1;
@@ -312,13 +336,13 @@ export async function renderOtherInvoiceExcel(
   worksheet.getRow(signatureStart).height = 55;
   const signatureLabels = worksheet.getRow(signatureStart + 1);
   writeMerged(worksheet, signatureStart + 1, 1, half, 'Signature', { horizontal: 'center' })
-    .font = { size: 9, color: { argb: 'FF475569' } };
+    .font = { size: 9, color: { argb: COLORS.muted } };
   writeMerged(worksheet, signatureStart + 1, sealStart, columnCount, 'Company Seal', {
     horizontal: 'center',
-  }).font = { size: 9, color: { argb: 'FF475569' } };
+  }).font = { size: 9, color: { argb: COLORS.muted } };
   signatureLabels.height = 18;
 
-  worksheet.pageSetup.printArea = `A1:${worksheet.getColumn(columnCount).letter}${signatureStart + 1}`;
+  worksheet.pageSetup.printArea = `A1:${lastColumnLetter}${signatureStart + 1}`;
   worksheet.pageSetup.printTitlesRow = `${tableHeaderRow}:${tableHeaderRow}`;
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
