@@ -5,6 +5,11 @@ import {
   Router,
 } from 'express';
 import { Prisma } from '@prisma/client';
+import { createWriteStream, type WriteStream } from 'node:fs';
+import { finished } from 'node:stream/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
@@ -40,6 +45,8 @@ router.use(authorize('exports:create'));
 
 const CompanyQuerySchema = z.object({ companyId: z.string().uuid() });
 const PREVIEW_LIMIT = 20;
+const EXPORT_PAGE_SIZE = 500;
+const XLSX_MAX_DATA_ROWS = 1_048_575;
 
 const COLUMN_LABELS: Record<ExportColumn, string> = {
   saleNumber: 'Sale Number',
@@ -308,90 +315,109 @@ router.post(
     const columns = selectExportColumns(input.columns, context.canViewFinance);
     await validateSelectedItems(input.selectedItemIds);
 
-    const lines = await prisma.saleItem.findMany({
-      where: buildSaleItemWhere(
-        input.companyId,
-        input.from,
-        input.to,
-        input.selectedItemIds,
-      ),
-      select: buildSaleItemSelect(columns, context.canViewFinance),
-      orderBy: orderedLineItems(),
-    });
+    const where = buildSaleItemWhere(input.companyId, input.from, input.to, input.selectedItemIds);
+    const select = buildSaleItemSelect(columns, context.canViewFinance);
+    const directory = await mkdtemp(join(tmpdir(), 'bookshop-export-'));
+    const file = join(directory, 'sales.xlsx');
+    let output: WriteStream | undefined;
+    let outputError: Error | undefined;
 
-    if (lines.length === 0) {
-      return res.status(404).json({
-        error: 'No matching sales were found for the selected items and date range.',
+    try {
+      const written = await prisma.$transaction(async (tx) => {
+        let lines = await tx.saleItem.findMany({
+          where, select, orderBy: orderedLineItems(), take: EXPORT_PAGE_SIZE,
+        });
+        if (lines.length === 0) return false;
+
+        output = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+        output.on('error', (error) => { outputError = error; });
+        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+          stream: output,
+          useStyles: true,
+          useSharedStrings: false,
+        });
+        workbook.creator = 'Bookshop Management';
+        workbook.created = new Date();
+
+        const sheet = workbook.addWorksheet('Company Sales', { views: [{ state: 'frozen', ySplit: 1 }] });
+        sheet.columns = columns.map((column) => ({
+          header: COLUMN_LABELS[column],
+          key: column,
+          width: column === 'itemNameSi' ? 25 : column === 'itemNameEn' ? 28 : 20,
+        }));
+
+        sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        sheet.getRow(1).fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF245B49' },
+        };
+        sheet.autoFilter = {
+          from: 'A1',
+          to: `${sheet.getColumn(columns.length).letter}1`,
+        };
+
+        for (const column of [
+          'unitPrice',
+          'lineTotal',
+          'packingCharge',
+          'subtotal',
+          'grandTotal',
+        ] as const) {
+          const index = columns.indexOf(column);
+          if (index >= 0) sheet.getColumn(index + 1).numFmt = '"Rs" #,##0.00';
+        }
+
+        const dateIndex = columns.indexOf('completedAt');
+        if (dateIndex >= 0) {
+          sheet.getColumn(dateIndex + 1).numFmt = 'yyyy-mm-dd hh:mm';
+        }
+
+        let lastSaleId: string | null = null;
+        let exportedRows = 0;
+        while (lines.length > 0) {
+          if (outputError) throw outputError;
+          exportedRows += lines.length;
+          if (exportedRows > XLSX_MAX_DATA_ROWS) {
+            throw httpError('This export exceeds the Excel worksheet row limit. Select a shorter date range.', 400);
+          }
+          for (const line of lines) {
+            const firstLineOfSale = line.sale.id !== lastSaleId;
+            lastSaleId = line.sale.id;
+            sheet.addRow(createExportRow(toExportSource(line), columns, firstLineOfSale)).commit();
+          }
+          if (lines.length < EXPORT_PAGE_SIZE) break;
+          lines = await tx.saleItem.findMany({
+            where, select, orderBy: orderedLineItems(), take: EXPORT_PAGE_SIZE,
+            cursor: { id: lines[lines.length - 1].id },
+            skip: 1,
+          });
+        }
+
+        if (outputError) throw outputError;
+        sheet.commit();
+        await workbook.commit();
+        return true;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
+
+      if (!written) {
+        return res.status(404).json({
+          error: 'No matching sales were found for the selected items and date range.',
+        });
+      }
+
+      const safeCompanyName = context.company.name.replace(/[^a-zA-Z0-9]+/g, '-');
+      const filename = `${safeCompanyName || context.company.code}_Sales_${input.from}_to_${input.to}.xlsx`;
+      await new Promise<void>((resolve, reject) => {
+        res.download(file, filename, (error) => error ? reject(error) : resolve());
       });
+    } finally {
+      if (output) {
+        output.destroy();
+        await finished(output).catch(() => undefined);
+      }
+      await rm(directory, { recursive: true, force: true });
     }
-
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Bookshop Management';
-    workbook.created = new Date();
-
-    const sheet = workbook.addWorksheet('Company Sales');
-    sheet.columns = columns.map((column) => ({
-      header: COLUMN_LABELS[column],
-      key: column,
-      width: column === 'itemNameSi' ? 25 : column === 'itemNameEn' ? 28 : 20,
-    }));
-
-    sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    sheet.getRow(1).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF245B49' },
-    };
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.autoFilter = {
-      from: 'A1',
-      to: `${sheet.getColumn(columns.length).letter}1`,
-    };
-
-    let lastSaleId: string | null = null;
-    for (const line of lines) {
-      const firstLineOfSale = line.sale.id !== lastSaleId;
-      lastSaleId = line.sale.id;
-      sheet.addRow(
-        createExportRow(
-          toExportSource(line),
-          columns,
-          firstLineOfSale,
-        ),
-      );
-    }
-
-    for (const column of [
-      'unitPrice',
-      'lineTotal',
-      'packingCharge',
-      'subtotal',
-      'grandTotal',
-    ] as const) {
-      const index = columns.indexOf(column);
-      if (index >= 0) sheet.getColumn(index + 1).numFmt = '"Rs" #,##0.00';
-    }
-
-    const dateIndex = columns.indexOf('completedAt');
-    if (dateIndex >= 0) {
-      sheet.getColumn(dateIndex + 1).numFmt = 'yyyy-mm-dd hh:mm';
-    }
-
-    const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-    const safeCompanyName = context.company.name.replace(/[^a-zA-Z0-9]+/g, '-');
-    const filename =
-      `${safeCompanyName || context.company.code}_Sales_${input.from}_to_${input.to}.xlsx`;
-
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${filename}"`,
-    );
-    res.setHeader('Content-Length', String(buffer.length));
-    res.send(buffer);
   }),
 );
 
