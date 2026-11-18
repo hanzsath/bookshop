@@ -1,0 +1,47 @@
+.settings-page { min-width: 0; }
+.settings-page .card { border-radius: var(--radius-card); }
+.settings-page .form-input,
+.settings-page select,
+.settings-page textarea { min-height: var(--height-control); border-radius: var(--radius-control); }
+.settings-page textarea { min-height: 6rem; }
+.settings-page .form-label { font-size: var(--font-size-label); }
+.settings-page .form-hint { font-size: var(--font-size-helper); }
+.settings-page .btn-primary,
+.settings-page .btn-secondary,
+.settings-page .btn-danger { min-height: var(--height-control); border-radius: var(--radius-control); }
+.settings-page .card > form { min-width: 0; }
+
+.settings-page [class*="bg-indigo-"],
+.settings-page [class*="bg-violet-"],
+.settings-page [class*="bg-blue-"] { background-color: var(--color-primary-soft); }
+.settings-page [class*="text-indigo-"],
+.settings-page [class*="text-violet-"],
+.settings-page [class*="text-blue-"] { color: var(--color-primary-text); }
+.settings-page [class*="border-indigo-"],
+.settings-page [class*="border-violet-"],
+.settings-page [class*="border-blue-"] { border-color: var(--color-primary-border); }
+.settings-page [class*="bg-emerald-"],
+.settings-page [class*="bg-green-"] { background-color: var(--color-success-soft); }
+.settings-page [class*="text-emerald-"],
+.settings-page [class*="text-green-"] { color: var(--color-success-text); }
+.settings-page [class*="border-emerald-"],
+.settings-page [class*="border-green-"] { border-color: var(--color-success-border); }
+.settings-page [class*="bg-red-"],
+.settings-page [class*="bg-rose-"] { background-color: var(--color-danger-soft); }
+.settings-page [class*="text-red-"],
+.settings-page [class*="text-rose-"] { color: var(--color-danger-text); }
+.settings-page [class*="border-red-"],
+.settings-page [class*="border-rose-"] { border-color: var(--color-danger-border); }
+
+@media (max-width: 640px) {
+  .settings-page .card > form { padding: 1rem; }
+  .settings-page .form-actions,
+  .settings-page form > .flex.flex-col-reverse { align-items: stretch; }
+  .settings-page .form-actions > button { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-page *,
+  .settings-page *::before,
+  .settings-page *::after { scroll-behavior: auto; }
+}

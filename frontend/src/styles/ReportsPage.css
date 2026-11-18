@@ -1693,3 +1693,81 @@
     transition: none;
   }
 }
+
+/* Align report controls and surfaces with the shared application tokens. */
+.reports-tabs { border-color: var(--color-border); border-radius: var(--radius-control); background: var(--color-neutral-soft); }
+.reports-tab { min-height: var(--height-control-sm); border-radius: var(--radius-control); color: var(--color-text-secondary); transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.reports-tab:hover:not(.is-active) { color: var(--color-text-primary); }
+.reports-tab.is-active { border-color: var(--color-primary-border); background: var(--color-surface); color: var(--color-primary-text); box-shadow: var(--shadow-card); }
+.reports-date-panel { border-color: var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
+.reports-date-icon,
+.overview-filter-icon { border-color: var(--color-primary-border); border-radius: var(--radius-control); background: var(--color-primary-soft); color: var(--color-primary-text); }
+.reports-date-label,
+.reports-date-inputs label > span { color: var(--color-text-secondary); }
+.reports-date-heading strong,
+.reports-card-heading h2 { color: var(--color-text-primary); }
+.reports-presets { border-radius: var(--radius-control); background: var(--color-neutral-soft); }
+.reports-preset { min-height: var(--height-control-sm); border-radius: var(--radius-control); color: var(--color-text-secondary); transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.reports-preset.is-active { background: var(--color-surface); color: var(--color-primary-text); box-shadow: var(--shadow-card); }
+.reports-date-inputs input,
+.reports-date-controls select,
+.overview-filter-controls select { min-height: var(--height-control); border-color: var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text-primary); font-size: var(--font-size-body); }
+.reports-date-inputs input:focus,
+.reports-search:focus-within { border-color: var(--color-primary); box-shadow: var(--shadow-focus); }
+.reports-date-error,
+.reports-inline-error { color: var(--color-danger-text); }
+.reports-summary-card,
+.reports-chart-card,
+.reports-table-card,
+.profit-flow-card { border-color: var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
+.reports-summary-card { border-top-color: var(--color-border-strong); transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.reports-summary-card:hover { transform: none; box-shadow: var(--shadow-card); }
+.reports-accent-slate { border-top-color: var(--color-border-strong); }
+.reports-accent-blue,
+.reports-accent-indigo { border-top-color: var(--color-primary); }
+.reports-accent-green { border-top-color: var(--color-success); }
+.reports-accent-red { border-top-color: var(--color-danger); }
+.reports-accent-amber { border-top-color: var(--color-warning); }
+.reports-summary-value { color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.reports-chart-card { padding: 1.125rem; }
+.reports-table-titlebar { border-color: var(--color-border); }
+.reports-table-titlebar h3 { color: var(--color-text-primary); }
+.reports-table thead th { background: var(--color-surface-muted); color: var(--color-text-secondary); }
+.reports-table tbody tr { transition: background-color var(--motion-fast) ease; }
+.reports-table tbody tr:hover { background: var(--color-surface-muted); }
+.reports-total-row { border-color: var(--color-border); background: var(--color-primary-soft); color: var(--color-text-primary); }
+.reports-search { min-height: var(--height-control); height: auto; border-color: var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); }
+.reports-search input { color: var(--color-text-primary); font-size: var(--font-size-body); }
+.reports-export-button,
+.reports-retry-button { min-height: var(--height-control); border-radius: var(--radius-control); }
+.reports-export-button { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-surface); transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.reports-export-button:hover:not(:disabled) { transform: none; border-color: var(--color-primary-hover); background: var(--color-primary-hover); box-shadow: var(--shadow-card); }
+.reports-retry-button { border-color: var(--color-border); background: var(--color-surface); color: var(--color-primary-text); }
+.reports-error { border-color: var(--color-danger-border); border-radius: var(--radius-card); background: var(--color-danger-soft); }
+.reports-error-icon { border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-danger-text); }
+.reports-chart-total { color: var(--color-primary-text); }
+.overview-filter-bar,
+.overview-company-card { border-color: var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); }
+.overview-company-row:focus-visible,
+.overview-metric-button:focus-visible,
+.overview-selected-company button:focus-visible,
+.overview-inline-error button:focus-visible { outline-color: var(--color-primary); box-shadow: var(--shadow-focus); }
+.company-revenue-track,
+.top-item-track { background: var(--color-neutral-soft); }
+.company-revenue-track span,
+.top-item-track span { background: var(--color-primary); transition: width var(--motion-standard) ease; }
+.company-revenue-row:nth-child(2n) .company-revenue-track span,
+.top-item-row:nth-child(2n) .top-item-track span { background: var(--color-success); }
+
+@media (max-width: 640px) {
+  .reports-date-inputs { width: 100%; }
+  .reports-date-inputs label { flex: 1 1 0; min-width: 0; }
+  .reports-date-inputs input { width: 100%; min-width: 0; }
+  .reports-export-button { min-height: var(--height-control); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reports-page *,
+  .reports-page *::before,
+  .reports-page *::after { scroll-behavior: auto; }
+}
