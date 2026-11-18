@@ -310,7 +310,7 @@ export default function AttendancePage() {
       <section className="attendance-toolbar rounded-2xl border border-slate-200/80 bg-white shadow-card">
         <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--color-primary-soft)] text-[var(--color-primary-text)] ring-1 ring-[var(--color-primary-border)]">
               <IconCalendar size={20} />
             </span>
             <div className="min-w-0">
@@ -442,7 +442,7 @@ export default function AttendancePage() {
           </div>
         ) : loadError ? (
           <div className="flex flex-col items-center px-5 py-12 text-center">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger-text)] ring-1 ring-[var(--color-danger-border)]">
               <IconWarning size={20} />
             </span>
             <p className="mt-3 text-sm font-semibold text-slate-900">

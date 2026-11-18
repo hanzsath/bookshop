@@ -13,7 +13,9 @@ import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import Badge from '../components/ui/Badge';
 import { useToast } from '../components/ui/Toast';
+import './EmployeesPage.css';
 import {
   IconPlus,
   IconSearch,
@@ -334,7 +336,7 @@ export default function EmployeesPage() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="employees-page space-y-5">
       <PageHeader
         title="Employees"
         subtitle="Manage staff records and employment details. Salary entries are managed on the Salaries page."
@@ -357,21 +359,21 @@ export default function EmployeesPage() {
           value={loading ? '—' : rows.length.toLocaleString()}
           detail={q.trim() ? 'Matching your search and filter' : 'Current results'}
           icon={<IconUser size={20} />}
-          color="indigo"
+          color="brand"
         />
         <SummaryCard
           label="Active"
           value={loading ? '—' : counts.active.toLocaleString()}
           detail="In the current results"
           icon={<span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />}
-          color="emerald"
+          color="success"
         />
         <SummaryCard
           label="Inactive"
           value={loading ? '—' : counts.inactive.toLocaleString()}
           detail="In the current results"
           icon={<span className="h-2.5 w-2.5 rounded-full bg-slate-400" />}
-          color="slate"
+          color="neutral"
         />
       </div>
 
@@ -584,7 +586,7 @@ export default function EmployeesPage() {
                       </td>
 
                       <td>
-                        <div className="flex flex-wrap justify-end gap-1">
+                        <div className="employee-actions flex flex-wrap justify-end gap-1">
                           <button
                             type="button"
                             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:border-indigo-300 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
@@ -673,7 +675,7 @@ export default function EmployeesPage() {
           </>
         }
       >
-        <form onSubmit={handleCreateSubmit} className="space-y-4">
+        <form onSubmit={handleCreateSubmit} className="employee-form space-y-4">
           <div className="rounded-lg border border-indigo-100 bg-indigo-50/70 p-3">
             <p className="text-sm font-medium text-indigo-900">
               Employee information
@@ -844,7 +846,7 @@ export default function EmployeesPage() {
         }
       >
         {editTarget && (
-          <form onSubmit={handleEditSubmit} className="space-y-4">
+          <form onSubmit={handleEditSubmit} className="employee-form space-y-4">
             <div>
               <Field label="Employee number">
                 <input
@@ -1055,7 +1057,7 @@ export default function EmployeesPage() {
               <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Salary summary</h4>
               {detailTarget.currentSalary ? (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span>Current month · {detailTarget.currentSalary.status}</span>
+                  <span className="flex items-center gap-2">Current month <SalaryStatusBadge status={detailTarget.currentSalary.status} /></span>
                   <strong className="tabular-nums text-slate-900">
                     Rs. {Number(detailTarget.currentSalary.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </strong>
@@ -1069,7 +1071,7 @@ export default function EmployeesPage() {
                     <div key={salary.id} className="flex items-center justify-between gap-3 py-2 text-xs">
                       <span className="text-slate-600">
                         {new Date(salary.salaryPeriod).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}
-                        <span className="ml-2 capitalize text-slate-400">{salary.status}</span>
+                        <span className="ml-2"><SalaryStatusBadge status={salary.status} /></span>
                       </span>
                       <strong className="tabular-nums text-slate-800">
                         Rs. {Number(salary.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -1198,18 +1200,18 @@ function SummaryCard({
   value: string;
   detail: string;
   icon: React.ReactNode;
-  color: 'indigo' | 'emerald' | 'slate';
+  color: 'brand' | 'success' | 'neutral';
 }) {
   const styles = {
-    indigo: 'bg-indigo-50 text-indigo-600',
-    emerald: 'bg-emerald-50 text-emerald-600',
-    slate: 'bg-slate-100 text-slate-600',
+    brand: 'employee-summary-icon--brand',
+    success: 'employee-summary-icon--success',
+    neutral: 'employee-summary-icon--neutral',
   };
 
   return (
     <div className="card card-pad flex items-center gap-3">
       <div
-        className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${styles[color]}`}
+        className={`employee-summary-icon grid h-11 w-11 shrink-0 place-items-center rounded-xl ${styles[color]}`}
       >
         {icon}
       </div>
@@ -1226,21 +1228,16 @@ function SummaryCard({
 
 function StatusPill({ active }: { active: boolean }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${
-        active
-          ? 'bg-emerald-50 text-emerald-700'
-          : 'bg-slate-100 text-slate-500'
-      }`}
-    >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${
-          active ? 'bg-emerald-500' : 'bg-slate-400'
-        }`}
-      />
+    <Badge tone={active ? 'success' : 'neutral'} className="employee-status">
+      <span className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-[var(--color-success)]' : 'bg-[var(--color-text-muted)]'}`} />
       {active ? 'Active' : 'Inactive'}
-    </span>
+    </Badge>
   );
+}
+
+function SalaryStatusBadge({ status }: { status: SalaryHistory['status'] }) {
+  const tone = status === 'paid' ? 'success' : status === 'unpaid' ? 'warning' : 'neutral';
+  return <Badge tone={tone}>{status}</Badge>;
 }
 
 function Field({
