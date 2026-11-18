@@ -1,5 +1,10 @@
 import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Router } from 'express';
+import { createWriteStream, type WriteStream } from 'node:fs';
+import { finished } from 'node:stream/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { logRequestError } from '../../middleware/error-handler.js';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import { Prisma } from '@prisma/client';
@@ -10,14 +15,23 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
+import { reportExportConcurrencyLimit } from '../../lib/request-concurrency.js';
 import {
   getOtherInvoiceRevision,
   getOtherInvoiceStockAdjustments,
 } from './edit-rules.js';
 import {
   OtherInvoiceExcelExportQuerySchema,
+  OtherInvoiceBulkExcelQuerySchema,
   OtherInvoicePdfExportQuerySchema,
+  OTHER_INVOICE_BULK_PAGE_SIZE,
+  assertOtherInvoiceBulkResultWithinLimits,
+  buildOtherInvoiceBulkWhere,
+  otherInvoiceBulkDownloadHeaders,
+  safeOtherInvoiceBulkFilename,
 } from './export-rules.js';
+import { writeOtherInvoiceBulkWorkbook } from './bulk-excel.js';
+import type { BulkInvoiceLine, BulkInvoiceSummary } from './bulk-excel.js';
 import { snapshotBankDetails } from './document-data.js';
 
 const router = Router();
@@ -166,6 +180,86 @@ const OtherInvoiceIdSchema = z.object({
 const UpdateOtherInvoiceSchema = CreateOtherInvoiceSchema.extend({
   expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
 });
+
+async function* iterateBulkInvoiceSummaries(
+  tx: Prisma.TransactionClient,
+  where: Prisma.OtherInvoiceWhereInput,
+): AsyncGenerator<BulkInvoiceSummary> {
+  let cursor: string | undefined;
+  while (true) {
+    const page = await tx.otherInvoice.findMany({
+      where,
+      select: {
+        id: true,
+        invoiceNumber: true,
+        invoiceDate: true,
+        status: true,
+        customerName: true,
+        subtotal: true,
+        discountPercent: true,
+        discountAmount: true,
+        packingCharge: true,
+        grandTotal: true,
+      },
+      orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
+      take: OTHER_INVOICE_BULK_PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const invoice of page) yield invoice;
+    if (page.length < OTHER_INVOICE_BULK_PAGE_SIZE) return;
+    cursor = page[page.length - 1].id;
+  }
+}
+
+async function* iterateBulkInvoiceLines(
+  tx: Prisma.TransactionClient,
+  where: Prisma.OtherInvoiceWhereInput,
+): AsyncGenerator<BulkInvoiceLine> {
+  let cursor: string | undefined;
+  while (true) {
+    const page = await tx.otherInvoiceItem.findMany({
+      where: { invoice: { is: where } },
+      select: {
+        id: true,
+        skuSnapshot: true,
+        nameEnSnapshot: true,
+        nameSiSnapshot: true,
+        quantity: true,
+        unitSellingPrice: true,
+        lineTotal: true,
+        invoice: {
+          select: {
+            invoiceNumber: true,
+            invoiceDate: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [
+        { invoice: { invoiceDate: 'asc' } },
+        { invoice: { id: 'asc' } },
+        { id: 'asc' },
+      ],
+      take: OTHER_INVOICE_BULK_PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const line of page) {
+      yield {
+        invoiceNumber: line.invoice.invoiceNumber,
+        invoiceDate: line.invoice.invoiceDate,
+        status: line.invoice.status,
+        skuSnapshot: line.skuSnapshot,
+        nameEnSnapshot: line.nameEnSnapshot,
+        nameSiSnapshot: line.nameSiSnapshot,
+        quantity: line.quantity,
+        unitSellingPrice: line.unitSellingPrice,
+        lineTotal: line.lineTotal,
+      };
+    }
+    if (page.length < OTHER_INVOICE_BULK_PAGE_SIZE) return;
+    cursor = page[page.length - 1].id;
+  }
+}
 
 const VoidOtherInvoiceSchema = z.object({
   reason: z.string().trim().min(1).max(1000),
@@ -950,6 +1044,64 @@ router.get(
       res.status(500).json({
         message: 'Failed to load items for Others Billing',
       });
+    }
+  }),
+);
+
+router.get(
+  '/bulk-excel',
+  authorize('other-invoices:view'),
+  validate(OtherInvoiceBulkExcelQuerySchema, 'query'),
+  reportExportConcurrencyLimit,
+  asyncHandler(async (req, res) => {
+    const input = req.query as unknown as z.infer<typeof OtherInvoiceBulkExcelQuerySchema>;
+    const where = buildOtherInvoiceBulkWhere(input);
+    const directory = await mkdtemp(join(tmpdir(), 'bookshop-other-invoices-'));
+    const file = join(directory, 'other-invoices.xlsx');
+    let output: WriteStream | undefined;
+    let outputError: Error | undefined;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const [invoiceCount, lineCount] = await Promise.all([
+          tx.otherInvoice.count({ where }),
+          tx.otherInvoiceItem.count({ where: { invoice: { is: where } } }),
+        ]);
+        assertOtherInvoiceBulkResultWithinLimits(invoiceCount, lineCount);
+
+        output = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+        output.on('error', (error) => { outputError = error; });
+        await writeOtherInvoiceBulkWorkbook(output, {
+          from: input.from,
+          to: input.to,
+          statusFilter: input.status === 'all' ? 'All statuses' : input.status,
+          includeVoided: input.includeVoided,
+          generatedAt: new Date(),
+          invoices: iterateBulkInvoiceSummaries(tx, where),
+          lines: iterateBulkInvoiceLines(tx, where),
+        });
+        if (outputError) throw outputError;
+      }, {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        maxWait: 10_000,
+        timeout: 120_000,
+      });
+
+      if (output) await finished(output);
+      const filename = safeOtherInvoiceBulkFilename(input);
+      const headers = otherInvoiceBulkDownloadHeaders(filename);
+      res.setHeader('Cache-Control', headers.cacheControl);
+      res.setHeader('Content-Type', headers.contentType);
+      res.setHeader('Content-Disposition', headers.contentDisposition);
+      await new Promise<void>((resolve, reject) => {
+        res.download(file, filename, (error) => error ? reject(error) : resolve());
+      });
+    } finally {
+      if (output && !output.closed) {
+        output.destroy();
+        await finished(output).catch(() => undefined);
+      }
+      await rm(directory, { recursive: true, force: true });
     }
   }),
 );

@@ -106,6 +106,12 @@ export default function OtherInvoicesPage() {
   const [printTarget, setPrintTarget] = useState<OtherInvoiceListItem | null>(null);
   const [includeMarketPrice, setIncludeMarketPrice] = useState(false);
   const [exportingInvoiceId, setExportingInvoiceId] = useState<string | null>(null);
+  const [bulkFrom, setBulkFrom] = useState('');
+  const [bulkTo, setBulkTo] = useState('');
+  const [bulkStatus, setBulkStatus] = useState<'all' | 'completed' | 'void'>('all');
+  const [bulkIncludeVoided, setBulkIncludeVoided] = useState(false);
+  const [bulkExporting, setBulkExporting] = useState(false);
+  const [bulkExportError, setBulkExportError] = useState<string | null>(null);
 
   const invalidDateRange = Boolean(from && to && from > to);
 
@@ -215,6 +221,62 @@ export default function OtherInvoicesPage() {
     setPrintTarget(invoice);
   }
 
+  async function exportBulkInvoices() {
+    if (bulkExporting) return;
+    setBulkExportError(null);
+    if (!bulkFrom || !bulkTo) {
+      setBulkExportError('Select both a start date and an end date.');
+      return;
+    }
+    if (bulkFrom > bulkTo) {
+      setBulkExportError('The start date must be on or before the end date.');
+      return;
+    }
+    const dayMs = 86_400_000;
+    const rangeDays = (Date.parse(`${bulkTo}T00:00:00Z`) - Date.parse(`${bulkFrom}T00:00:00Z`)) / dayMs + 1;
+    if (rangeDays > 366) {
+      setBulkExportError('Choose a date range of 366 days or less.');
+      return;
+    }
+
+    setBulkExporting(true);
+    try {
+      const params = new URLSearchParams({
+        from: bulkFrom,
+        to: bulkTo,
+        status: bulkStatus,
+        includeVoided: String(bulkStatus === 'void' || (bulkStatus === 'all' && bulkIncludeVoided)),
+      });
+      const response = await fetch(`/api/other-invoices/bulk-excel?${params.toString()}`, {
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Could not export the selected Other Invoices.');
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+        || `other-invoices_${bulkFrom}_to_${bulkTo}.xlsx`;
+      const blobUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      toast.success('Bulk Other Invoice report downloaded.');
+    } catch (reason: unknown) {
+      const message = errorMessage(reason, 'Could not export the selected Other Invoices.');
+      setBulkExportError(message);
+      toast.error(message);
+    } finally {
+      setBulkExporting(false);
+    }
+  }
+
   async function exportInvoice(format: 'pdf' | 'excel') {
     if (!printTarget || exportingInvoiceId) return;
     setExportingInvoiceId(printTarget.id);
@@ -294,7 +356,7 @@ export default function OtherInvoicesPage() {
                 setOffset(0);
               }}
             >
-              <option value="all">All statuses</option>
+              <option value="all">All (voids per checkbox)</option>
               <option value="completed">Completed</option>
               <option value="void">Void</option>
             </select>
@@ -343,6 +405,101 @@ export default function OtherInvoicesPage() {
             The from date must be on or before the to date.
           </p>
         )}
+      </section>
+
+      <section className="card space-y-4 p-4 sm:p-5" aria-labelledby="other-invoice-bulk-export-title">
+        <div>
+          <h2 id="other-invoice-bulk-export-title" className="text-base font-semibold text-slate-900">
+            Bulk Excel report
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Export invoice summaries and saved item lines for up to 366 days. Reports are limited to 5,000 invoices and 50,000 lines.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Input
+            id="other-invoice-bulk-from"
+            label="Report from"
+            type="date"
+            value={bulkFrom}
+            onChange={(event) => {
+              setBulkFrom(event.target.value);
+              setBulkExportError(null);
+            }}
+            required
+          />
+          <Input
+            id="other-invoice-bulk-to"
+            label="Report to"
+            type="date"
+            value={bulkTo}
+            onChange={(event) => {
+              setBulkTo(event.target.value);
+              setBulkExportError(null);
+            }}
+            required
+          />
+          <div>
+            <label className="form-label" htmlFor="other-invoice-bulk-status">Invoice status</label>
+            <select
+              id="other-invoice-bulk-status"
+              className="form-input"
+              value={bulkStatus}
+              disabled={bulkExporting}
+              onChange={(event) => {
+                const nextStatus = event.target.value as typeof bulkStatus;
+                setBulkStatus(nextStatus);
+                if (nextStatus !== 'all') setBulkIncludeVoided(nextStatus === 'void');
+                setBulkExportError(null);
+              }}
+            >
+              <option value="all">All statuses</option>
+              <option value="completed">Completed</option>
+              <option value="void">Void only</option>
+            </select>
+          </div>
+          <div className="flex min-h-[72px] flex-col justify-end">
+            <label
+              htmlFor="other-invoice-bulk-voids"
+              className={`flex min-h-11 items-center gap-2 text-sm text-slate-700 ${bulkStatus !== 'all' ? 'opacity-60' : ''}`}
+            >
+              <input
+                id="other-invoice-bulk-voids"
+                type="checkbox"
+                checked={bulkStatus === 'void' || (bulkStatus === 'all' && bulkIncludeVoided)}
+                disabled={bulkExporting || bulkStatus !== 'all'}
+                onChange={(event) => {
+                  setBulkIncludeVoided(event.target.checked);
+                  setBulkExportError(null);
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-brand-700 focus:ring-brand-500"
+              />
+              Include voided invoices
+            </label>
+            <p className="text-xs text-slate-500">
+              For All statuses, choose whether voided records are included.
+            </p>
+          </div>
+        </div>
+
+        {bulkExportError && (
+          <p className="text-sm text-red-700" role="alert">{bulkExportError}</p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <p className="text-xs text-slate-500" aria-live="polite">
+            {bulkExporting ? 'Preparing your report…' : 'Voided invoice totals are reported separately from completed totals.'}
+          </p>
+          <Button
+            type="button"
+            onClick={() => void exportBulkInvoices()}
+            disabled={bulkExporting}
+            aria-busy={bulkExporting}
+          >
+            <IconDownload size={15} />
+            {bulkExporting ? 'Exporting…' : 'Export bulk Excel'}
+          </Button>
+        </div>
       </section>
 
       {error && (
