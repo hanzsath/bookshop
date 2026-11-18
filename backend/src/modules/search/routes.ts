@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
@@ -11,7 +12,7 @@ router.use(authenticate);
 const QuerySchema = z.object({
   q: z.string().min(1).max(100),
   companyId: z.string().uuid(),
-  limit: z.coerce.number().min(1).max(30).default(10),
+  limit: z.coerce.number().int().min(1).max(30).default(10),
 });
 
 router.get(
@@ -20,7 +21,7 @@ router.get(
   authorizeCompany('students:view', (req) =>
     (req.query as any).companyId
   ),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const { q, companyId, limit } = req.query as any;
 
     // Both searches are restricted to the authorized company.
@@ -88,7 +89,7 @@ router.get(
         student: s.student,
       })),
     });
-  }
+  })
 );
 
 export default router;

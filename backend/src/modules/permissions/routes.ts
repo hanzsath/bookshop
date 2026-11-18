@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -26,7 +27,7 @@ const UpdateCompanyAccessSchema = z.object({
 }).strict();
 
 // GET /api/permissions — users and active companies for the manager.
-router.get('/', async (_req, res) => {
+router.get('/', asyncHandler(async (_req, res) => {
   const [users, companies] = await Promise.all([
     prisma.user.findMany({
       orderBy: [{ isActive: 'desc' }, { displayName: 'asc' }],
@@ -54,10 +55,10 @@ router.get('/', async (_req, res) => {
     companies,
     permissions: COMPANY_OVERRIDEABLE_PERMISSIONS,
   });
-});
+}));
 
 // GET /api/permissions/:userId — current company access and overrides.
-router.get('/:userId', async (req, res) => {
+router.get('/:userId', asyncHandler(async (req, res) => {
   const userId = req.params.userId;
 
   if (!z.string().uuid().safeParse(userId).success) {
@@ -128,12 +129,12 @@ router.get('/:userId', async (req, res) => {
       };
     }),
   });
-});
+}));
 
 // PUT /api/permissions/:userId/companies/:companyId
 router.put(
   '/:userId/companies/:companyId',
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { userId, companyId } = req.params;
 
     if (
@@ -287,7 +288,7 @@ router.put(
       access: body.access,
       permissions: body.access ? body.permissions : null,
     });
-  }
+  })
 );
 
 function permissionIsSupported(

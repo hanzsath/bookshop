@@ -1,4 +1,6 @@
+import { syncStockAlert } from './sync-stock-alert.js';
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -9,7 +11,7 @@ const router = Router();
 router.use(authenticate);
 
 // ---- GET /api/stock  — inventory with item info ----
-router.get('/', authorizeAnyCompany('students:view'), async (req, res) => {
+router.get('/', authorizeAnyCompany('students:view'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const filter = (req.query.filter as string) || 'all'; // all | low | out | ok
 
@@ -40,12 +42,12 @@ router.get('/', authorizeAnyCompany('students:view'), async (req, res) => {
   });
 
   res.json(filtered);
-});
+}));
 
 // ---- POST /api/stock/movements  — add / adjust stock ----
 const MovementSchema = z.object({
   itemId: z.string().uuid(),
-  quantityDelta: z.coerce.number().int().refine((v) => v !== 0, {
+  quantityDelta: z.coerce.number().int().min(-2_147_483_647).max(2_147_483_647).refine((v) => v !== 0, {
     message: 'Quantity cannot be zero',
   }),
   reason: z.enum(['opening_stock', 'purchase', 'return', 'adjustment']),
@@ -56,7 +58,7 @@ router.post(
   '/movements',
   authorize('stock:adjust'),
   validate(MovementSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { itemId, quantityDelta, reason, note } = req.body;
     const userId = req.user!.id;
 
@@ -103,28 +105,7 @@ router.post(
         },
       });
 
-      // Resolve low-stock alert if stock now above threshold
-      if (inv.quantity > inv.lowStockThreshold) {
-        await tx.stockAlert.updateMany({
-          where: { itemId, resolvedAt: null },
-          data: { resolvedAt: new Date() },
-        });
-      }
-      // Create alert if now below threshold and none open
-      else if (inv.quantity <= inv.lowStockThreshold) {
-        const existing = await tx.stockAlert.findFirst({
-          where: { itemId, resolvedAt: null },
-        });
-        if (!existing) {
-          await tx.stockAlert.create({
-            data: {
-              itemId,
-              quantityAtAlert: inv.quantity,
-              thresholdAtAlert: inv.lowStockThreshold,
-            },
-          });
-        }
-      }
+      await syncStockAlert(tx, inv);
 
       await tx.auditLog.create({
         data: {
@@ -151,7 +132,7 @@ router.post(
     }
 
     res.status(201).json(result);
-  }
+  })
 );
 
 // ---- PATCH /api/stock/threshold  — update low-stock threshold ----
@@ -163,40 +144,49 @@ router.patch(
   '/:itemId/threshold',
   authorize('stock:adjust'),
   validate(ThresholdSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { itemId } = req.params;
     const { lowStockThreshold } = req.body;
 
     const item = await prisma.item.findUnique({ where: { id: itemId } });
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
-    const inv = await prisma.inventory.upsert({
-      where: { itemId },
-      create: { itemId, quantity: 0, lowStockThreshold },
-      update: { lowStockThreshold },
-    });
+    const inv = await prisma.$transaction(async (tx) => {
+      const updated = await tx.inventory.upsert({
+        where: { itemId },
+        create: { itemId, quantity: 0, lowStockThreshold },
+        update: { lowStockThreshold },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        action: 'stock.threshold_updated',
-        entityType: 'item',
-        entityId: itemId,
-        details: { lowStockThreshold },
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'stock.threshold_updated',
+          entityType: 'item',
+          entityId: itemId,
+          details: { lowStockThreshold },
+        },
+      });
+
+      await syncStockAlert(tx, updated);
+      return updated;
     });
 
     res.json(inv);
-  }
+  })
 );
 
 // ---- GET /api/stock/movements?itemId=... — movement history ----
-router.get('/movements', authorizeAnyCompany('students:view'), async (req, res) => {
-  const itemId = req.query.itemId as string | undefined;
-  const limit = Math.min(
-    parseInt((req.query.limit as string) || '100', 10),
-    500
-  );
+const MovementQuerySchema = z.object({
+  itemId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().positive().safe()
+    .transform((limit) => Math.min(limit, 500))
+    .default(100),
+});
+
+router.get('/movements', authorizeAnyCompany('students:view'),
+  validate(MovementQuerySchema, 'query'), asyncHandler(async (req, res) => {
+  const { itemId, limit } = req.query as unknown as z.infer<typeof MovementQuerySchema>;
 
   const movements = await prisma.stockMovement.findMany({
     where: itemId ? { itemId } : undefined,
@@ -209,6 +199,6 @@ router.get('/movements', authorizeAnyCompany('students:view'), async (req, res) 
   });
 
   res.json(movements);
-});
+}));
 
 export default router;

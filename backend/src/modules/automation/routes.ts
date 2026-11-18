@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 
 import { env } from '../../config/env.js';
@@ -27,11 +28,11 @@ router.use(createAutomationAuth(env.AUTOMATION_API_TOKEN));
 router.get(
   '/stock/daily-report',
   validate(ReportQuerySchema, 'query'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const date = req.query.date as string;
     const report = await getDailyStockReport(date);
     res.json(report);
-  },
+  }),
 );
 
 export default router;

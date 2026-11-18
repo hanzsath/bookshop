@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -71,7 +72,7 @@ router.get(
   authorizeCompany('students:view', (req) =>
     (req.query as any).companyId
   ),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const { q, companyId, includeInactive, limit, offset } =
       SearchSchema.parse(req.query);
 
@@ -98,7 +99,7 @@ router.get(
     ]);
 
     res.json({ items, total, limit, offset });
-  }
+  })
 );
 
 // ----------------------------------------------------------------
@@ -111,7 +112,7 @@ router.post(
   authorizeCompany('students:edit', (req) =>
     (req.body as any).companyId
   ),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const {
       companyId,
       studentNumber,
@@ -172,14 +173,14 @@ router.post(
       }
       throw e;
     }
-  }
+  })
 );
 
 // ----------------------------------------------------------------
 // GET /:id — single student
 // ----------------------------------------------------------------
 
-router.get('/:id', async (req: AuthRequest, res) => {
+router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
   const student = await prisma.student.findUnique({
     where: { id: req.params.id },
     include: {
@@ -209,7 +210,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
   }
 
   res.json(student);
-});
+}));
 
 // ----------------------------------------------------------------
 // PATCH /:id — update student (no company change)
@@ -218,7 +219,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
 router.patch(
   '/:id',
   validate(UpdateSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { id } = req.params;
 
     const existing = await prisma.student.findUnique({
@@ -326,7 +327,7 @@ router.patch(
 
       throw e;
     }
-  }
+  })
 );
 
 export default router;

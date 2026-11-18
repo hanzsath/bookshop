@@ -197,6 +197,16 @@ function makeLockedTransaction(state: {
           const quantity = state.inventory[where.itemId];
           return quantity === undefined ? null : { quantity };
         },
+        async findUniqueOrThrow({ where }: { where: { itemId: string } }) {
+          const quantity = state.inventory[where.itemId];
+          if (quantity === undefined) throw new Error('Inventory not found');
+          return { itemId: where.itemId, quantity, lowStockThreshold: 2 };
+        },
+      },
+      stockAlert: {
+        async findFirst() { return null; },
+        async create() {},
+        async updateMany() { return { count: 0 }; },
       },
       stockMovement: {
         async create({ data }: { data: {

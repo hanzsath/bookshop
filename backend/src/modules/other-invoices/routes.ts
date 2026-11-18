@@ -1,4 +1,6 @@
+import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
@@ -515,28 +517,11 @@ async function createInvoiceTransaction(
         });
 
         const previousInventory = inventoryById.get(line.itemId)!;
-        const remainingQuantity =
-          previousInventory.quantity - line.quantity;
-
-        if (remainingQuantity <= previousInventory.low_stock_threshold) {
-          const existingAlert = await tx.stockAlert.findFirst({
-            where: {
-              itemId: line.itemId,
-              resolvedAt: null,
-            },
-            select: { id: true },
-          });
-
-          if (!existingAlert) {
-            await tx.stockAlert.create({
-              data: {
-                itemId: line.itemId,
-                quantityAtAlert: remainingQuantity,
-                thresholdAtAlert: previousInventory.low_stock_threshold,
-              },
-            });
-          }
-        }
+        await syncStockAlert(tx, {
+          itemId: line.itemId,
+          quantity: previousInventory.quantity - line.quantity,
+          lowStockThreshold: previousInventory.low_stock_threshold,
+        });
       }
 
       await tx.auditLog.create({
@@ -782,24 +767,11 @@ async function updateInvoiceTransaction(
           },
         });
 
-        if (adjustment.quantityDelta < 0) {
-          const remaining = inventory.quantity + adjustment.quantityDelta;
-          if (remaining <= inventory.low_stock_threshold) {
-            const existingAlert = await tx.stockAlert.findFirst({
-              where: { itemId: adjustment.itemId, resolvedAt: null },
-              select: { id: true },
-            });
-            if (!existingAlert) {
-              await tx.stockAlert.create({
-                data: {
-                  itemId: adjustment.itemId,
-                  quantityAtAlert: remaining,
-                  thresholdAtAlert: inventory.low_stock_threshold,
-                },
-              });
-            }
-          }
-        }
+        await syncStockAlert(tx, {
+          itemId: adjustment.itemId,
+          quantity: inventory.quantity + adjustment.quantityDelta,
+          lowStockThreshold: inventory.low_stock_threshold,
+        });
       }
 
       const before = {
@@ -895,7 +867,7 @@ async function updateInvoiceTransaction(
 router.get(
   '/config',
   authorize('other-invoices:create'),
-  async (_req, res) => {
+  asyncHandler(async (_req, res) => {
     const [businessSetting, invoiceSetting] = await Promise.all([
       prisma.appSetting.findUnique({ where: { key: 'business_info' } }),
       prisma.appSetting.findUnique({ where: { key: 'other_invoice_settings' } }),
@@ -911,7 +883,7 @@ router.get(
       businessEmail: settingText(invoiceConfig, 'businessEmail'),
       businessPhone: settingText(invoiceConfig, 'businessPhone'),
     });
-  },
+  }),
 );
 
 // GET /api/other-invoices/items
@@ -919,7 +891,7 @@ router.get(
 router.get(
   '/items',
   authorize('other-invoices:create'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     try {
       const q = typeof req.query.q === 'string'
         ? req.query.q.trim()
@@ -974,7 +946,7 @@ router.get(
         message: 'Failed to load items for Others Billing',
       });
     }
-  },
+  }),
 );
 
 // GET /api/other-invoices
@@ -983,7 +955,7 @@ router.get(
   '/',
   authorize('other-invoices:view'),
   validate(OtherInvoiceSearchSchema, 'query'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const { q, status, from, to, limit, offset } =
       OtherInvoiceSearchSchema.parse(req.query);
 
@@ -1037,7 +1009,7 @@ router.get(
     ]);
 
     res.json({ items, total, limit, offset });
-  },
+  }),
 );
 
 // GET /api/other-invoices/:id
@@ -1046,7 +1018,7 @@ router.get(
   '/:id',
   authorize('other-invoices:view'),
   validate(OtherInvoiceIdSchema, 'params'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const invoice = await prisma.otherInvoice.findUnique({
       where: { id: req.params.id },
       select: {
@@ -1101,14 +1073,14 @@ router.get(
     }
 
     return res.json(invoice);
-  },
+  }),
 );
 
 router.get(
   '/:id/edit',
   authorize('other-invoices:create'),
   validate(OtherInvoiceIdSchema, 'params'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const invoice = await prisma.otherInvoice.findUnique({
       where: { id: req.params.id },
       select: {
@@ -1155,7 +1127,7 @@ router.get(
         itemActive: item.isActive,
       })),
     });
-  },
+  }),
 );
 
 router.get(
@@ -1163,7 +1135,7 @@ router.get(
   authorize('other-invoices:view'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(OtherInvoicePdfExportQuerySchema, 'query'),
-  async (req, res, next) => {
+  asyncHandler(async (req, res, next) => {
     try {
       const { marketPrice } = req.query as z.infer<typeof OtherInvoicePdfExportQuerySchema>;
       const { buildOtherInvoicePdf } = await import('./pdf.js');
@@ -1183,7 +1155,7 @@ router.get(
     } catch (error) {
       return next(error);
     }
-  },
+  }),
 );
 
 router.get(
@@ -1191,7 +1163,7 @@ router.get(
   authorize('other-invoices:view'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(OtherInvoiceExcelExportQuerySchema, 'query'),
-  async (req, res, next) => {
+  asyncHandler(async (req, res, next) => {
     try {
       const { marketPrice } = req.query as z.infer<typeof OtherInvoiceExcelExportQuerySchema>;
       const { buildOtherInvoiceExcel } = await import('./excel.js');
@@ -1214,7 +1186,7 @@ router.get(
     } catch (error) {
       return next(error);
     }
-  },
+  }),
 );
 
 // POST /api/other-invoices
@@ -1222,7 +1194,7 @@ router.post(
   '/',
   authorize('other-invoices:create'),
   validate(CreateOtherInvoiceSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const input = req.body as CreateOtherInvoiceInput;
     const userId = req.user!.id;
 
@@ -1238,7 +1210,7 @@ router.post(
           });
         }
 
-        if (isRetryableTransactionError(error) && attempt < 3) {
+        if (isRetryableTransactionError(error)) {
           continue;
         }
 
@@ -1253,7 +1225,7 @@ router.post(
     return res.status(503).json({
       error: 'Invoice creation could not complete because of concurrent database activity. Please retry.',
     });
-  },
+  }),
 );
 
 router.patch(
@@ -1261,7 +1233,7 @@ router.patch(
   authorize('other-invoices:create'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(UpdateOtherInvoiceSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const input = req.body as z.infer<typeof UpdateOtherInvoiceSchema>;
     const userId = req.user!.id;
 
@@ -1274,7 +1246,7 @@ router.patch(
           return res.status(error.status).json({ error: error.message });
         }
 
-        if (isRetryableTransactionError(error) && attempt < 3) {
+        if (isRetryableTransactionError(error)) {
           continue;
         }
 
@@ -1288,7 +1260,7 @@ router.patch(
     return res.status(503).json({
       error: 'Invoice editing could not complete because of concurrent database activity. Please retry.',
     });
-  },
+  }),
 );
 
 // POST /api/other-invoices/:id/void
@@ -1298,7 +1270,7 @@ router.post(
   authorize('other-invoices:void'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(VoidOtherInvoiceSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { id } = req.params;
     const { reason } = req.body as z.infer<typeof VoidOtherInvoiceSchema>;
     const userId = req.user!.id;
@@ -1385,6 +1357,11 @@ router.post(
             );
           }
 
+          const inventory = await tx.inventory.findUniqueOrThrow({
+            where: { itemId: line.itemId },
+          });
+          await syncStockAlert(tx, inventory);
+
           await tx.stockMovement.create({
             data: {
               itemId: line.itemId,
@@ -1438,7 +1415,7 @@ router.post(
         error: 'Failed to void invoice. No invoice or stock changes were committed.',
       });
     }
-  },
+  }),
 );
 
 export default router;

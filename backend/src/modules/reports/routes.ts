@@ -1,4 +1,5 @@
-import { NextFunction, RequestHandler, Response, Router } from 'express';
+import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -14,29 +15,18 @@ import {
   monthStart as reportMonthStart,
   OverviewDrilldownSchema,
   OverviewQuerySchema,
+  validateDateRange,
 } from './overview-rules.js';
 
 const router = Router();
 router.use(authenticate);
-
-type AsyncRouteHandler = (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction,
-) => Promise<unknown>;
-
-function asyncHandler(handler: AsyncRouteHandler): RequestHandler {
-  return (req, res, next) => {
-    Promise.resolve(handler(req as AuthRequest, res, next)).catch(next);
-  };
-}
 
 // Common date-range validation: from <= to, both ISO date strings
 const RangeSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   companyId: z.string().uuid().optional(),
-});
+}).superRefine(validateDateRange);
 
 function parseRange(from: string, to: string) {
   const fromDate = new Date(`${from}T00:00:00.000Z`);
@@ -312,7 +302,7 @@ router.get(
   '/sales-by-company',
   authorize('reports:view'),
   validate(RangeSchema, 'query'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
     const companyIds = await getAccessibleCompanyIds(req);
 
@@ -324,7 +314,7 @@ router.get(
     );
 
     res.json({ ...result, from: req.query.from, to: req.query.to });
-  }
+  })
 );
 
 // ============================================================
@@ -334,7 +324,7 @@ router.get(
   '/profit',
   authorize('finance:view'),
   validate(RangeSchema, 'query'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
     const companyIds = await getAccessibleCompanyIds(req);
 
@@ -420,7 +410,7 @@ router.get(
             : 0,
       },
     });
-  }
+  })
 );
 
 // ============================================================
@@ -430,7 +420,7 @@ router.get(
   '/items',
   authorize('reports:view'),
   validate(RangeSchema, 'query'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
     const companyIds = await getAccessibleCompanyIds(req);
 
@@ -524,7 +514,7 @@ router.get(
       from: req.query.from,
       to: req.query.to,
     });
-  }
+  })
 );
 
 // ============================================================
@@ -533,7 +523,7 @@ router.get(
 router.get(
   '/stock',
   authorize('reports:view'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const filter = (req.query.filter as string) || 'all'; // all | low | out | ok
 
     const items = await prisma.item.findMany({
@@ -574,7 +564,7 @@ router.get(
     );
 
     res.json({ rows, totals, filter });
-  }
+  })
 );
 
 // ============================================================
@@ -583,7 +573,7 @@ router.get(
 const ExportRangeSchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
+}).superRefine(validateDateRange);
 
 const ExportCompanyParamsSchema = z.object({
   companyId: z.string().uuid(),
@@ -594,7 +584,7 @@ router.get(
   authorize('reports:view'),
   validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const allowed = await hasCompanyPermission({
         userId: req.user!.id,
@@ -635,7 +625,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  }
+  })
 );
 
 // ============================================================
@@ -645,7 +635,7 @@ router.get(
   '/export/items',
   authorize('finance:view'),
   validate(ExportRangeSchema, 'query'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const companyIds = await getAccessibleCompanyIds(req);
       const { buildItemsPerformanceWorkbook } = await import('./exports.js');
@@ -668,7 +658,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  }
+  })
 );
 
 // ============================================================
@@ -679,7 +669,7 @@ router.get(
   authorize('reports:view'),
   validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const allowed = await hasCompanyPermission({
         userId: req.user!.id,
@@ -717,7 +707,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  }
+  })
 );
 
 
@@ -728,7 +718,7 @@ router.get(
   '/export/sales-by-company/pdf',
   authorize('reports:view'),
   validate(ExportRangeSchema, 'query'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const companyIds = await getAccessibleCompanyIds(req);
       const { buildSalesByCompanyPdf } = await import('./sales-by-company-pdf.js');
@@ -749,7 +739,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  }
+  })
 );
 
 // ============================================================
@@ -759,7 +749,7 @@ router.get(
   '/export/sales-by-company/excel',
   authorize('reports:view'),
   validate(ExportRangeSchema, 'query'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const companyIds = await getAccessibleCompanyIds(req);
       const { buildSalesByCompanyWorkbook } = await import('./exports.js');
@@ -783,7 +773,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  }
+  })
 );
 
 // ---------- helpers ----------

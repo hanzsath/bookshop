@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
@@ -15,15 +16,15 @@ const QuerySchema = z.object({
   entityType: z.string().optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  limit: z.coerce.number().min(1).max(200).default(50),
-  offset: z.coerce.number().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
 });
 
 router.get(
   '/',
   authorize('audit:view'),
   validate(QuerySchema, 'query'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const { q, action, userId, entityType, from, to, limit, offset } = req.query as any;
 
     const where: any = {};
@@ -67,27 +68,27 @@ router.get(
     ]);
 
     res.json({ items, total, limit, offset });
-  }
+  })
 );
 
 // Distinct actions currently in the log — populates the filter dropdown
-router.get('/actions', authorize('audit:view'), async (_req, res) => {
+router.get('/actions', authorize('audit:view'), asyncHandler(async (_req, res) => {
   const rows = await prisma.auditLog.groupBy({
     by: ['entityType'],
     _count: { _all: true },
     orderBy: { _count: { entityType: 'desc' } },
   });
   res.json(rows);
-});
+}));
 
 // Distinct users who appear in the log
-router.get('/users', authorize('audit:view'), async (_req, res) => {
+router.get('/users', authorize('audit:view'), asyncHandler(async (_req, res) => {
   const rows = await prisma.user.findMany({
     where: { auditLogs: { some: {} } },
     select: { id: true, username: true, displayName: true, role: { select: { name: true } } },
     orderBy: { displayName: 'asc' },
   });
   res.json(rows);
-});
+}));
 
 export default router;

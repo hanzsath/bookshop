@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
@@ -13,7 +14,7 @@ router.use(authenticate);
 // Live list of items currently at/below their low-stock threshold.
 // Enriched with the most recent unresolved alert timestamp (if any).
 // ----------------------------------------------------------------
-router.get('/low-stock', authorizeAnyCompany('students:view'), async (_req, res) => {
+router.get('/low-stock', authorizeAnyCompany('students:view'), asyncHandler(async (_req, res) => {
   const items = await prisma.item.findMany({
     where: { isActive: true },
     include: { inventory: true },
@@ -35,7 +36,7 @@ router.get('/low-stock', authorizeAnyCompany('students:view'), async (_req, res)
         threshold,
         restoreQty: Math.max(0, threshold - quantity),
         isLow: quantity <= threshold,
-        isOut: quantity === 0,
+        isOut: quantity <= 0,
       };
     })
     .filter((it) => it.isLow)
@@ -68,21 +69,21 @@ router.get('/low-stock', authorizeAnyCompany('students:view'), async (_req, res)
     }),
     count: lowItems.length,
   });
-});
+}));
 
 // ----------------------------------------------------------------
 // GET /api/alerts/history — resolved alerts (paginated)
 // ----------------------------------------------------------------
 const HistorySchema = z.object({
-  limit: z.coerce.number().min(1).max(200).default(50),
-  offset: z.coerce.number().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
 });
 
 router.get(
   '/history',
   authorizeAnyCompany('students:view'),
   validate(HistorySchema, 'query'),
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const { limit, offset } = req.query as any;
 
     const where = { resolvedAt: { not: null } };
@@ -101,13 +102,13 @@ router.get(
     ]);
 
     res.json({ items, total, limit, offset });
-  }
+  })
 );
 
 // ----------------------------------------------------------------
 // POST /api/alerts/:id/read — mark one alert as read (badge dot)
 // ----------------------------------------------------------------
-router.post('/:id/read', authorize('stock:adjust'), async (req, res) => {
+router.post('/:id/read', authorize('stock:adjust'), asyncHandler(async (req, res) => {
   const { id } = req.params;
   const alert = await prisma.stockAlert.findUnique({ where: { id } });
   if (!alert) return res.status(404).json({ error: 'Alert not found' });
@@ -117,17 +118,17 @@ router.post('/:id/read', authorize('stock:adjust'), async (req, res) => {
     data: { isRead: true },
   });
   res.json(updated);
-});
+}));
 
 // ----------------------------------------------------------------
 // POST /api/alerts/read-all — mark all unresolved alerts as read
 // ----------------------------------------------------------------
-router.post('/read-all', authorize('stock:adjust'), async (_req, res) => {
+router.post('/read-all', authorize('stock:adjust'), asyncHandler(async (_req, res) => {
   const result = await prisma.stockAlert.updateMany({
     where: { resolvedAt: null, isRead: false },
     data: { isRead: true },
   });
   res.json({ updated: result.count });
-});
+}));
 
 export default router;

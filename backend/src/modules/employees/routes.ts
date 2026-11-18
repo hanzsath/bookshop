@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
@@ -13,7 +14,7 @@ const router = Router();
 router.use(authenticate);
 
 // ---- GET /api/employees ----
-router.get('/', authorize('salaries:enter'), async (req, res) => {
+router.get('/', authorize('salaries:enter'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const filter = (req.query.filter as string) || 'all'; // all | active | inactive
 
@@ -39,9 +40,9 @@ router.get('/', authorize('salaries:enter'), async (req, res) => {
   });
 
   res.json(employees);
-});
+}));
 
-router.get('/:id', authorize('salaries:enter'), async (req, res) => {
+router.get('/:id', authorize('salaries:enter'), asyncHandler(async (req, res) => {
   const employee = await prisma.employee.findUnique({
     where: { id: req.params.id },
     include: {
@@ -90,10 +91,10 @@ router.get('/:id', authorize('salaries:enter'), async (req, res) => {
   ) ?? null;
 
   res.json({ ...employee, attendanceSummary, currentSalary });
-});
+}));
 
 // ---- POST /api/employees ----
-router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), async (req: AuthRequest, res) => {
+router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
     const employee = await prisma.employee.create({
       data: {
@@ -132,10 +133,10 @@ router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), as
     }
     throw e;
   }
-});
+}));
 
 // ---- PATCH /api/employees/:id ----
-router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema), async (req: AuthRequest, res) => {
+router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
     const employee = await prisma.employee.update({
       where: { id: req.params.id },
@@ -171,10 +172,10 @@ router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema)
     if (e.code === 'P2002') return res.status(409).json({ error: 'NIC number is already assigned to another employee.' });
     throw e;
   }
-});
+}));
 
 // ---- DELETE /api/employees/:id ----
-router.delete('/:id', authorize('salaries:enter'), async (req: AuthRequest, res) => {
+router.delete('/:id', authorize('salaries:enter'), asyncHandler(async (req: AuthRequest, res) => {
   const employee = await prisma.employee.findUnique({
     where: { id: req.params.id },
     include: {
@@ -207,6 +208,6 @@ router.delete('/:id', authorize('salaries:enter'), async (req: AuthRequest, res)
   });
 
   res.json({ ok: true });
-});
+}));
 
 export default router;

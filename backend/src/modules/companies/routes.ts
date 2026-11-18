@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -36,7 +37,7 @@ const UpdateSchema = z.object({
   packingCharge: packingChargeSchema.optional(),
 });
 
-router.get('/', async (req: AuthRequest, res) => {
+router.get('/', asyncHandler(async (req: AuthRequest, res) => {
   const filter = (req.query.filter as string) || 'all';
 
   const where: any = {};
@@ -75,9 +76,9 @@ router.get('/', async (req: AuthRequest, res) => {
     }),
   );
   res.json(accessibleCompanies.filter((company) => company !== null));
-});
+}));
 
-router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req, res) => {
+router.post('/', authorize('companies:edit'), validate(CreateSchema), asyncHandler(async (req, res) => {
   try {
     const company = await prisma.company.create({ data: req.body });
     await prisma.auditLog.create({
@@ -99,9 +100,9 @@ router.post('/', authorize('companies:edit'), validate(CreateSchema), async (req
     if (e.code === 'P2002') return res.status(409).json({ error: 'Company code already exists' });
     throw e;
   }
-});
+}));
 
-router.get('/:id', async (req: AuthRequest, res) => {
+router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
   const company = await prisma.company.findUnique({
     where: { id: req.params.id },
     include: { _count: { select: { students: true, sales: true } } },
@@ -122,9 +123,9 @@ router.get('/:id', async (req: AuthRequest, res) => {
   }
 
   res.json(company);
-});
+}));
 
-router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), async (req, res) => {
+router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), asyncHandler(async (req, res) => {
   try {
     const before = await prisma.company.findUnique({
       where: { id: req.params.id },
@@ -178,10 +179,10 @@ router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), async 
     if (e.code === 'P2025') return res.status(404).json({ error: 'Not found' });
     throw e;
   }
-});
+}));
 
 // Soft delete — deactivates the company. Refuses if it has students.
-router.delete('/:id', authorize('companies:edit'), async (req, res) => {
+router.delete('/:id', authorize('companies:edit'), asyncHandler(async (req, res) => {
   const company = await prisma.company.findUnique({
     where: { id: req.params.id },
     include: { _count: { select: { students: true } } },
@@ -210,6 +211,6 @@ router.delete('/:id', authorize('companies:edit'), async (req, res) => {
   });
 
   res.json({ ok: true, company: updated });
-});
+}));
 
 export default router;

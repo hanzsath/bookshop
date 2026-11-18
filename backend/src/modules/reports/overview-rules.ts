@@ -5,7 +5,7 @@ function isDateOnly(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validateDateRange(
+export function validateDateRange(
   value: { from: string; to: string },
   context: z.RefinementCtx,
 ) {

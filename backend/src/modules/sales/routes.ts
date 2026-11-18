@@ -1,4 +1,6 @@
+import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
@@ -130,7 +132,7 @@ interface RunSaleArgs {
   userId: string;
 }
 
-async function runSale(args: RunSaleArgs) {
+async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
   const {
     companyId,
     studentId,
@@ -144,7 +146,7 @@ async function runSale(args: RunSaleArgs) {
   } = args;
 
   // Student must belong to the company and be active.
-  const student = await prisma.student.findFirst({
+  const student = await tx.student.findFirst({
     where: { id: studentId, companyId, isActive: true },
     include: { company: true },
   });
@@ -184,12 +186,13 @@ async function runSale(args: RunSaleArgs) {
 
   const itemIds = [...merged.keys()];
 
-  const itemRecords = await prisma.item.findMany({
+  const itemRecords = await tx.item.findMany({
     where: {
       id: { in: itemIds },
       isActive: true,
     },
     include: { inventory: true },
+    orderBy: { id: 'asc' },
   });
 
   if (itemRecords.length !== itemIds.length) {
@@ -311,145 +314,124 @@ async function runSale(args: RunSaleArgs) {
     };
   });
 
-  // All sale, inventory, stock movement and audit changes remain
-  // inside the same database transaction.
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${student.company.code}))::text
-    `;
+  await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(hashtext(${student.company.code}))::text
+  `;
 
-    const saleNumber = await nextSaleNumber(
-      student.company.code,
-      tx,
-    );
+  const saleNumber = await nextSaleNumber(
+    student.company.code,
+    tx,
+  );
 
-    const sale = await tx.sale.create({
-      data: {
-        saleNumber,
-        companyId,
-        studentId,
-        createdBy: userId,
-        status: 'completed',
-        subtotal,
-        packingCharge: finalPackingCharge,
-        grandTotal,
-        notes,
-        completedAt: new Date(),
-        items: {
-          create: lines.map((line) => ({
-            itemId: line.itemId,
-            quantity: line.quantity,
-            unitCost: line.unitCost,
-            unitPrice: line.unitPrice,
-            unitMarketPrice: toNullableDecimal(
-              line.unitMarketPrice,
-            ),
-            lineTotal: line.lineTotal,
-          })),
-        },
+  const sale = await tx.sale.create({
+    data: {
+      saleNumber,
+      companyId,
+      studentId,
+      createdBy: userId,
+      status: 'completed',
+      subtotal,
+      packingCharge: finalPackingCharge,
+      grandTotal,
+      notes,
+      completedAt: new Date(),
+      items: {
+        create: lines.map((line) => ({
+          itemId: line.itemId,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+          unitPrice: line.unitPrice,
+          unitMarketPrice: toNullableDecimal(
+            line.unitMarketPrice,
+          ),
+          lineTotal: line.lineTotal,
+        })),
       },
-      include: {
-        items: { include: { item: true } },
-        student: { include: { company: true } },
-        creator: true,
+    },
+    include: {
+      items: { include: { item: true } },
+      student: { include: { company: true } },
+      creator: { omit: { passwordHash: true } },
+    },
+  });
+
+  for (const line of lines) {
+    const stockUpdate = await tx.inventory.updateMany({
+      where: overrideStock
+        ? { itemId: line.itemId }
+        : {
+            itemId: line.itemId,
+            quantity: { gte: line.quantity },
+          },
+      data: {
+        quantity: { decrement: line.quantity },
       },
     });
 
-    for (const line of lines) {
-      const stockUpdate = await tx.inventory.updateMany({
-        where: overrideStock
-          ? { itemId: line.itemId }
-          : {
-              itemId: line.itemId,
-              quantity: { gte: line.quantity },
-            },
-        data: {
-          quantity: { decrement: line.quantity },
-        },
-      });
-
-      // Protect against stock changing after the initial stock check.
-      if (stockUpdate.count === 0 && !overrideStock) {
-        const inventory = await tx.inventory.findUnique({
-          where: { itemId: line.itemId },
-        });
-
-        const item = itemRecords.find(
-          (record) => record.id === line.itemId,
-        )!;
-
-        throw Object.assign(
-          new Error('Insufficient stock'),
-          {
-            status: 409,
-            shortages: [
-              {
-                itemId: item.id,
-                sku: item.sku,
-                nameEn: item.nameEn,
-                nameSi: item.nameSi,
-                available: inventory?.quantity ?? 0,
-                requested: line.quantity,
-              },
-            ],
-          },
-        );
-      }
-
-      const inv = await tx.inventory.findUniqueOrThrow({
+    // Protect against stock changing after the initial stock check.
+    if (stockUpdate.count === 0 && !overrideStock) {
+      const inventory = await tx.inventory.findUnique({
         where: { itemId: line.itemId },
       });
 
-      await tx.stockMovement.create({
-        data: {
-          itemId: line.itemId,
-          quantityDelta: -line.quantity,
-          reason: 'sale',
-          referenceId: sale.id,
-          createdBy: userId,
-        },
-      });
+      const item = itemRecords.find(
+        (record) => record.id === line.itemId,
+      )!;
 
-      if (inv.quantity <= inv.lowStockThreshold) {
-        const existing = await tx.stockAlert.findFirst({
-          where: {
-            itemId: line.itemId,
-            resolvedAt: null,
-          },
-        });
-
-        if (!existing) {
-          await tx.stockAlert.create({
-            data: {
-              itemId: line.itemId,
-              quantityAtAlert: inv.quantity,
-              thresholdAtAlert: inv.lowStockThreshold,
+      throw Object.assign(
+        new Error('Insufficient stock'),
+        {
+          status: 409,
+          shortages: [
+            {
+              itemId: item.id,
+              sku: item.sku,
+              nameEn: item.nameEn,
+              nameSi: item.nameSi,
+              available: inventory?.quantity ?? 0,
+              requested: line.quantity,
             },
-          });
-        }
-      }
+          ],
+        },
+      );
     }
 
-    await tx.auditLog.create({
+    const inv = await tx.inventory.findUniqueOrThrow({
+      where: { itemId: line.itemId },
+    });
+
+    await tx.stockMovement.create({
       data: {
-        userId,
-        action: overrideStock
-          ? 'sale.created_override'
-          : 'sale.created',
-        entityType: 'sale',
-        entityId: sale.id,
-        details: {
-          saleNumber,
-          grandTotal,
-          packingCharge: finalPackingCharge,
-          override: overrideStock,
-          overrideReason: overrideReason ?? null,
-        },
+        itemId: line.itemId,
+        quantityDelta: -line.quantity,
+        reason: 'sale',
+        referenceId: sale.id,
+        createdBy: userId,
       },
     });
 
-    return sale;
+    await syncStockAlert(tx, inv);
+  }
+
+  await tx.auditLog.create({
+    data: {
+      userId,
+      action: overrideStock
+        ? 'sale.created_override'
+        : 'sale.created',
+      entityType: 'sale',
+      entityId: sale.id,
+      details: {
+        saleNumber,
+        grandTotal,
+        packingCharge: finalPackingCharge,
+        override: overrideStock,
+        overrideReason: overrideReason ?? null,
+      },
+    },
   });
+
+  return sale;
 }
 
 // ---- create sale for existing student ----
@@ -460,7 +442,7 @@ router.post(
   authorizeCompany('sales:create', (req) =>
     (req.body as any).companyId
   ),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const {
         companyId,
@@ -472,7 +454,7 @@ router.post(
         overrideReason,
       } = req.body;
 
-      const sale = await runSale({
+      const sale = await prisma.$transaction((tx) => runSale(tx, {
         companyId,
         studentId,
         items,
@@ -482,7 +464,7 @@ router.post(
         overrideReason,
         userRole: req.user!.role,
         userId: req.user!.id,
-      });
+      }));
 
       res.status(201).json(sale);
     } catch (e: any) {
@@ -499,7 +481,7 @@ router.post(
 
       next(e);
     }
-  },
+  }),
 );
 
 // ---- create sale + student in one request ----
@@ -510,7 +492,7 @@ router.post(
   authorizeCompany('sales:create', (req) =>
     (req.body as any).companyId
   ),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const {
         companyId,
@@ -522,13 +504,8 @@ router.post(
         overrideReason,
       } = req.body;
 
-      let studentId: string;
-
-      if (student.mode === 'existing') {
-        studentId = student.studentId;
-      } else {
-        // Creating a sale does not automatically grant permission
-        // to create a new student in that company.
+      if (student.mode === 'new') {
+        // Creating a sale does not grant permission to create a student.
         const canCreateStudent = await hasCompanyPermission({
           userId: req.user!.id,
           role: req.user!.role,
@@ -541,57 +518,47 @@ router.post(
             error: 'You do not have permission to create students in this company',
           });
         }
-
-        const company = await prisma.company.findUnique({
-          where: { id: companyId },
-        });
-
-        if (!company) {
-          throw Object.assign(
-            new Error('Company not found'),
-            { status: 400 },
-          );
-        }
-
-        if (!company.isActive) {
-          throw Object.assign(
-            new Error('Company is inactive'),
-            { status: 400 },
-          );
-        }
-
-        let created;
-
-        try {
-          created = await prisma.student.create({
-            data: {
-              companyId,
-              studentNumber: student.studentNumber,
-              barcode: student.barcode,
-              fullName: student.fullName || '',
-              phone: student.phone || null,
-              email: student.email || null,
-              address: student.address || null,
-              notes: student.notes || null,
-            },
-          });
-        } catch (e: any) {
-          if (e.code === 'P2002') {
-            return res.status(409).json({
-              error: 'Student number or barcode already exists for this company.',
-            });
-          }
-
-          throw e;
-        }
-
-        studentId = created.id;
       }
 
-      let sale;
+      const sale = await prisma.$transaction(async (tx) => {
+        let studentId: string;
+        if (student.mode === 'existing') {
+          studentId = student.studentId;
+        } else {
+          const company = await tx.company.findUnique({ where: { id: companyId } });
+          if (!company?.isActive) {
+            throw Object.assign(
+              new Error(company ? 'Company is inactive' : 'Company not found'),
+              { status: 400 },
+            );
+          }
 
-      try {
-        sale = await runSale({
+          try {
+            const created = await tx.student.create({
+              data: {
+                companyId,
+                studentNumber: student.studentNumber,
+                barcode: student.barcode,
+                fullName: student.fullName || '',
+                phone: student.phone || null,
+                email: student.email || null,
+                address: student.address || null,
+                notes: student.notes || null,
+              },
+            });
+            studentId = created.id;
+          } catch (e: any) {
+            if (e.code === 'P2002') {
+              throw Object.assign(
+                new Error('Student number or barcode already exists for this company.'),
+                { status: 409 },
+              );
+            }
+            throw e;
+          }
+        }
+
+        return runSale(tx, {
           companyId,
           studentId,
           items,
@@ -602,32 +569,19 @@ router.post(
           userRole: req.user!.role,
           userId: req.user!.id,
         });
-      } catch (e: any) {
-        if (student.mode === 'new') {
-          await prisma.student
-            .delete({ where: { id: studentId } })
-            .catch(() => {});
-        }
-
-        if (e.status && e.shortages) {
-          return res.status(e.status).json({
-            error: e.message,
-            shortages: e.shortages,
-          });
-        }
-
-        if (e.status) {
-          return res.status(e.status).json({ error: e.message });
-        }
-
-        throw e;
-      }
+      });
 
       res.status(201).json(sale);
-    } catch (e) {
+    } catch (e: any) {
+      if (e.status && e.shortages) {
+        return res.status(e.status).json({ error: e.message, shortages: e.shortages });
+      }
+      if (e.status) {
+        return res.status(e.status).json({ error: e.message });
+      }
       next(e);
     }
-  },
+  }),
 );
 
 // ---- list / get / void ----
@@ -638,7 +592,7 @@ router.get(
   authorizeCompany('students:view', (req) =>
     (req.query as any).companyId
   ),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { companyId, studentId, status, limit, offset } =
       SalesSearchSchema.parse(req.query);
 
@@ -694,14 +648,14 @@ router.get(
       counts,
       completedValue,
     });
-  },
+  }),
 );
 
 router.patch(
   '/:id',
   validate(SaleIdSchema, 'params'),
   validate(UpdateSaleSchema),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const saleForAccess = await prisma.sale.findUnique({
         where: { id: req.params.id },
@@ -963,13 +917,13 @@ router.patch(
 
       next(error);
     }
-  },
+  }),
 );
 
 router.get(
   '/:id/edit-items',
   validate(SaleIdSchema, 'params'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const sale = await prisma.sale.findUnique({
       where: { id: req.params.id },
       select: { companyId: true, status: true },
@@ -1001,19 +955,19 @@ router.get(
       take: 500,
     });
     res.json(items);
-  },
+  }),
 );
 
 router.get(
   '/:id',
   validate(SaleIdSchema, 'params'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const sale = await prisma.sale.findUnique({
       where: { id: req.params.id },
       include: {
         student: { include: { company: true } },
         items: { include: { item: true } },
-        creator: true,
+        creator: { omit: { passwordHash: true } },
       },
     });
 
@@ -1046,14 +1000,14 @@ router.get(
       canEdit,
       editVersion: getSaleEditRevision(sale),
     });
-  },
+  }),
 );
 
 router.post(
   '/:id/void',
   validate(SaleIdSchema, 'params'),
-  async (req: AuthRequest, res, next) => {
-    const reason = (req.body?.reason as string | undefined)?.trim();
+  asyncHandler(async (req: AuthRequest, res, next) => {
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
 
     if (!reason) {
       return res.status(400).json({
@@ -1103,7 +1057,7 @@ router.post(
       }
       next(error);
     }
-  },
+  }),
 );
 
 // ---- GET /:id/pdf — download a bill as PDF ----
@@ -1111,7 +1065,7 @@ router.post(
 router.get(
   '/:id/pdf',
   validate(SaleIdSchema, 'params'),
-  async (req: AuthRequest, res, next) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     try {
       const sale = await prisma.sale.findUnique({
         where: { id: req.params.id },
@@ -1160,7 +1114,7 @@ router.get(
     } catch (e) {
       next(e);
     }
-  },
+  }),
 );
 
 export default router;

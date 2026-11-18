@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
@@ -37,7 +38,7 @@ function isValidCalendarDate(value: string): boolean {
 }
 
 // ---- GET /api/attendance?month=YYYY-MM ----
-router.get('/', async (req, res) => {
+router.get('/', asyncHandler(async (req, res) => {
   const currentDate = new Date();
   const defaultMonth = [
     currentDate.getUTCFullYear(),
@@ -122,7 +123,7 @@ router.get('/', async (req, res) => {
     employees: result,
     summary: summarizeAttendance(monthlyRecords, daysInMonth * employees.length),
   });
-});
+}));
 
 // ---- PUT /api/attendance/bulk ----
 const BulkUpdateSchema = z.object({
@@ -165,7 +166,7 @@ const BulkUpdateSchema = z.object({
   }
 });
 
-router.put('/bulk', async (req: AuthRequest, res) => {
+router.put('/bulk', asyncHandler(async (req: AuthRequest, res) => {
   const parsed = BulkUpdateSchema.safeParse(req.body);
 
   if (!parsed.success) {
@@ -285,6 +286,6 @@ router.put('/bulk', async (req: AuthRequest, res) => {
     month,
     ...result,
   });
-});
+}));
 
 export default router;

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ const LoginSchema = z.object({
 // ----------------------------------------------------------------
 // POST /login
 // ----------------------------------------------------------------
-router.post('/login', validate(LoginSchema), async (req, res) => {
+router.post('/login', validate(LoginSchema), asyncHandler(async (req, res) => {
   const { username, password, turnstileToken } = req.body;
   // ---- Cloudflare Turnstile verification ----
   const captchaValid = await verifyTurnstile(
@@ -90,22 +91,27 @@ router.post('/login', validate(LoginSchema), async (req, res) => {
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
 
-  await prisma.$transaction([
-    prisma.session.create({ data: { userId: user.id, tokenHash, expiresAt } }),
-    prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
-    prisma.auditLog.create({
+  const sessionCreated = await prisma.$transaction(async (tx) => {
+    // Lock the same user row as password reset before writing a session.
+    const updated = await tx.user.updateMany({
+      where: { id: user.id, isActive: true, passwordHash: user.passwordHash },
+      data: { lastLoginAt: new Date() },
+    });
+    if (updated.count === 0) return false;
+
+    await tx.session.create({ data: { userId: user.id, tokenHash, expiresAt } });
+    await tx.auditLog.create({
       data: {
         userId: user.id,
         action: 'auth.login_success',
         entityType: 'auth',
-        details: {
-          username: user.username,
-          ip,
-          userAgent,
-        },
+        details: { username: user.username, ip, userAgent },
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+
+  if (!sessionCreated) return res.status(401).json({ error: 'Invalid credentials' });
 
   res.cookie('session_token', token, {
     httpOnly: true,
@@ -123,12 +129,12 @@ router.post('/login', validate(LoginSchema), async (req, res) => {
       role: user.role.name,
     },
   });
-});
+}));
 
 // ----------------------------------------------------------------
 // POST /logout
 // ----------------------------------------------------------------
-router.post('/logout', authenticate, async (req: AuthRequest, res) => {
+router.post('/logout', authenticate, asyncHandler(async (req: AuthRequest, res) => {
   const token = req.cookies?.session_token;
   if (token) {
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -154,7 +160,7 @@ router.post('/logout', authenticate, async (req: AuthRequest, res) => {
 
   res.clearCookie('session_token', { path: '/' });
   res.json({ ok: true });
-});
+}));
 
 // ----------------------------------------------------------------
 // GET /me

@@ -1,3 +1,4 @@
+import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Prisma } from '@prisma/client';
 import type { SaleEditInventoryAdjustment } from './sale-edit-rules.js';
 import { reconcileSaleEditInventory } from './sale-edit-transaction.js';
@@ -49,6 +50,10 @@ export async function persistSaleEdit(
     input.saleId,
     input.userId,
   );
+  for (const { itemId } of input.adjustments) {
+    const inventory = await tx.inventory.findUniqueOrThrow({ where: { itemId } });
+    await syncStockAlert(tx, inventory);
+  }
   await tx.student.update({
     where: { id: input.studentId },
     data: input.student,
@@ -86,7 +91,7 @@ export async function persistSaleEdit(
     include: {
       student: { include: { company: true } },
       items: { include: { item: true } },
-      creator: true,
+      creator: { omit: { passwordHash: true } },
     },
   });
 }

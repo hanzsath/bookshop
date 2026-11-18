@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import argon2 from 'argon2';
 import { prisma } from '../../config/database.js';
@@ -11,16 +12,17 @@ router.use(authenticate);
 router.use(authorize('users:manage'));
 
 // ---- GET /api/users — list all ----
-router.get('/', async (_req, res) => {
+router.get('/', asyncHandler(async (_req, res) => {
   const users = await prisma.user.findMany({
     orderBy: [{ isActive: 'desc' }, { displayName: 'asc' }],
+    omit: { passwordHash: true },
     include: {
       role: { select: { id: true, name: true } },
       _count: { select: { sessions: true } },
     },
   });
   res.json(users);
-});
+}));
 
 // ---- POST /api/users — create ----
 const CreateSchema = z.object({
@@ -35,7 +37,7 @@ const CreateSchema = z.object({
   roleName: z.enum(['superadmin', 'admin', 'user', 'viewer']),
 });
 
-router.post('/', validate(CreateSchema), async (req: AuthRequest, res) => {
+router.post('/', validate(CreateSchema), asyncHandler(async (req: AuthRequest, res) => {
   const { username, password, displayName, email, roleName } = req.body;
 
   const role = await prisma.role.findUnique({ where: { name: roleName } });
@@ -70,7 +72,7 @@ router.post('/', validate(CreateSchema), async (req: AuthRequest, res) => {
     if (e.code === 'P2002') return res.status(409).json({ error: 'Username already exists' });
     throw e;
   }
-});
+}));
 
 // ---- PATCH /api/users/:id — update display name / email / role ----
 const UpdateSchema = z.object({
@@ -80,7 +82,7 @@ const UpdateSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-router.patch('/:id', validate(UpdateSchema), async (req: AuthRequest, res) => {
+router.patch('/:id', validate(UpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   const { id } = req.params;
   const body = req.body;
 
@@ -138,38 +140,37 @@ router.patch('/:id', validate(UpdateSchema), async (req: AuthRequest, res) => {
   });
 
   res.json(sanitize(updated));
-});
+}));
 
 // ---- POST /api/users/:id/password — reset password ----
 const PasswordSchema = z.object({
   password: z.string().min(8).max(200),
 });
 
-router.post('/:id/password', validate(PasswordSchema), async (req: AuthRequest, res) => {
+router.post('/:id/password', validate(PasswordSchema), asyncHandler(async (req: AuthRequest, res) => {
   const { id } = req.params;
   const target = await prisma.user.findUnique({ where: { id } });
   if (!target) return res.status(404).json({ error: 'User not found' });
 
   const passwordHash = await argon2.hash(req.body.password);
-  await prisma.user.update({ where: { id }, data: { passwordHash } });
-
-  // Revoke existing sessions so the user must log in again
-  await prisma.session.deleteMany({ where: { userId: id } });
-
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.id,
-      action: 'user.password_reset',
-      entityType: 'user',
-      entityId: id,
-    },
-  });
+  await prisma.$transaction([
+    prisma.user.update({ where: { id }, data: { passwordHash } }),
+    prisma.session.deleteMany({ where: { userId: id } }),
+    prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'user.password_reset',
+        entityType: 'user',
+        entityId: id,
+      },
+    }),
+  ]);
 
   res.json({ ok: true });
-});
+}));
 
 // ---- DELETE /api/users/:id — hard delete, guarded ----
-router.delete('/:id', async (req: AuthRequest, res) => {
+router.delete('/:id', asyncHandler(async (req: AuthRequest, res) => {
   const { id } = req.params;
 
   if (id === req.user!.id) {
@@ -226,7 +227,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
   });
 
   res.json({ ok: true });
-});
+}));
 
 // Strip password hash before returning user objects
 function sanitize(user: any) {

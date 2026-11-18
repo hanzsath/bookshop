@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
@@ -86,7 +87,7 @@ function toNullableDecimal(v: unknown): Prisma.Decimal | null {
 // ----------------------------------------------------------------
 // GET / — list items
 // ----------------------------------------------------------------
-router.get('/', authorize('items:edit'), async (req, res) => {
+router.get('/', authorize('items:edit'), asyncHandler(async (req, res) => {
   const q = (req.query.q as string) || '';
   const includeInactive = req.query.includeInactive === 'true';
 
@@ -109,7 +110,7 @@ router.get('/', authorize('items:edit'), async (req, res) => {
   });
 
   res.json(items);
-});
+}));
 
 // ----------------------------------------------------------------
 // POST / — create item
@@ -118,7 +119,7 @@ router.post(
   '/',
   authorize('items:edit'),
   validate(CreateSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { openingStock, lowStockThreshold, marketPrice, colorCode, ...data } = req.body;
 
     try {
@@ -184,7 +185,7 @@ router.post(
       }
       throw e;
     }
-  }
+  })
 );
 
 // ----------------------------------------------------------------
@@ -194,7 +195,7 @@ router.patch(
   '/:id',
   authorize('items:edit'),
   validate(UpdateSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { id } = req.params;
 
     // Build the update payload explicitly so that "field not sent" means
@@ -252,7 +253,7 @@ router.patch(
       if (e.code === 'P2025') return res.status(404).json({ error: 'Item not found' });
       throw e;
     }
-  }
+  })
 );
 
 // ----------------------------------------------------------------
@@ -263,7 +264,7 @@ router.patch(
 router.delete(
   '/:id',
   authorize('items:edit'),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { id } = req.params;
 
     const existing = await prisma.item.findUnique({
@@ -310,7 +311,7 @@ router.delete(
           ? `Item had ${existing.inventory?.quantity} units in stock. It's now hidden from the catalogue but the stock remains in the system.`
           : null,
     });
-  }
+  })
 );
 
 export default router;

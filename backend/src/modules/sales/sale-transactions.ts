@@ -1,3 +1,4 @@
+import { syncStockAlert } from '../stock/sync-stock-alert.js';
 import { Prisma } from '@prisma/client';
 
 export async function lockSaleForUpdate(
@@ -15,7 +16,7 @@ export async function lockSaleForUpdate(
     where: { id: saleId },
     include: {
       student: { include: { company: true } },
-      items: true,
+      items: { orderBy: { itemId: 'asc' } },
       company: true,
     },
   });
@@ -54,6 +55,9 @@ export async function voidSaleInTransaction(
         { status: 409 },
       );
     }
+
+    const inventory = await tx.inventory.findUniqueOrThrow({ where: { itemId: line.itemId } });
+    await syncStockAlert(tx, inventory);
 
     await tx.stockMovement.create({
       data: {

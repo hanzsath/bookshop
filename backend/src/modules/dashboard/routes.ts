@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorizeCompany } from '../../middleware/authorize-company.js';
@@ -13,7 +14,7 @@ router.use(authenticate);
 router.get(
   '/summary',
   authorizeCompany('students:view', (req) => req.query.companyId as string | undefined),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const companyId = req.query.companyId as string | undefined;
     if (!companyId) return res.status(400).json({ error: 'companyId required' });
 
@@ -45,7 +46,7 @@ router.get(
       lowStockAlerts: lowStock,
       recentSales: recentSales.map(toDashboardRecentSale),
     });
-  },
+  }),
 );
 
 export default router;

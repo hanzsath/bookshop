@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../../middleware/async-handler.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
@@ -37,7 +38,7 @@ const DEFAULT_BUSINESS = {
 // ----------------------------------------------------------------
 // GET /api/settings/business — any authenticated user
 // ----------------------------------------------------------------
-router.get('/business', async (_req, res) => {
+router.get('/business', asyncHandler(async (_req, res) => {
   const setting = await prisma.appSetting.findUnique({
     where: { key: 'business_info' },
   });
@@ -49,7 +50,7 @@ router.get('/business', async (_req, res) => {
     phone: value.phone ?? DEFAULT_BUSINESS.phone,
     email: value.email ?? DEFAULT_BUSINESS.email,
   });
-});
+}));
 
 // ----------------------------------------------------------------
 // PATCH /api/settings/business — admin + superadmin only
@@ -58,7 +59,7 @@ router.patch(
   '/business',
   authorize('settings:edit'),
   validate(BusinessSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const payload = {
       name: req.body.name,
       tagline: req.body.tagline || null,
@@ -84,20 +85,20 @@ router.patch(
     ]);
 
     res.json(setting.value);
-  }
+  })
 );
 
 // ----------------------------------------------------------------
 // GET /api/settings/packing — any authenticated user
 // ----------------------------------------------------------------
-router.get('/packing', async (_req, res) => {
+router.get('/packing', asyncHandler(async (_req, res) => {
   const setting = await prisma.appSetting.findUnique({
     where: { key: 'default_packing_charge' },
   });
   const value = setting?.value as any;
   const numeric = typeof value === 'number' ? value : parseFloat(String(value ?? 50));
   res.json({ packingCharge: isFinite(numeric) ? numeric : 50 });
-});
+}));
 
 // ----------------------------------------------------------------
 // PATCH /api/settings/packing — admin + superadmin only
@@ -110,7 +111,7 @@ router.patch(
   '/packing',
   authorize('settings:edit'),
   validate(PackingSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const value = req.body.packingCharge;
 
     const [setting] = await prisma.$transaction([
@@ -130,7 +131,7 @@ router.patch(
     ]);
 
     res.json({ packingCharge: setting.value });
-  }
+  })
 );
 
 // ----------------------------------------------------------------
@@ -209,13 +210,13 @@ export function normalizeOtherInvoiceSettings(value: unknown) {
 router.get(
   '/other-invoices',
   authorize('other-invoices:settings'),
-  async (_req, res) => {
+  asyncHandler(async (_req, res) => {
     const setting = await prisma.appSetting.findUnique({
       where: { key: 'other_invoice_settings' },
     });
 
     res.json(normalizeOtherInvoiceSettings(setting?.value));
-  }
+  })
 );
 
 // PATCH /api/settings/other-invoices
@@ -223,7 +224,7 @@ router.patch(
   '/other-invoices',
   authorize('other-invoices:settings'),
   validate(OtherInvoiceSettingsSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const payload: Record<string, Prisma.InputJsonValue | null> = {};
     for (const key of [
       'prefix',
@@ -277,7 +278,7 @@ router.patch(
     });
 
     res.json(normalizeOtherInvoiceSettings(setting.value));
-  }
+  })
 );
 
 // ----------------------------------------------------------------
@@ -299,7 +300,7 @@ const DEFAULT_NEW_SALE_PREFERENCES = {
   itemsPerRow: 4 as const,
 };
 
-router.get('/preferences', async (req: AuthRequest, res) => {
+router.get('/preferences', asyncHandler(async (req: AuthRequest, res) => {
   const preference = await prisma.userPreference.findUnique({
     where: { userId: req.user!.id },
   });
@@ -314,7 +315,7 @@ router.get('/preferences', async (req: AuthRequest, res) => {
   res.json(
     parsed.success ? parsed.data : DEFAULT_NEW_SALE_PREFERENCES,
   );
-});
+}));
 
 // ----------------------------------------------------------------
 // PATCH /api/settings/preferences — current authenticated user
@@ -323,7 +324,7 @@ router.get('/preferences', async (req: AuthRequest, res) => {
 router.patch(
   '/preferences',
   validate(NewSalePreferencesSchema),
-  async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const preferences = {
       itemView: req.body.itemView,
       itemsPerRow: req.body.itemsPerRow,
@@ -341,7 +342,7 @@ router.patch(
     });
 
     res.json(saved.value);
-  },
+  }),
 );
 
 export default router;

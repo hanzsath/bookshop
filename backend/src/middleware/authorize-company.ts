@@ -23,7 +23,7 @@ export function authorizeCompany(
 
       const companyId = resolveCompanyId(req);
 
-      if (!companyId || !UUID_PATTERN.test(companyId)) {
+      if (typeof companyId !== 'string' || !UUID_PATTERN.test(companyId)) {
         return res.status(400).json({
           error: 'A valid company ID is required',
         });
