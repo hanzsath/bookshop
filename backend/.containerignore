@@ -1,0 +1,8 @@
+**
+!package.json
+!package-lock.json
+!prisma/
+!prisma/schema.prisma
+!tsconfig.json
+!src/
+!src/**
