@@ -223,6 +223,11 @@
     overflow: hidden;
   }
 
+  .app-workspace[hidden],
+  .app-sidebar[hidden] {
+    display: none;
+  }
+
   .app-workspace {
     min-width: 0;
     background:

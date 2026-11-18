@@ -65,6 +65,7 @@ export default function SettingsPage() {
   const [otherSettings, setOtherSettings] =
     useState<OtherInvoiceSettings>(EMPTY_OTHER_INVOICE_SETTINGS);
   const [otherSettingsLoading, setOtherSettingsLoading] = useState(true);
+  const [otherSettingsError, setOtherSettingsError] = useState<string | null>(null);
   const [savingOtherSettings, setSavingOtherSettings] = useState(false);
 
   const [logoInfo, setLogoInfo] = useState<LogoResponse>({
@@ -113,6 +114,7 @@ export default function SettingsPage() {
 
   async function loadOtherInvoiceSettings() {
     setOtherSettingsLoading(true);
+    setOtherSettingsError(null);
 
     try {
       const settings = await api.get<Partial<OtherInvoiceSettings>>(
@@ -130,9 +132,7 @@ export default function SettingsPage() {
         businessPhone: settings.businessPhone ?? '',
       });
     } catch (error: unknown) {
-      toast.error(
-        errorMessage(error, 'Failed to load Others invoice settings'),
-      );
+      setOtherSettingsError(errorMessage(error, 'Failed to load Others invoice settings'));
     } finally {
       setOtherSettingsLoading(false);
     }
@@ -178,7 +178,7 @@ export default function SettingsPage() {
   ) {
     event.preventDefault();
 
-    if (savingOtherSettings) return;
+    if (savingOtherSettings || otherSettingsLoading || otherSettingsError) return;
 
     setSavingOtherSettings(true);
 
@@ -582,6 +582,13 @@ export default function SettingsPage() {
             <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
             <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
             <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+          </div>
+        ) : otherSettingsError ? (
+          <div className="space-y-3 p-5">
+            <p role="alert" className="text-sm text-red-700">{otherSettingsError}</p>
+            <button type="button" className="btn-primary" onClick={loadOtherInvoiceSettings}>
+              Retry loading settings
+            </button>
           </div>
         ) : (
           <form

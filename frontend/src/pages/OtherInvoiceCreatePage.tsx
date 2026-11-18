@@ -100,8 +100,12 @@ function getStatus(error: unknown): number | undefined {
 }
 
 export default function OtherInvoiceCreatePage() {
-  const navigate = useNavigate();
   const { id } = useParams();
+  return <OtherInvoiceCreatePageContent key={id ?? ''} id={id} />;
+}
+
+function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
+  const navigate = useNavigate();
   const toast = useToast();
   const isEditing = Boolean(id);
 

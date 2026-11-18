@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
@@ -107,8 +107,10 @@ export default function AttendancePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const loadVersion = useRef(0);
 
   async function loadAttendance(showLoading = true) {
+    const version = ++loadVersion.current;
     if (showLoading) setLoading(true);
     setLoadError(false);
 
@@ -117,21 +119,22 @@ export default function AttendancePage() {
         `/attendance?month=${encodeURIComponent(month)}`,
       );
 
+      if (version !== loadVersion.current) return;
       setData(result);
       setDrafts({});
     } catch (error: unknown) {
+      if (version !== loadVersion.current) return;
       setLoadError(true);
       toast.error(getErrorMessage(error, 'Failed to load attendance'));
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }
 
   useEffect(() => {
     setDrafts({});
     void loadAttendance();
-
-    // Reload when the selected month changes.
+    return () => { loadVersion.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month]);
 
@@ -280,6 +283,8 @@ export default function AttendancePage() {
       return;
     }
 
+    loadVersion.current += 1;
+    setLoading(true);
     setMonth(nextMonth);
   }
 

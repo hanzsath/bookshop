@@ -84,6 +84,10 @@ function Detail({ label, value }: { label: string; value: string | null }) {
 
 export default function OtherInvoiceDetailPage() {
   const { id } = useParams();
+  return <OtherInvoiceDetailPageContent key={id ?? ''} id={id} />;
+}
+
+function OtherInvoiceDetailPageContent({ id }: { id?: string }) {
   const { user } = useAuth();
   const toast = useToast();
 

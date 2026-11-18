@@ -39,7 +39,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function logout() {
-    await api.post('/auth/logout');
+    try {
+      await api.post('/auth/logout');
+    } catch (error) {
+      if (!(error instanceof Error) || !('status' in error) || error.status !== 401) {
+        throw error;
+      }
+    }
     setUser(null);
   }
 
