@@ -1,0 +1,69 @@
+.other-invoices-page,
+.other-invoice-form-page,
+.other-invoice-detail-page { min-width: 0; }
+
+.other-invoices-page .form-input,
+.other-invoice-form-page .form-input,
+.other-invoice-detail-page .form-input,
+.other-invoices-page select,
+.other-invoice-form-page select,
+.other-invoice-detail-page select,
+.other-invoice-form-page textarea {
+  min-height: var(--height-control);
+  border-radius: var(--radius-control);
+}
+
+.other-invoices-page .card,
+.other-invoice-form-page .card,
+.other-invoice-detail-page .card { border-radius: var(--radius-card); }
+
+.other-invoices-page .overflow-x-auto,
+.other-invoice-form-page .overflow-x-auto,
+.other-invoice-detail-page .overflow-x-auto {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.other-invoices-page .table-base tbody tr,
+.other-invoice-detail-page .table-base tbody tr {
+  transition: background-color var(--motion-fast) ease;
+}
+
+.other-invoices-page .table-base tbody tr:hover,
+.other-invoice-detail-page .table-base tbody tr:hover { background: var(--color-surface-muted); }
+
+.other-invoice-form-page .form-label { font-size: var(--font-size-label); }
+.other-invoice-form-page .btn-primary,
+.other-invoice-form-page .btn-secondary,
+.other-invoice-detail-page .btn-primary,
+.other-invoice-detail-page .btn-secondary,
+.other-invoice-detail-page .btn-danger { min-height: var(--height-control); border-radius: var(--radius-control); }
+
+.other-invoice-detail-page .invoice-total,
+.other-invoice-form-page .invoice-total { font-variant-numeric: tabular-nums; }
+
+.other-invoices-page [class*="bg-red-"],
+.other-invoice-form-page [class*="bg-red-"],
+.other-invoice-detail-page [class*="bg-red-"] { background-color: var(--color-danger-soft); }
+.other-invoices-page [class*="text-red-"],
+.other-invoice-form-page [class*="text-red-"],
+.other-invoice-detail-page [class*="text-red-"] { color: var(--color-danger-text); }
+.other-invoices-page [class*="border-red-"],
+.other-invoice-form-page [class*="border-red-"],
+.other-invoice-detail-page [class*="border-red-"] { border-color: var(--color-danger-border); }
+.other-invoice-form-page [class*="bg-amber-"],
+.other-invoice-detail-page [class*="bg-amber-"] { background-color: var(--color-warning-soft); }
+.other-invoice-form-page [class*="text-amber-"],
+.other-invoice-detail-page [class*="text-amber-"] { color: var(--color-warning-text); }
+.other-invoice-form-page [class*="border-amber-"],
+.other-invoice-detail-page [class*="border-amber-"] { border-color: var(--color-warning-border); }
+
+@media (max-width: 640px) {
+  .other-invoice-detail-page .invoice-actions,
+  .other-invoice-form-page .invoice-actions { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .other-invoices-page .table-base tbody tr,
+  .other-invoice-detail-page .table-base tbody tr { transition: none; }
+}

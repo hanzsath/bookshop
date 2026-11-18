@@ -32,6 +32,12 @@
   border-radius: 0.5rem;
 }
 
+@media screen {
+  .bill-page .card { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+  .bill-page .bill-items .table-base tbody tr:hover { background: var(--color-surface-muted); }
+  .bill-page .bill-actions .btn { min-height: var(--height-control); border-radius: var(--radius-control); }
+}
+
 @media (max-width: 640px) {
   .bill-summary {
     max-width: none;

@@ -6,6 +6,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { IconPlus, IconSearch, IconUsers } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
+import './StudentsPages.css';
 
 interface Student {
   id: string;
@@ -113,7 +114,7 @@ export default function StudentsPage() {
   if (!active) return <Navigate to="/" replace />;
 
   return (
-    <div className="space-y-5">
+    <div className="students-page space-y-5">
       <PageHeader
         title={`Students — ${active.name}`}
         subtitle="Manage student records and find students quickly."

@@ -5,6 +5,7 @@ import { useCompany } from '../lib/company';
 import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
 import { IconArrowLeft, IconPlus } from '../components/icons';
+import './StudentsPages.css';
 
 export default function StudentCreatePage() {
   const { active, loading } = useCompany();
@@ -75,7 +76,7 @@ export default function StudentCreatePage() {
   if (!active) return <Navigate to="/" replace />;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="student-create-page mx-auto max-w-3xl space-y-5">
       <PageHeader
         title="Add Student"
         subtitle={`Create a student record for ${active.name}.`}

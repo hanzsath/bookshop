@@ -7,6 +7,7 @@ import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
+import Badge from '../components/ui/Badge';
 import { useToast } from '../components/ui/Toast';
 import './SalesPage.css';
 import {
@@ -296,11 +297,11 @@ export default function SalesPage() {
             <span className="text-sm font-medium text-slate-500">
               Completed bills
             </span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--color-success-soft)] text-[var(--color-success-text)]">
               <IconCheck size={18} />
             </span>
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-emerald-700">
+          <div className="mt-2 text-2xl font-semibold tracking-tight text-[var(--color-success-text)]">
             {counts.completed ?? '—'}
           </div>
           <p className="mt-1 text-xs text-slate-500">
@@ -334,18 +335,9 @@ export default function SalesPage() {
         {filterOptions.map((option) => {
           const selected = filter === option.key;
 
-          const colorClass =
-            option.key === 'completed'
-              ? selected
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-200'
-              : option.key === 'void'
-                ? selected
-                  ? 'border-red-200 bg-red-50 text-red-800'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-red-200'
-                : selected
-                  ? 'border-slate-200 bg-slate-100 text-slate-800'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300';
+          const colorClass = selected
+            ? `sales-filter--active-${option.key}`
+            : 'sales-filter--inactive';
 
           return (
             <button
@@ -356,7 +348,7 @@ export default function SalesPage() {
                 setFilter(option.key);
                 setOffset(0);
               }}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${colorClass}`}
+              className={`sales-filter inline-flex items-center gap-2 border px-3 py-2 text-sm font-medium ${colorClass}`}
             >
               {option.label}
               <span
@@ -443,7 +435,7 @@ export default function SalesPage() {
                   return (
                     <tr
                       key={sale.id}
-                      className={isVoid ? 'bg-red-50/30' : ''}
+                      className={isVoid ? 'bg-[var(--color-danger-soft)]/30' : ''}
                     >
                       <td className="sales-invoice-cell">
                         <Link
@@ -487,22 +479,12 @@ export default function SalesPage() {
                       </td>
 
                       <td>
-                        <span
-                          className={`sales-status inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                            isVoid
-                              ? 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/10'
-                              : isCompleted
-                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/10'
-                                : 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/10'
-                          }`}
-                        >
+                        <Badge tone={isVoid ? 'danger' : isCompleted ? 'success' : 'warning'} className="sales-status">
                           {isVoid ? (
                             <IconWarning size={12} />
                           ) : (
                             <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                isCompleted ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}
+                              className={`h-1.5 w-1.5 rounded-full ${isCompleted ? 'bg-[var(--color-success)]' : 'bg-[var(--color-warning)]'}`}
                             />
                           )}
                           {isVoid
@@ -510,7 +492,7 @@ export default function SalesPage() {
                             : isCompleted
                               ? 'Completed'
                               : 'Draft'}
-                        </span>
+                        </Badge>
                       </td>
 
                       <td className="whitespace-nowrap text-xs text-slate-500">
@@ -525,7 +507,7 @@ export default function SalesPage() {
                         <div className="flex flex-nowrap items-center justify-end gap-1">
                           <Link
                             to={`/sales/${sale.id}`}
-                            className={`${actionButtonClass} border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:ring-slate-300`}
+                            className={`${actionButtonClass} sales-action--view`}
                             title="View bill"
                           >
                             View
@@ -533,7 +515,7 @@ export default function SalesPage() {
 
                           <button
                             type="button"
-                            className={`${actionButtonClass} border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100 focus:ring-indigo-400 disabled:cursor-wait disabled:opacity-60`}
+                            className={`${actionButtonClass} sales-action--export disabled:cursor-wait disabled:opacity-60`}
                             onClick={() => void exportBill(sale)}
                             disabled={exportingSaleId !== null}
                             title={exportingSaleId === sale.id ? 'Exporting bill' : 'Download bill PDF'}
@@ -546,7 +528,7 @@ export default function SalesPage() {
                           {sale.canEdit && !isVoid && (
                             <Link
                               to={`/sales/${sale.id}/edit`}
-                              className={`${actionButtonClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 focus:ring-emerald-400`}
+                              className={`${actionButtonClass} sales-action--edit`}
                               title="Edit sale"
                               aria-label={`Edit sale ${sale.saleNumber}`}
                             >
@@ -557,7 +539,7 @@ export default function SalesPage() {
                           {canVoid && !isVoid && (
                             <button
                               type="button"
-                              className={`${actionButtonClass} border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus:ring-red-400`}
+                              className={`${actionButtonClass} sales-action--void`}
                               onClick={() => openVoid(sale)}
                               title="Void sale"
                               aria-label={`Void sale ${sale.saleNumber}`}

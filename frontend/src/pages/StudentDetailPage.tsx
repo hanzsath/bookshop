@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
+import Badge from '../components/ui/Badge';
+import './StudentsPages.css';
 
 interface SaleHistoryItem {
   id: string;
@@ -68,7 +70,7 @@ export default function StudentDetailPage() {
 
   if (error || !student) {
     return (
-      <div className="mx-auto max-w-4xl p-5">
+      <div className="student-detail-page mx-auto max-w-4xl p-5">
         <Link to="/students" className="text-sm text-brand-600 hover:underline">Back to students</Link>
         <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error || 'Student not found.'}</div>
       </div>
@@ -76,7 +78,7 @@ export default function StudentDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="student-detail-page mx-auto max-w-6xl space-y-5">
       <PageHeader
         title={student.fullName || student.studentNumber}
         subtitle={`Student record for ${student.company.name}`}
@@ -155,9 +157,9 @@ export default function StudentDetailPage() {
                     <td className="font-mono text-slate-700">{sale.saleNumber}</td>
                     <td className="text-slate-600">{new Date(sale.createdAt).toLocaleDateString('en-LK')}</td>
                     <td>
-                      <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${sale.status.toLowerCase() === 'void' ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                      <Badge tone={sale.status.toLowerCase() === 'void' ? 'danger' : 'success'} className="student-status">
                         {sale.status}
-                      </span>
+                      </Badge>
                     </td>
                     <td className="text-slate-600">{sale.items.reduce((sum, item) => sum + item.quantity, 0)}</td>
                     <td className="text-slate-600">{money(sale.subtotal)}</td>

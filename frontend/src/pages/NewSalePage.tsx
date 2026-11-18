@@ -1594,21 +1594,21 @@ export default function NewSalePage() {
 
               {/* Grand total */}
 
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+              <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-3">
 
                 <div className="flex items-center justify-between gap-3">
 
                 <div>
-                  <p className="text-sm font-bold text-emerald-900">
+                  <p className="text-sm font-bold text-brand-900">
                     Grand total
                   </p>
 
-                  <p className="mt-1 text-xs text-emerald-700/80">
+                  <p className="mt-1 text-xs text-brand-700/80">
                     Including packing
                   </p>
                 </div>
 
-                <p className="text-xl font-bold tabular-nums text-emerald-800 sm:text-2xl">
+                <p className="text-xl font-bold tabular-nums text-brand-800 sm:text-2xl">
                   Rs {formatCents(grandCents)}
                 </p>
 
@@ -1624,7 +1624,7 @@ export default function NewSalePage() {
 
               <button
                 type="button"
-                className="sale-complete-button btn-primary flex min-h-12 w-full items-center justify-between gap-3 rounded-xl bg-indigo-600 px-4 text-sm shadow-sm hover:bg-indigo-700"
+                className="sale-complete-button btn-primary flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 text-sm"
                 aria-busy={busy}
                 disabled={
                   !hasItems ||

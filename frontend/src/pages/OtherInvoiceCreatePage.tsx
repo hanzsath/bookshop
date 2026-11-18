@@ -7,6 +7,7 @@ import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Input from '../components/ui/Input';
 import PageHeader from '../components/ui/PageHeader';
+import './OtherInvoicesPages.css';
 import {
   IconBox,
   IconCheck,
@@ -545,7 +546,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     selectedLines.every((line) => !quantityError(line));
 
   return (
-    <div className="space-y-5">
+    <div className="other-invoice-form-page space-y-5">
       <PageHeader
         title={isEditing ? `Edit Invoice ${invoiceNumber}` : 'New Others Invoice'}
         subtitle={isEditing

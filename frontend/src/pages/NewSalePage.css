@@ -4,6 +4,7 @@
 
 .new-sale-page .card-pad {
   padding: 1rem;
+  border-radius: var(--radius-card);
 }
 
 .new-sale-workspace {
@@ -36,48 +37,50 @@
   align-items: flex-start;
   gap: 0.75rem;
   border: 1px solid;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-card);
   padding: 0.75rem 0.875rem;
   font-size: 0.875rem;
 }
 
 .sale-notice-success {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #166534;
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
 }
 
 .sale-notice-error {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
 }
 
 .sale-notice-action {
-  border-color: #bbf7d0;
-  color: #166534;
-  background: #fff;
+  border-color: var(--color-success-border);
+  color: var(--color-success-text);
+  background: var(--color-surface);
 }
 
 .sale-notice-create {
-  border-color: #bbf7d0;
-  background: #dcfce7;
-  color: #166534;
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: var(--color-success-text);
 }
 
 .sale-notice-create:hover {
-  background: #bbf7d0;
+  background: var(--color-success-border);
 }
 
 .new-sale-page .sale-complete-button {
-  border: 1px solid #cbd9f5;
-  background: #eaf1ff;
-  color: #284f91;
-  box-shadow: none;
+  min-height: 3rem;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+  box-shadow: var(--shadow-card);
+  transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 
 .new-sale-page .sale-complete-button:hover:not(:disabled) {
-  background: #dce8ff;
+  background: var(--color-primary-hover);
 }
 
 .new-sale-company-badge {
@@ -86,7 +89,7 @@
 }
 
 .sale-section {
-  animation: sale-panel-in 260ms ease-out both;
+  animation: sale-panel-in var(--motion-slow) ease-out both;
 }
 
 .sale-student-mode button {
@@ -100,7 +103,7 @@
 }
 
 .sale-student-result {
-  transition: background-color 140ms ease, transform 140ms ease;
+  transition: background-color var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
 
 .sale-student-result:hover {
@@ -153,17 +156,17 @@
 }
 
 .sale-bill-line {
-  transition: background-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 
 .sale-bill-line:focus-within {
   border-radius: 0.75rem;
-  box-shadow: 0 0 0 2px rgb(99 102 241 / 12%);
+  box-shadow: var(--shadow-focus);
 }
 
 .sale-bill-line button,
 .sale-bill-line input {
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) ease;
 }
 
 .sale-bill-line button:active:not(:disabled) {
@@ -260,6 +263,50 @@
     grid-column: 2;
     grid-row: 1 / span 2;
   }
+}
+
+.new-sale-page .form-input,
+.new-sale-page select,
+.new-sale-page textarea { min-height: var(--height-control); border-radius: var(--radius-control); }
+.new-sale-page .sale-student-selected { border-color: var(--color-primary-border); background: linear-gradient(90deg, var(--color-primary-soft), var(--color-surface)); }
+.new-sale-page .sale-bill-total { border-color: var(--color-border); background: var(--color-surface-muted); }
+.new-sale-page .sale-bill-actions { position: sticky; bottom: 0; z-index: 4; border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.new-sale-page .sale-complete-button:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+.new-sale-page [class*="bg-indigo-"] { background-color: var(--color-primary-soft); }
+.new-sale-page [class~="bg-indigo-700"] { background-color: var(--color-primary); }
+.new-sale-page [class*="text-indigo-"] { color: var(--color-primary-text); }
+.new-sale-page [class*="border-indigo-"] { border-color: var(--color-primary-border); }
+.new-sale-page [class*="ring-indigo-"] { --tw-ring-color: var(--color-primary-border); }
+.new-sale-page [class*="hover:bg-indigo-"]:hover { background-color: var(--color-primary-soft); }
+.new-sale-page [class*="hover:border-indigo-"]:hover { border-color: var(--color-primary); }
+.new-sale-page [class*="hover:text-indigo-"]:hover { color: var(--color-primary-text); }
+.new-sale-page [class*="focus:border-indigo-"]:focus { border-color: var(--color-primary); }
+
+.new-sale-page [class*="bg-rose-"],
+.new-sale-page [class*="bg-red-"] { background-color: var(--color-danger-soft); }
+.new-sale-page [class*="text-rose-"],
+.new-sale-page [class*="text-red-"] { color: var(--color-danger-text); }
+.new-sale-page [class*="border-rose-"],
+.new-sale-page [class*="border-red-"] { border-color: var(--color-danger-border); }
+.new-sale-page [class*="ring-rose-"] { --tw-ring-color: var(--color-danger-border); }
+.new-sale-page [class*="hover:bg-rose-"]:hover,
+.new-sale-page [class*="hover:bg-red-"]:hover { background-color: var(--color-danger-soft); }
+.new-sale-page [class*="focus-visible:ring-rose-"]:focus-visible { --tw-ring-color: var(--color-danger); }
+
+.new-sale-page [class*="bg-amber-"] { background-color: var(--color-warning-soft); }
+.new-sale-page [class*="text-amber-"] { color: var(--color-warning-text); }
+.new-sale-page [class*="border-amber-"] { border-color: var(--color-warning-border); }
+.new-sale-page [class*="border-t-amber-"] { border-top-color: var(--color-warning-text); }
+
+@media (min-width: 1024px) {
+  .new-sale-page .sale-bill-actions { position: static; }
+}
+
+@media (max-width: 420px) {
+  .new-sale-page .sale-bill-total { padding-inline: 0.75rem; }
+  .new-sale-page .sale-bill-total .text-xl { font-size: 1.125rem; }
+  .new-sale-page .sale-bill-actions { padding: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

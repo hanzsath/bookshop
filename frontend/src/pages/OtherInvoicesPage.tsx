@@ -10,6 +10,7 @@ import EmptyState from '../components/ui/EmptyState';
 import Input from '../components/ui/Input';
 import Modal from '../components/ui/Modal';
 import PageHeader from '../components/ui/PageHeader';
+import './OtherInvoicesPages.css';
 import {
   IconChevronRight,
   IconDownload,
@@ -252,7 +253,7 @@ export default function OtherInvoicesPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="other-invoices-page space-y-5">
       <PageHeader
         title="Others Billing"
         subtitle="Search and review invoices for other customers and outlets."

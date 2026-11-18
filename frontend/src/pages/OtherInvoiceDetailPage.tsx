@@ -13,6 +13,7 @@ import type {
   OtherInvoiceVoidResponse,
 } from '../types/otherInvoice';
 import { IconChevronRight, IconWarning } from '../components/icons';
+import './OtherInvoicesPages.css';
 
 const currency = new Intl.NumberFormat('en-LK', {
   minimumFractionDigits: 2,
@@ -180,7 +181,7 @@ function OtherInvoiceDetailPageContent({ id }: { id?: string }) {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-5" aria-label="Loading invoice">
+      <div className="other-invoice-detail-page mx-auto max-w-6xl space-y-5" aria-label="Loading invoice">
         <div className="h-7 w-48 animate-pulse rounded bg-slate-200" />
         <div className="card h-32 animate-pulse bg-slate-100" />
         <div className="card h-80 animate-pulse bg-slate-100" />
@@ -190,7 +191,7 @@ function OtherInvoiceDetailPageContent({ id }: { id?: string }) {
 
   if (loadError || !invoice) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="other-invoice-detail-page mx-auto max-w-4xl space-y-4">
         <Link to="/other-invoices" className="inline-flex items-center gap-2 text-sm text-brand-700 hover:underline">
           <IconChevronRight size={14} className="rotate-180" />
           Back to invoices
@@ -212,7 +213,7 @@ function OtherInvoiceDetailPageContent({ id }: { id?: string }) {
   const totalQuantity = invoice.items.reduce((total, line) => total + line.quantity, 0);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="other-invoice-detail-page mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex min-w-0 items-center gap-2 text-sm text-slate-500" aria-label="Breadcrumb">
           <Link to="/other-invoices" className="hover:text-slate-900">Others Billing</Link>

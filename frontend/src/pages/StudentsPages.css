@@ -1,0 +1,50 @@
+.students-page,
+.student-create-page,
+.student-detail-page { min-width: 0; }
+
+.students-page .form-input,
+.students-page select,
+.student-create-page .form-input,
+.student-create-page select,
+.student-detail-page .form-input { min-height: var(--height-control); border-radius: var(--radius-control); }
+
+.students-page .card,
+.student-create-page .card,
+.student-detail-page .card { border-radius: var(--radius-card); }
+
+.students-page .overflow-x-auto,
+.student-detail-page .overflow-x-auto {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.students-page .table-base tbody tr,
+.student-detail-page .table-base tbody tr { transition: background-color var(--motion-fast) ease; }
+.students-page .table-base tbody tr:hover,
+.student-detail-page .table-base tbody tr:hover { background: var(--color-surface-muted); }
+
+.student-create-page .form-label { font-size: var(--font-size-label); }
+.student-create-page .btn-primary,
+.student-create-page .btn-secondary,
+.students-page .btn-primary,
+.student-detail-page .btn-primary,
+.student-detail-page .btn-secondary { min-height: var(--height-control); border-radius: var(--radius-control); }
+
+.students-page .student-status,
+.student-detail-page .student-status { white-space: nowrap; }
+
+.student-create-page [class*="text-red-"],
+.student-detail-page [class*="text-red-"] { color: var(--color-danger-text); }
+.student-create-page [class*="border-red-"],
+.student-detail-page [class*="border-red-"] { border-color: var(--color-danger-border); }
+.student-create-page [class*="bg-red-"],
+.student-detail-page [class*="bg-red-"] { background-color: var(--color-danger-soft); }
+
+@media (max-width: 480px) {
+  .students-page .student-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .students-page .table-base tbody tr,
+  .student-detail-page .table-base tbody tr { transition: none; }
+}
