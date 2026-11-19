@@ -26,6 +26,27 @@ import {
   PreviewSchema,
   selectExportColumns,
 } from './export-rules.js';
+import {
+  assertStudentMatrixFinancialAccess,
+  studentMatrixItemIdsQuery,
+  studentMatrixItemLabel,
+  studentMatrixSaleIdsQuery,
+  studentMatrixSaleWhere,
+  studentMatrixRowValues,
+  StudentMatrixInput,
+  StudentMatrixItem,
+  StudentMatrixPreviewSchema,
+  StudentMatrixSale,
+  StudentMatrixSelectionSchema,
+  STUDENT_MATRIX_MAX_ITEMS,
+  STUDENT_MATRIX_MAX_SALES,
+  STUDENT_MATRIX_PAGE_SIZE,
+  STUDENT_MATRIX_PREVIEW_SIZE,
+} from './student-matrix.js';
+import {
+  addStudentMatrixSheetRow,
+  configureStudentMatrixSheet,
+} from './student-matrix-workbook.js';
 
 const router = Router();
 
@@ -223,6 +244,72 @@ function orderedLineItems() {
   ];
 }
 
+async function loadStudentMatrixItems(
+  client: Prisma.TransactionClient,
+  input: StudentMatrixInput,
+): Promise<StudentMatrixItem[]> {
+  const itemIds = await client.$queryRaw<Array<{ itemId: string }>>(
+    studentMatrixItemIdsQuery(input),
+  );
+  if (itemIds.length > STUDENT_MATRIX_MAX_ITEMS) {
+    throw httpError(
+      `This matrix contains more than ${STUDENT_MATRIX_MAX_ITEMS} distinct items. Narrow the report or reduce the selected items.`,
+      400,
+    );
+  }
+  const records = await client.item.findMany({
+    where: { id: { in: itemIds.map(({ itemId }) => itemId) } },
+    select: { id: true, nameEn: true, nameSi: true },
+  });
+  return records
+    .map((item) => ({ ...item, nameSi: item.nameSi || null }))
+    .sort((left, right) =>
+      left.nameEn.localeCompare(right.nameEn) || left.id.localeCompare(right.id),
+    );
+}
+
+async function loadStudentMatrixPage(
+  client: Prisma.TransactionClient,
+  input: StudentMatrixInput,
+  offset: number,
+  limit: number,
+): Promise<StudentMatrixSale[]> {
+  const orderedIds = await client.$queryRaw<Array<{ id: string }>>(
+    studentMatrixSaleIdsQuery(input, limit, offset),
+  );
+  if (orderedIds.length === 0) return [];
+  const records = await client.sale.findMany({
+    where: { id: { in: orderedIds.map(({ id }) => id) } },
+    select: {
+      id: true,
+      saleNumber: true,
+      completedAt: true,
+      grandTotal: true,
+      student: { select: { studentNumber: true, barcode: true } },
+      items: {
+        where: { itemId: { in: input.selectedItemIds } },
+        select: { itemId: true, quantity: true },
+      },
+    },
+  });
+  const recordsById = new Map(records.map((sale) => [sale.id, sale]));
+  const sales = orderedIds.flatMap(({ id }) => {
+    const sale = recordsById.get(id);
+    return sale ? [{
+      id: sale.id,
+      studentNumber: sale.student.studentNumber,
+      studentBarcode: sale.student.barcode,
+      saleNumber: sale.saleNumber,
+      saleDate: sale.completedAt,
+      totalPrice: Number(sale.grandTotal),
+      items: sale.items,
+    }] : [];
+  });
+  // The SQL page is globally ordered before LIMIT/OFFSET. Restoring ID order
+  // here keeps the nested sale relations aligned without re-sorting a batch.
+  return sales;
+}
+
 router.get(
   '/company-sales/options',
   validate(CompanyQuerySchema, 'query'),
@@ -304,6 +391,153 @@ router.post(
       rows,
       hasMore: input.offset + rows.length < itemCount,
     });
+  }),
+);
+
+router.post(
+  '/company-sales/student-matrix/preview',
+  validate(StudentMatrixPreviewSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const input = req.body as z.infer<typeof StudentMatrixPreviewSchema>;
+    const context = await loadCompanyContext(req, input.companyId);
+    assertStudentMatrixFinancialAccess(context.canViewFinance);
+    await validateSelectedItems(input.selectedItemIds);
+
+    const where = studentMatrixSaleWhere(input);
+    const [saleCount, items] = await Promise.all([
+      prisma.sale.count({ where }),
+      loadStudentMatrixItems(prisma, input),
+    ]);
+    if (saleCount > STUDENT_MATRIX_MAX_SALES) {
+      throw httpError(
+        `This matrix exceeds the supported limit of ${STUDENT_MATRIX_MAX_SALES.toLocaleString()} sales. Select a shorter date range or fewer items.`,
+        400,
+      );
+    }
+    const page = await loadStudentMatrixPage(
+      prisma,
+      input,
+      input.offset,
+      STUDENT_MATRIX_PREVIEW_SIZE,
+    );
+    const itemIds = items.map(({ id }) => id);
+    const rows = page.map((sale) => {
+      const values = studentMatrixRowValues(sale, itemIds);
+      return {
+        id: sale.id,
+        studentNumber: sale.studentNumber,
+        studentBarcode: sale.studentBarcode,
+        quantities: Object.fromEntries(
+          items.map((item, index) => [item.id, values[index + 2]]),
+        ),
+        totalPrice: sale.totalPrice,
+        saleNumber: sale.saleNumber,
+        saleDate: sale.saleDate,
+      };
+    });
+
+    res.json({
+      company: context.company,
+      from: input.from,
+      to: input.to,
+      saleCount,
+      itemCount: items.length,
+      items: items.map((item) => ({ id: item.id, label: studentMatrixItemLabel(item) })),
+      rows,
+      offset: input.offset,
+      limit: STUDENT_MATRIX_PREVIEW_SIZE,
+      hasMore: input.offset + rows.length < saleCount,
+    });
+  }),
+);
+
+router.post(
+  '/company-sales/student-matrix/download',
+  reportExportConcurrencyLimit,
+  validate(StudentMatrixSelectionSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const input = req.body as StudentMatrixInput;
+    const context = await loadCompanyContext(req, input.companyId);
+    assertStudentMatrixFinancialAccess(context.canViewFinance);
+    await validateSelectedItems(input.selectedItemIds);
+
+    const directory = await mkdtemp(join(tmpdir(), 'bookshop-student-matrix-'));
+    const file = join(directory, 'student-matrix.xlsx');
+    let output: WriteStream | undefined;
+    let outputError: Error | undefined;
+    try {
+      const result = await prisma.$transaction(async (tx) => {
+        const [saleCount, items] = await Promise.all([
+          tx.sale.count({ where: studentMatrixSaleWhere(input) }),
+          loadStudentMatrixItems(tx, input),
+        ]);
+        if (saleCount === 0) return { written: false as const };
+        if (saleCount > STUDENT_MATRIX_MAX_SALES) {
+          throw httpError(
+            `This matrix exceeds the supported limit of ${STUDENT_MATRIX_MAX_SALES.toLocaleString()} sales. Select a shorter date range or fewer items.`,
+            400,
+          );
+        }
+
+        output = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+        output.on('error', (error) => { outputError = error; });
+        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+          stream: output,
+          useStyles: true,
+          useSharedStrings: false,
+        });
+        workbook.creator = 'Bookshop Management';
+        workbook.created = new Date();
+        const sheet = workbook.addWorksheet('Student Item Matrix', {
+          views: [{ state: 'frozen', ySplit: 4 }],
+        });
+        configureStudentMatrixSheet(sheet as unknown as ExcelJS.Worksheet, context.company, input, items);
+
+        let offset = 0;
+        let dataRow = 0;
+        while (offset < saleCount) {
+          if (outputError) throw outputError;
+          const sales = await loadStudentMatrixPage(
+            tx,
+            input,
+            offset,
+            STUDENT_MATRIX_PAGE_SIZE,
+          );
+          if (sales.length === 0) break;
+          for (const sale of sales) {
+            if (outputError) throw outputError;
+            addStudentMatrixSheetRow(sheet as unknown as ExcelJS.Worksheet, sale, items, dataRow);
+            dataRow += 1;
+          }
+          offset += sales.length;
+        }
+
+        if (dataRow !== saleCount) {
+          throw httpError('The report data changed while the matrix was being prepared. Retry the export.', 409);
+        }
+        if (outputError) throw outputError;
+        sheet.commit();
+        await workbook.commit();
+        return { written: true as const };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
+
+      if (!result.written) {
+        return res.status(404).json({
+          error: 'No completed sales matched the selected items and date range.',
+        });
+      }
+      const safeCompanyName = context.company.name.replace(/[^a-zA-Z0-9]+/g, '-');
+      const filename = `${safeCompanyName || context.company.code}_Student_Item_Matrix_${input.from}_to_${input.to}.xlsx`;
+      await new Promise<void>((resolve, reject) => {
+        res.download(file, filename, (error) => error ? reject(error) : resolve());
+      });
+    } finally {
+      if (output) {
+        output.destroy();
+        await finished(output).catch(() => undefined);
+      }
+      await rm(directory, { recursive: true, force: true });
+    }
   }),
 );
 

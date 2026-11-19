@@ -17,6 +17,7 @@ import {
 import '../styles/ExportsPage.css';
 
 type DatePreset = 'today' | 'this_week' | 'this_month' | 'last_month' | 'custom';
+type ExportFormat = 'detailed' | 'studentMatrix';
 type ExportColumn =
   | 'saleNumber'
   | 'completedAt'
@@ -69,6 +70,27 @@ interface SalesPreview {
   offset: number;
   limit: number;
   rows: PreviewRow[];
+  hasMore: boolean;
+}
+
+interface StudentMatrixPreview {
+  company: { id: string; code: string; name: string };
+  from: string;
+  to: string;
+  saleCount: number;
+  itemCount: number;
+  items: Array<{ id: string; label: string }>;
+  rows: Array<{
+    id: string;
+    studentNumber: string;
+    studentBarcode: string | null;
+    quantities: Record<string, number>;
+    totalPrice: number;
+    saleNumber: string;
+    saleDate: string | null;
+  }>;
+  offset: number;
+  limit: number;
   hasMore: boolean;
 }
 
@@ -217,13 +239,24 @@ async function downloadExcel(payload: {
   to: string;
   selectedItemIds: string[];
   columns: ExportColumn[];
-}): Promise<void> {
-  const response = await fetch('/api/exports/company-sales/download', {
+}, format: ExportFormat = 'detailed'): Promise<void> {
+  const response = await fetch(
+    format === 'studentMatrix'
+      ? '/api/exports/company-sales/student-matrix/download'
+      : '/api/exports/company-sales/download', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+      body: JSON.stringify(format === 'studentMatrix'
+        ? {
+            companyId: payload.companyId,
+            from: payload.from,
+            to: payload.to,
+            selectedItemIds: payload.selectedItemIds,
+          }
+        : payload),
+    },
+  );
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -233,7 +266,7 @@ async function downloadExcel(payload: {
   const blob = await response.blob();
   const disposition = response.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename="?([^"]+)"?/);
-  const filename = match?.[1] || `company-sales-${payload.from}-to-${payload.to}.xlsx`;
+  const filename = match?.[1] || `${format === 'studentMatrix' ? 'student-item-matrix' : 'company-sales'}-${payload.from}-to-${payload.to}.xlsx`;
 
   const blobUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -254,6 +287,7 @@ export default function ExportsPage() {
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [datePreset, setDatePreset] = useState<DatePreset>('this_month');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('detailed');
   const [items, setItems] = useState<ExportItem[]>([]);
   const [itemQuery, setItemQuery] = useState('');
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -264,6 +298,7 @@ export default function ExportsPage() {
   const [optionsRefresh, setOptionsRefresh] = useState(0);
   const [optionsCompanyId, setOptionsCompanyId] = useState('');
   const [preview, setPreview] = useState<SalesPreview | null>(null);
+  const [matrixPreview, setMatrixPreview] = useState<StudentMatrixPreview | null>(null);
   const [previewCriteriaKey, setPreviewCriteriaKey] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -294,6 +329,7 @@ export default function ExportsPage() {
     companyId: active?.id ?? '',
     from,
     to,
+    format: exportFormat,
     selectedItemIds: [...selectedItemIds].sort(),
     columns: [...columns].sort(),
   });
@@ -334,6 +370,7 @@ export default function ExportsPage() {
       if (cancelled) return;
       setItems(result.items);
       setCanViewFinance(result.canViewFinance);
+      if (!result.canViewFinance) setExportFormat('detailed');
       setOptionsCompanyId(active.id);
       setColumns((current) =>
         result.canViewFinance
@@ -357,6 +394,7 @@ export default function ExportsPage() {
 
   useEffect(() => {
     setPreview(null);
+    setMatrixPreview(null);
     setPreviewCriteriaKey('');
   }, [criteriaKey]);
 
@@ -472,17 +510,60 @@ export default function ExportsPage() {
     }
   }
 
+  async function loadStudentMatrixPreview(offset = 0) {
+    if (
+      previewRequestLock.current ||
+      !active ||
+      invalidRange ||
+      !optionsReady ||
+      !canViewFinance ||
+      selectedItemIds.length === 0
+    ) return;
+
+    previewRequestLock.current = true;
+    setPreviewLoading(true);
+    if (offset === 0) {
+      setPreview(null);
+      setMatrixPreview(null);
+      setPreviewCriteriaKey('');
+    }
+    const requestCriteriaKey = criteriaKey;
+    try {
+      const result = await api.post<StudentMatrixPreview>(
+        '/exports/company-sales/student-matrix/preview',
+        { companyId: active.id, from, to, selectedItemIds, offset },
+      );
+      if (criteriaKeyRef.current !== requestCriteriaKey) return;
+      if (offset === 0) {
+        setMatrixPreview(result);
+      } else {
+        setMatrixPreview((current) => current
+          ? { ...result, rows: [...current.rows, ...result.rows] }
+          : result);
+      }
+      setPreviewCriteriaKey(requestCriteriaKey);
+      if (result.saleCount === 0) {
+        toast.toast('info', 'No completed sales matched the selected items and period.');
+      }
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load matrix preview');
+    } finally {
+      previewRequestLock.current = false;
+      setPreviewLoading(false);
+    }
+  }
+
   async function handleDownload() {
     if (
       downloadLock.current ||
       !active ||
-      !preview ||
+      (exportFormat === 'detailed' ? !preview : !matrixPreview) ||
       !optionsReady ||
       previewCriteriaKey !== criteriaKey ||
-      preview.itemCount === 0 ||
+      (exportFormat === 'detailed' ? preview?.itemCount === 0 : matrixPreview?.saleCount === 0) ||
       invalidRange ||
       selectedItemIds.length === 0 ||
-      columns.length === 0 ||
+      (exportFormat === 'detailed' && columns.length === 0) ||
       previewLoading
     ) {
       return;
@@ -497,7 +578,7 @@ export default function ExportsPage() {
         to,
         selectedItemIds,
         columns,
-      });
+      }, exportFormat);
       toast.success('Sales Excel file downloaded.');
     } catch (error: unknown) {
       toast.error(
@@ -550,6 +631,46 @@ export default function ExportsPage() {
         <span className="exports-company-hint">
           Change this in the company selector above
         </span>
+      </section>
+
+      <section className="exports-panel" aria-labelledby="exports-format-title">
+        <div className="exports-section-heading">
+          <div>
+            <h2 id="exports-format-title">Export format</h2>
+            <p>Choose the layout for the Excel workbook.</p>
+          </div>
+        </div>
+        <div className="exports-column-options">
+          <label className={`exports-column-option ${exportFormat === 'detailed' ? 'is-selected' : ''}`}>
+            <input
+              type="radio"
+              name="sales-export-format"
+              checked={exportFormat === 'detailed'}
+              onChange={() => setExportFormat('detailed')}
+            />
+            <span className="exports-checkbox-mark">{exportFormat === 'detailed' && <IconCheck size={13} />}</span>
+            <span>Detailed item lines</span>
+          </label>
+          <label className={`exports-column-option ${exportFormat === 'studentMatrix' ? 'is-selected' : ''} ${!canViewFinance ? 'opacity-50' : ''}`}>
+            <input
+              type="radio"
+              name="sales-export-format"
+              checked={exportFormat === 'studentMatrix'}
+              disabled={!canViewFinance}
+              onChange={() => setExportFormat('studentMatrix')}
+            />
+            <span className="exports-checkbox-mark">{exportFormat === 'studentMatrix' && <IconCheck size={13} />}</span>
+            <span>Student-Wise Item Matrix</span>
+          </label>
+        </div>
+        {exportFormat === 'studentMatrix' && (
+          <p className="exports-inline-hint">
+            Completed sales only; voided sales are excluded. Total Price requires Finance access. Selected items define the matrix columns and matching sales.
+          </p>
+        )}
+        {!canViewFinance && (
+          <p className="exports-inline-hint">The Student-Wise Item Matrix includes sale totals and requires Finance access.</p>
+        )}
       </section>
 
       {!companyLoading && !active && (
@@ -750,7 +871,7 @@ export default function ExportsPage() {
         )}
       </section>
 
-      <section className="exports-panel" aria-labelledby="exports-columns-title">
+      {exportFormat === 'detailed' && <section className="exports-panel" aria-labelledby="exports-columns-title">
         <div className="exports-section-heading">
           <div>
             <span className="exports-step">03</span>
@@ -818,7 +939,7 @@ export default function ExportsPage() {
             Select at least one column before previewing or exporting.
           </p>
         )}
-      </section>
+      </section>}
 
       <section className="exports-preview-actions">
         <div>
@@ -835,20 +956,20 @@ export default function ExportsPage() {
             !active ||
             invalidRange ||
             selectedItemIds.length === 0 ||
-            columns.length === 0 ||
+            (exportFormat === 'detailed' && columns.length === 0) ||
             optionsLoading ||
             optionsError ||
             !optionsReady ||
             previewLoading ||
             companyLoading
           }
-          onClick={() => void loadPreview()}
+          onClick={() => void (exportFormat === 'studentMatrix' ? loadStudentMatrixPreview() : loadPreview())}
         >
-          {previewLoading ? 'Loading preview…' : 'Preview sales'}
+          {previewLoading ? 'Loading preview…' : exportFormat === 'studentMatrix' ? 'Preview matrix' : 'Preview sales'}
         </button>
       </section>
 
-      {preview && previewCriteriaKey === criteriaKey && (
+      {exportFormat === 'detailed' && preview && previewCriteriaKey === criteriaKey && (
         <section className="exports-preview-section" aria-label="Sales export preview">
           <div className="exports-preview-summary">
             <div><span>Company</span><strong>{preview.company.name}</strong></div>
@@ -929,6 +1050,82 @@ export default function ExportsPage() {
                     columns.length === 0 ||
                     preview.itemCount === 0
                   }
+                  onClick={() => void handleDownload()}
+                >
+                  <IconDownload size={16} />
+                  {downloading ? 'Preparing Excel…' : 'Download Excel (.xlsx)'}
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {exportFormat === 'studentMatrix' && matrixPreview && previewCriteriaKey === criteriaKey && (
+        <section className="exports-preview-section" aria-label="Student-Wise Item Matrix preview">
+          <div className="exports-preview-summary">
+            <div><span>Company</span><strong>{matrixPreview.company.name}</strong></div>
+            <div><span>Reporting period</span><strong>{formatRange(matrixPreview.from, matrixPreview.to)}</strong></div>
+            <div><span>Completed sales</span><strong>{matrixPreview.saleCount.toLocaleString()}</strong></div>
+            <div><span>Item columns</span><strong>{matrixPreview.itemCount.toLocaleString()}</strong></div>
+            <div><span>Voided sales</span><strong>Excluded</strong></div>
+          </div>
+          {matrixPreview.saleCount === 0 ? (
+            <div className="exports-empty-match">
+              <EmptyState
+                icon={<IconReceipt size={28} />}
+                title="No matching sales found"
+                description="No completed sales included the selected items during this reporting period."
+              />
+            </div>
+          ) : (
+            <>
+              <div className="exports-preview-table-wrap">
+                <table className="exports-preview-table">
+                  <thead><tr>
+                    <th>Student Number</th><th>Student Barcode</th>
+                    {matrixPreview.items.map((item) => <th key={item.id}>{item.label}</th>)}
+                    <th>Total Price</th><th>Sale Number</th><th>Sale Date</th>
+                  </tr></thead>
+                  <tbody>{matrixPreview.rows.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.studentNumber}</td>
+                      <td>{row.studentBarcode || '—'}</td>
+                      {matrixPreview.items.map((item) => (
+                        <td key={item.id} className={row.quantities[item.id] === 0 ? 'bg-slate-100 text-slate-500' : ''}>
+                          {row.quantities[item.id] ?? 0}
+                        </td>
+                      ))}
+                      <td>{money(row.totalPrice)}</td>
+                      <td>{row.saleNumber}</td>
+                      <td>{row.saleDate ? new Date(row.saleDate).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }) : '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+              <div className="exports-preview-footer">
+                <span>Showing {matrixPreview.rows.length.toLocaleString()} of {matrixPreview.saleCount.toLocaleString()} sales</span>
+                {matrixPreview.hasMore && (
+                  <button
+                    type="button"
+                    className="exports-secondary-button"
+                    disabled={previewLoading}
+                    onClick={() => void loadStudentMatrixPreview(matrixPreview.rows.length)}
+                  >
+                    {previewLoading ? 'Loading…' : 'Load more'}
+                  </button>
+                )}
+              </div>
+              <div className="exports-download-panel">
+                <div>
+                  <strong>Ready to export?</strong>
+                  <p>{formatRange(from, to)} · {matrixPreview.itemCount} item columns</p>
+                  <p>{matrixPreview.saleCount.toLocaleString()} completed sales · voided sales excluded</p>
+                </div>
+                <button
+                  type="button"
+                  className="exports-primary-button"
+                  disabled={downloading || previewLoading || !optionsReady || !active || matrixPreview.saleCount === 0}
                   onClick={() => void handleDownload()}
                 >
                   <IconDownload size={16} />
