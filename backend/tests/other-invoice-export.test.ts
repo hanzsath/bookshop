@@ -390,6 +390,7 @@ test('seven-item English-only PDF keeps stored totals together on page one', asy
   assert.ok(text.includes('920.00'));
   assert.ok(text.includes('Discount (15.00%)'));
   assert.ok(text.includes('138.00'));
+  assert.ok(!text.includes(`"${String.fromCharCode(0x12)} Rs. 138.00`));
   assert.ok(text.includes('Grand total'));
   assert.ok(text.includes('782.00'));
   assert.ok(text.includes('Account number:'));
