@@ -26,6 +26,7 @@ import {
   getStudentBillingDisabledItems,
   packingChargeSchema,
 } from './sale-rules.js';
+import { saleRecordOrderQuery } from './sale-record-order.js';
 
 const router = Router();
 router.use(authenticate);
@@ -602,17 +603,14 @@ router.get(
       ...(status === 'all' ? {} : { status }),
     };
 
-    const [sales, total, statusGroups] = await Promise.all([
-      prisma.sale.findMany({
-        where,
-        include: {
-          student: { include: { company: true } },
-          items: { include: { item: true } },
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: limit,
-        skip: offset,
-      }),
+    const [orderedIds, total, statusGroups] = await Promise.all([
+      prisma.$queryRaw<Array<{ id: string }>>(saleRecordOrderQuery({
+        companyId,
+        studentId,
+        status,
+        limit,
+        offset,
+      })),
       prisma.sale.count({ where }),
       prisma.sale.groupBy({
         by: ['status'],
@@ -624,6 +622,19 @@ router.get(
         _sum: { grandTotal: true },
       }),
     ]);
+
+    const salesById = await prisma.sale.findMany({
+      where: { id: { in: orderedIds.map(({ id }) => id) } },
+      include: {
+        student: { include: { company: true } },
+        items: { include: { item: true } },
+      },
+    });
+    const salesByIdMap = new Map(salesById.map((sale) => [sale.id, sale]));
+    const sales = orderedIds.flatMap(({ id }) => {
+      const sale = salesByIdMap.get(id);
+      return sale ? [sale] : [];
+    });
 
     const counts = {
       all: statusGroups.reduce((totalCount, group) => totalCount + group._count._all, 0),
