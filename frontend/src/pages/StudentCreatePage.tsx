@@ -97,7 +97,7 @@ export default function StudentCreatePage() {
             Student identification
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Student number and barcode must be unique within this company.
+            Student number must be unique within this company. Barcode numbers may be reused.
           </p>
         </div>
 

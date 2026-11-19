@@ -115,7 +115,7 @@ interface StudentIdentityQuery {
       where: {
         companyId: string;
         id: { not: string };
-        OR: Array<{ studentNumber: string } | { barcode: string }>;
+        studentNumber: string;
       };
       select: { id: true };
     }): Promise<{ id: string } | null>;
@@ -128,24 +128,20 @@ export async function assertStudentIdentityAvailable(
     companyId: string;
     studentId: string;
     studentNumber: string;
-    barcode: string | null;
   },
 ): Promise<void> {
   const duplicate = await tx.student.findFirst({
     where: {
       companyId: input.companyId,
       id: { not: input.studentId },
-      OR: [
-        { studentNumber: input.studentNumber },
-        ...(input.barcode ? [{ barcode: input.barcode }] : []),
-      ],
+      studentNumber: input.studentNumber,
     },
     select: { id: true },
   });
 
   if (duplicate) {
     throw new SaleEditValidationError(
-      'Student number or barcode already exists in this company.',
+      'Student number already exists in this company.',
       409,
     );
   }

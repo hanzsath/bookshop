@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
+import { selectStudentLookupMatch } from '../lib/student-lookup';
 import './NewSalePage.css';
 import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
 import { useAuth } from '../lib/auth';
@@ -72,9 +73,9 @@ function getCreateError(reason: unknown): string {
   if (
     failure.status === 409 &&
     typeof failure.message === 'string' &&
-    /student number or barcode already exists/i.test(failure.message)
+    /student number already exists/i.test(failure.message)
   ) {
-    return 'That student number or barcode is already in use for this company.';
+    return 'That student number is already in use for this company. Select the existing student instead of creating a duplicate.';
   }
   if (failure.status === 400) {
     return 'Please check the sale details and try again.';
@@ -100,6 +101,7 @@ export default function NewSalePage() {
 
   const [existingSearch, setExistingSearch] = useState('');
   const [existingResults, setExistingResults] = useState<Student[]>([]);
+  const [existingResultTotal, setExistingResultTotal] = useState(0);
   const [existingSelected, setExistingSelected] =
     useState<Student | null>(null);
   const [studentSearchLoading, setStudentSearchLoading] = useState(false);
@@ -256,6 +258,7 @@ export default function NewSalePage() {
     setExistingSelected(null);
     setExistingSearch('');
     setExistingResults([]);
+    setExistingResultTotal(0);
     setStudentSearchLoading(false);
     setErr(null);
     setStudentAttempted(false);
@@ -284,6 +287,7 @@ export default function NewSalePage() {
 
     if (mode !== 'existing' || !active || query.length === 0) {
       setExistingResults([]);
+      setExistingResultTotal(0);
       setStudentSearchLoading(false);
       return;
     }
@@ -294,16 +298,18 @@ export default function NewSalePage() {
       setStudentSearchLoading(true);
 
       try {
-        const result = await api.get<{ items: Student[] }>(
-          `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(query)}&limit=10`,
+        const result = await api.get<{ items: Student[]; total: number }>(
+          `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(query)}&limit=100&offset=0`,
         );
 
         if (!cancelled) {
           setExistingResults(result.items);
+          setExistingResultTotal(result.total);
         }
       } catch {
         if (!cancelled) {
           setExistingResults([]);
+          setExistingResultTotal(0);
         }
       } finally {
         if (!cancelled) {
@@ -317,6 +323,25 @@ export default function NewSalePage() {
       window.clearTimeout(timer);
     };
   }, [existingSearch, mode, active?.id]);
+
+  async function loadMoreStudents() {
+    if (!active || studentSearchLoading || existingResults.length >= existingResultTotal) return;
+    const searchAtRequest = existingSearch.trim();
+    setStudentSearchLoading(true);
+    try {
+      const result = await api.get<{ items: Student[]; total: number }>(
+        `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(searchAtRequest)}&limit=100&offset=${existingResults.length}`,
+      );
+      if (existingSearch.trim() === searchAtRequest) {
+        setExistingResults((current) => [...current, ...result.items]);
+        setExistingResultTotal(result.total);
+      }
+    } catch {
+      setErr('Unable to load more matching students. Try the search again.');
+    } finally {
+      setStudentSearchLoading(false);
+    }
+  }
 
   // --------------------------------------------------
   // Derived values
@@ -490,6 +515,7 @@ export default function NewSalePage() {
     setExistingSelected(null);
     setExistingSearch('');
     setExistingResults([]);
+    setExistingResultTotal(0);
 
     setNewStudent({
       studentNumber: '',
@@ -955,9 +981,11 @@ export default function NewSalePage() {
                         placeholder="Student number, barcode or name..."
                         autoComplete="off"
                         value={existingSearch}
-                        onChange={(event) =>
-                          setExistingSearch(event.target.value)
-                        }
+                        onChange={(event) => {
+                          setExistingSearch(event.target.value);
+                          setExistingResults([]);
+                          setExistingResultTotal(0);
+                        }}
                       />
                     </div>
 
@@ -979,6 +1007,11 @@ export default function NewSalePage() {
 
                     {existingResults.length > 0 && (
                       <div className="sale-student-results max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1" role="group" aria-label="Matching students">
+                        {existingResultTotal > 1 && (
+                          <p className="px-3 py-2 text-xs text-slate-500">
+                            {existingResultTotal} matches. Choose by student number and name.
+                          </p>
+                        )}
 
                         {existingResults.map((student) => (
                           <button
@@ -986,8 +1019,11 @@ export default function NewSalePage() {
                             type="button"
                             className="sale-student-result flex min-h-14 w-full items-center gap-3 rounded-lg p-3 text-left transition hover:bg-indigo-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             onClick={() => {
-                              setExistingSelected(student);
+                              const selected = selectStudentLookupMatch(existingResults, student.id);
+                              if (!selected) return;
+                              setExistingSelected(selected);
                               setExistingResults([]);
+                              setExistingResultTotal(0);
                               setExistingSearch('');
                               setErr(null);
                             }}
@@ -1014,6 +1050,17 @@ export default function NewSalePage() {
                             />
                           </button>
                         ))}
+
+                        {existingResults.length < existingResultTotal && (
+                          <button
+                            type="button"
+                            onClick={() => void loadMoreStudents()}
+                            disabled={studentSearchLoading}
+                            className="min-h-10 w-full rounded-lg px-3 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                          >
+                            {studentSearchLoading ? 'Loading…' : 'Load more matches'}
+                          </button>
+                        )}
 
                       </div>
                     )}

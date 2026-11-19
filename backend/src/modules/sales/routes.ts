@@ -27,6 +27,8 @@ import {
   packingChargeSchema,
 } from './sale-rules.js';
 import { saleRecordOrderQuery } from './sale-record-order.js';
+import { findStudentNumberConflict } from '../students/student-identity.js';
+import { SaleStudentSchema } from './sale-student-schema.js';
 
 const router = Router();
 router.use(authenticate);
@@ -89,22 +91,7 @@ const CreateSaleSchema = BaseSaleSchema.extend({
 });
 
 const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
-  student: z.discriminatedUnion('mode', [
-    z.object({
-      mode: z.literal('existing'),
-      studentId: z.string().uuid(),
-    }),
-    z.object({
-      mode: z.literal('new'),
-      studentNumber: z.string().trim().min(1).max(50),
-      barcode: z.string().trim().min(1).max(100),
-      fullName: z.string().trim().max(200).optional().default(''),
-      phone: z.string().max(30).optional().nullable(),
-      email: z.string().email().max(254).optional().nullable().or(z.literal('')),
-      address: z.string().optional().nullable(),
-      notes: z.string().optional().nullable(),
-    }),
-  ]),
+  student: SaleStudentSchema,
 });
 
 const SaleIdSchema = z.object({ id: z.string().uuid() });
@@ -535,6 +522,17 @@ router.post(
           }
 
           try {
+            const duplicate = await findStudentNumberConflict(tx, {
+              companyId,
+              studentNumber: student.studentNumber,
+            });
+            if (duplicate) {
+              throw Object.assign(
+                new Error('Student number already exists for this company. Select the existing student if this is their record.'),
+                { status: 409 },
+              );
+            }
+
             const created = await tx.student.create({
               data: {
                 companyId,
@@ -551,7 +549,7 @@ router.post(
           } catch (e: any) {
             if (e.code === 'P2002') {
               throw Object.assign(
-                new Error('Student number or barcode already exists for this company.'),
+                new Error('Student number already exists for this company. Select the existing student if this is their record.'),
                 { status: 409 },
               );
             }
@@ -736,7 +734,6 @@ router.patch(
           companyId: existing.companyId,
           studentId: existing.studentId,
           studentNumber: nextStudentNumber,
-          barcode: nextBarcode,
         });
 
         const requestedLines =
@@ -922,7 +919,7 @@ router.patch(
         error.code === 'P2002'
       ) {
         return res.status(409).json({
-          error: 'Student number or barcode already exists in this company.',
+          error: 'Student number already exists in this company.',
         });
       }
 

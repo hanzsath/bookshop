@@ -151,16 +151,16 @@ test('student uniqueness checks stay scoped to the company and exclude the curre
     companyId: 'company-id',
     studentId: 'student-id',
     studentNumber: '0012',
-    barcode: 'BC-12',
   });
   assert.deepEqual(queries[0], {
     where: {
       companyId: 'company-id',
       id: { not: 'student-id' },
-      OR: [{ studentNumber: '0012' }, { barcode: 'BC-12' }],
+      studentNumber: '0012',
     },
     select: { id: true },
   });
+  assert.equal('barcode' in (queries[0] as { where: Record<string, unknown> }).where, false);
 
   await assert.rejects(
     assertStudentIdentityAvailable({
@@ -171,11 +171,22 @@ test('student uniqueness checks stay scoped to the company and exclude the curre
       companyId: 'company-id',
       studentId: 'student-id',
       studentNumber: '0012',
-      barcode: null,
     }),
     (error: unknown) =>
       error instanceof SaleEditValidationError && error.status === 409,
   );
+});
+
+test('sale edit permits a reused barcode when the student number is unique', async () => {
+  await assert.doesNotReject(() => assertStudentIdentityAvailable({
+    student: {
+      async findFirst() { return null; },
+    },
+  }, {
+    companyId: 'company-id',
+    studentId: 'student-id',
+    studentNumber: '0012',
+  }));
 });
 
 test('sale edit revision is stable for item order but changes with saved state', () => {

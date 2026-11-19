@@ -41,7 +41,6 @@ model Student {
   sales   Sale[]
 
   @@unique([companyId, studentNumber])
-  @@unique([companyId, barcode], map: "uq_student_barcode_per_company")
   @@index([fullName])
   @@index([companyId])
   @@map("students")

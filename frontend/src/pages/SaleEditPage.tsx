@@ -67,8 +67,8 @@ function getUpdateError(reason: unknown): { status?: number; message: string } {
     : typeof failure.message === 'string'
       ? failure.message
       : '';
-  const message = /student number or barcode already exists/i.test(apiMessage)
-    ? 'That student number or barcode is already in use for this company.'
+  const message = /student number already exists/i.test(apiMessage)
+    ? 'That student number is already in use for this company.'
     : failure.status === 403
       ? 'You do not have permission to edit this sale.'
       : failure.status === 400

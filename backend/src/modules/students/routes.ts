@@ -8,6 +8,7 @@ import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
+import { findStudentNumberConflict } from './student-identity.js';
 
 const router = Router();
 router.use(authenticate);
@@ -138,6 +139,14 @@ router.post(
 
     try {
       const student = await prisma.$transaction(async (tx) => {
+        const duplicate = await findStudentNumberConflict(tx, {
+          companyId,
+          studentNumber: studentNumber.trim(),
+        });
+        if (duplicate) {
+          return null;
+        }
+
         const student = await tx.student.create({
           data: {
             companyId,
@@ -168,11 +177,17 @@ router.post(
         return student;
       });
 
+      if (!student) {
+        return res.status(409).json({
+          error: 'Student number already exists in this company.',
+        });
+      }
+
       res.status(201).json(student);
     } catch (e: any) {
       if (e.code === 'P2002') {
         return res.status(409).json({
-          error: 'Student number or barcode already exists in this company.',
+          error: 'Student number already exists in this company.',
         });
       }
       throw e;
@@ -250,41 +265,16 @@ router.patch(
       req.body.studentNumber !== undefined &&
       req.body.studentNumber.trim() !== existing.studentNumber
     ) {
-      const duplicate = await prisma.student.findFirst({
-        where: {
-          companyId: existing.companyId,
-          studentNumber: req.body.studentNumber.trim(),
-          NOT: { id },
-        },
+      const duplicate = await findStudentNumberConflict(prisma, {
+        companyId: existing.companyId,
+        studentNumber: req.body.studentNumber.trim(),
+        excludeStudentId: id,
       });
 
       if (duplicate) {
         return res.status(409).json({
           error: 'Student number already exists in this company.',
         });
-      }
-    }
-
-    // Barcode is optional for legacy records, but unique when provided.
-    if (req.body.barcode !== undefined) {
-      const barcode = req.body.barcode?.trim() || null;
-
-      if (barcode !== existing.barcode) {
-        if (barcode) {
-          const duplicate = await prisma.student.findFirst({
-            where: {
-              companyId: existing.companyId,
-              barcode,
-              NOT: { id },
-            },
-          });
-
-          if (duplicate) {
-            return res.status(409).json({
-              error: 'Barcode already exists in this company.',
-            });
-          }
-        }
       }
     }
 
@@ -328,7 +318,7 @@ router.patch(
 
       if (e.code === 'P2002') {
         return res.status(409).json({
-          error: 'Student number or barcode already exists in this company.',
+          error: 'Student number already exists in this company.',
         });
       }
 
