@@ -93,28 +93,57 @@ function findRowByValue(worksheet: ExcelJS.Worksheet, value: unknown): ExcelJS.R
 
 function getPdfPageText(pdf: Buffer): string[] {
   const source = pdf.toString('latin1');
+  const objects = new Map<number, string>();
+  for (const match of source.matchAll(/(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/g)) {
+    objects.set(Number(match[1]), match[2]);
+  }
+
+  const objectStream = (id: number): Buffer => {
+    const body = objects.get(id);
+    assert.ok(body, `PDF object ${id} should exist`);
+    const stream = body.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
+    assert.ok(stream, `PDF object ${id} should contain a stream`);
+    const offset = source.indexOf(stream[1], source.indexOf(`${id} 0 obj`));
+    return inflateSync(pdf.subarray(offset, offset + Buffer.byteLength(stream[1], 'latin1')));
+  };
+
   const pages = [...source.matchAll(
     /\/Type \/Page\r?\n\/Parent \d+ 0 R\r?\n\/MediaBox \[[^\]]+\]\r?\n\/Contents(?:\s+\[([^\]]+)\]|\s+(\d+) 0 R)/g,
   )];
-
   return pages.map((page) => {
     const ids = (page[1]?.match(/\d+ 0 R/g) ?? [page[2] ? `${page[2]} 0 R` : ''])
       .map((reference) => Number.parseInt(reference, 10));
     return ids.map((id) => {
-      const objectOffset = source.indexOf(`${id} 0 obj`);
-      const streamOffset = source.indexOf('stream\n', objectOffset);
-      const endOffset = source.indexOf('endstream', streamOffset);
-      assert.ok(objectOffset >= 0 && streamOffset >= 0 && endOffset >= 0);
-      const start = streamOffset + 'stream\n'.length;
-      const compressed = pdf.subarray(start, endOffset);
-      const content = inflateSync(compressed);
-      return [...content.toString('latin1').matchAll(/\[((?:.|\r|\n)*?)\]\s*TJ/g)]
+      const content = objectStream(id).toString('latin1');
+      return [...content.matchAll(/\[((?:.|\r|\n)*?)\]\s*TJ/g)]
         .map((text) => [...text[1].matchAll(/<([0-9a-f]+)>/gi)]
-          .map((hex) => Buffer.from(hex[1], 'hex').toString('latin1'))
+          .map((part) => Buffer.from(part[1], 'hex').toString('latin1'))
           .join(''))
         .join('\n');
     }).join('\n');
   });
+}
+
+function getPdfToUnicodeMaps(pdf: Buffer): string[] {
+  const source = pdf.toString('latin1');
+  const objects = new Map<number, string>();
+  for (const match of source.matchAll(/(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/g)) {
+    objects.set(Number(match[1]), match[2]);
+  }
+  const maps: string[] = [];
+  for (const body of objects.values()) {
+    const reference = body.match(/\/ToUnicode\s+(\d+)\s+0\s+R/);
+    if (!reference) continue;
+    const cmapId = Number(reference[1]);
+    const cmapBody = objects.get(cmapId);
+    assert.ok(cmapBody);
+    const stream = cmapBody.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
+    assert.ok(stream);
+    const offset = source.indexOf(stream[1], source.indexOf(`${cmapId} 0 obj`));
+    maps.push(inflateSync(pdf.subarray(offset, offset + Buffer.byteLength(stream[1], 'latin1')))
+      .toString('latin1'));
+  }
+  return maps;
 }
 
 test('Other Invoice settings validate partial structured updates without requiring legacy details', () => {
@@ -291,7 +320,7 @@ test('PDF embeds the licensed Sinhala font and Fontkit shapes Sinhala clusters',
   assert.ok(!raw.includes('/Subtype /Image'), 'missing logo should not prevent PDF generation');
 });
 
-test('PDF paginates 200 bilingual lines and keeps the stored invoice totals', async () => {
+test('PDF paginates long English item names and keeps Sinhala names out of PDF text maps', async () => {
   const lines = Array.from({ length: 200 }, (_, index) => ({
     skuSnapshot: `SKU-${String(index + 1).padStart(3, '0')}`,
     nameEnSnapshot: `Long English description for inventory item ${index + 1} with useful customer detail`,
@@ -311,8 +340,76 @@ test('PDF paginates 200 bilingual lines and keeps the stored invoice totals', as
   assert.equal(data.invoice.grandTotal, '95.00');
   assert.ok(raw.includes('/FontFile2'));
   assert.ok(raw.includes('/ToUnicode'));
-  assert.ok(pages.filter((text) => text.includes('Item name (EN / SI)')).length > 1);
+  assert.ok(pages.filter((text) => text.includes('Item Name')).length > 1);
+  assert.ok(pages.every((text) => !text.includes('— SUMMARY')));
+  assert.doesNotMatch(
+    getPdfToUnicodeMaps(pdf).join('\n'),
+    /<0d[89a-f][0-9a-f]{2}>/i,
+    'saved Sinhala item names should not be embedded in the PDF text maps',
+  );
   pages.forEach((text, index) => assert.ok(text.includes(`Page ${index + 1} of ${pageCount}`)));
+});
+
+test('seven-item English-only PDF keeps stored totals together on page one', async () => {
+  const items = [
+    ['SKU-001', 'Blue Pen', '60.00'],
+    ['SKU-002', 'Black Pen', '50.00'],
+    ['SKU-003', 'Red Pen', '50.00'],
+    ['SKU-004', 'Exercise Book', '200.00'],
+    ['SKU-005', 'Drawing Book', '180.00'],
+    ['SKU-006', 'Pencil Set', '160.00'],
+    ['SKU-007', 'Writing Pad', '220.00'],
+  ] as const;
+  const data = documentData({
+    invoiceNumber: 'INV-KE-0003',
+    subtotal: '920.00',
+    discountPercent: '15.00',
+    discountAmount: '138.00',
+    packingCharge: '0.00',
+    grandTotal: '782.00',
+    items: items.map(([skuSnapshot, nameEnSnapshot, lineTotal]) => ({
+      skuSnapshot,
+      nameEnSnapshot,
+      nameSiSnapshot: 'මෙම සිංහල නම PDF එකේ නොපෙන්විය යුතුය',
+      quantity: 1,
+      unitSellingPrice: lineTotal,
+      lineTotal,
+      marketPriceSnapshot: null,
+    })),
+  });
+  const pdf = await renderOtherInvoicePdf(data, false);
+  const pages = getPdfPageText(pdf);
+  const text = pages.join('\n');
+  const unicodeMaps = getPdfToUnicodeMaps(pdf).join('\n');
+
+  assert.equal(pages.length, 1, 'the seven-item reference invoice should fit on one page');
+  assert.ok(text.includes('Item Name'));
+  assert.ok(!text.includes('Item name (EN / SI)'));
+  assert.ok(!text.includes('INV-KE-0003 — SUMMARY'));
+  assert.ok(text.includes('Subtotal'));
+  assert.ok(text.includes('920.00'));
+  assert.ok(text.includes('Discount (15.00%)'));
+  assert.ok(text.includes('138.00'));
+  assert.ok(text.includes('Grand total'));
+  assert.ok(text.includes('782.00'));
+  assert.ok(text.includes('Account number:'));
+  assert.ok(text.includes('Account holder:'));
+  assert.ok(text.includes('Bank name:'));
+  assert.ok(text.includes('Bank branch:'));
+  const bankFieldOrder = [
+    text.indexOf('Account number:'),
+    text.indexOf('Account holder:'),
+    text.indexOf('Bank name:'),
+    text.indexOf('Bank branch:'),
+  ];
+  assert.deepEqual(bankFieldOrder, [...bankFieldOrder].sort((left, right) => left - right));
+  assert.doesNotMatch(unicodeMaps, /<0d[89a-f][0-9a-f]{2}>/i, 'Sinhala item glyphs should not be embedded in PDF text maps');
+  assert.ok(text.includes('Signature'));
+  assert.ok(text.includes('Company Seal'));
+  assert.ok(text.includes('Page 1 of 1'));
+  assert.equal(data.invoice.subtotal, '920.00');
+  assert.equal(data.invoice.discountAmount, '138.00');
+  assert.equal(data.invoice.grandTotal, '782.00');
 });
 
 test('PDF handles void status and absent optional customer and bank details', async () => {

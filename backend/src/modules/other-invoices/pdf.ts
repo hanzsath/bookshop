@@ -10,7 +10,6 @@ import {
 
 const PAGE_MARGIN = 38;
 const FOOTER_SPACE = 32;
-const FINAL_SECTION_RESERVE = 360;
 const FONT_NAME = 'InvoiceUnicode';
 const FONT_PATH = fileURLToPath(new URL(
   '../../../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',
@@ -79,7 +78,7 @@ function tableColumns(left: number, width: number, includeMarketPrice: boolean):
   const definitions: Array<Omit<Column, 'x' | 'width'> & { width: number }> = includeMarketPrice
     ? [
       { key: 'sku', label: 'SKU', width: 61, align: 'left' },
-      { key: 'description', label: 'Item name (EN / SI)', width: 174, align: 'left' },
+      { key: 'description', label: 'Item Name', width: 174, align: 'left' },
       { key: 'quantity', label: 'Qty', width: 37, align: 'right' },
       { key: 'marketPrice', label: 'Market price', width: 70, align: 'right' },
       { key: 'unitPrice', label: 'Unit price', width: 80, align: 'right' },
@@ -87,7 +86,7 @@ function tableColumns(left: number, width: number, includeMarketPrice: boolean):
     ]
     : [
       { key: 'sku', label: 'SKU', width: 66, align: 'left' },
-      { key: 'description', label: 'Item name (EN / SI)', width: 238, align: 'left' },
+      { key: 'description', label: 'Item Name', width: 238, align: 'left' },
       { key: 'quantity', label: 'Qty', width: 42, align: 'right' },
       { key: 'unitPrice', label: 'Unit price', width: 82, align: 'right' },
       { key: 'lineTotal', label: 'Line total', width: width - 428, align: 'right' },
@@ -106,27 +105,30 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
   const logoX = PAGE_MARGIN;
   const logoY = 37;
-  const businessX = PAGE_MARGIN + 76;
-  const businessWidth = pageWidth - 76 - 145;
+  const businessX = PAGE_MARGIN + 86;
+  const businessWidth = pageWidth - 86 - 145;
   let businessY = 38;
 
   if (data.logo) {
     doc.image(data.logo.buffer, logoX, logoY, {
-      fit: [62, 52],
+      fit: [72, 60],
       align: 'center',
       valign: 'center',
     });
   }
 
-  businessY += drawUnicodeText(
+  const businessNameHeight = drawUnicodeText(
     doc,
     invoice.businessName,
     businessX,
     businessY,
     businessWidth,
-    14,
+    17,
     '#172b4d',
-  ) + 3;
+  );
+  // A light second pass adds weight while retaining the Sinhala-capable font.
+  drawUnicodeText(doc, invoice.businessName, businessX + 0.25, businessY, businessWidth, 17, '#172b4d');
+  businessY += businessNameHeight + 3;
 
   const businessLines = [invoice.businessAddress, invoice.businessPhone, invoice.businessEmail]
     .filter((value): value is string => Boolean(value?.trim()));
@@ -251,14 +253,8 @@ function itemRowHeight(
   line: OtherInvoiceDocumentData['invoice']['items'][number],
   descriptionWidth: number,
 ): number {
-  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.5, descriptionWidth - 12, 1);
-  const sinhala = line.nameSiSnapshot.trim() !== line.nameEnSnapshot.trim()
-    ? line.nameSiSnapshot
-    : '';
-  const sinhalaHeight = sinhala
-    ? textHeight(doc, sinhala, FONT_NAME, 8.3, descriptionWidth - 12, 1)
-    : 0;
-  return Math.max(29, englishHeight + sinhalaHeight + (sinhala ? 12 : 8));
+  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.5, descriptionWidth - 10, 1);
+  return Math.max(24, englishHeight + 12);
 }
 
 function drawItemRow(
@@ -310,33 +306,23 @@ function drawItemRow(
   const description = columns.find((column) => column.key === 'description')!;
   const textX = description.x + paddingX;
   const textWidth = description.width - paddingX * 2;
-  let textY = top;
-  textY += drawUnicodeText(doc, line.nameEnSnapshot, textX, textY, textWidth, 8.5, '#172b4d') + 2;
-  if (line.nameSiSnapshot.trim() !== line.nameEnSnapshot.trim()) {
-    drawUnicodeText(doc, line.nameSiSnapshot, textX, textY, textWidth, 8.3, '#52627a');
-  }
+  drawUnicodeText(doc, line.nameEnSnapshot, textX, top, textWidth, 8.5, '#172b4d');
 }
 
-function finalSectionHeight(
+function totalsBlockHeight(
   doc: PDFKit.PDFDocument,
   data: OtherInvoiceDocumentData,
   includeMarketPrice: boolean,
 ): number {
   const invoice = data.invoice;
-  const totalRows = 2
+  const regularRows = 1
     + Number(hasDiscount(data))
     + Number(decimal(invoice.packingCharge).gt(0))
     + Number(includeMarketPrice && Boolean(marketPriceDifference(data)));
   const disclaimer = includeMarketPrice && marketPriceDifference(data) ? 17 : 0;
-  const bankRows = hasBankDetails(data)
-    ? 16 + Math.ceil([
-      data.bank.bankName,
-      data.bank.accountHolderName,
-      data.bank.accountNumber,
-      data.bank.branch,
-    ].filter((value): value is string => Boolean(value?.trim())).length / 2) * 38
-    : 0;
-  return 30 + totalRows * 24 + disclaimer + bankRows + 20 + 80;
+  const ordinaryRowsHeight = regularRows * 21;
+  const grandTotalHeight = 28;
+  return 10 + ordinaryRowsHeight + grandTotalHeight + disclaimer + 8;
 }
 
 function drawTotals(
@@ -349,6 +335,9 @@ function drawTotals(
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
   const width = pageWidth * 0.55;
   const left = PAGE_MARGIN + pageWidth - width;
+  doc.moveTo(PAGE_MARGIN, y).lineTo(PAGE_MARGIN + pageWidth, y)
+    .strokeColor('#dce3ef').lineWidth(0.7).stroke();
+  y += 10;
   const rows: Array<{ label: string; value: string; prominent?: boolean }> = [
     { label: 'Subtotal', value: money(invoice.subtotal) },
   ];
@@ -410,29 +399,47 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
   y += 15;
 
   const fields: Array<[string, string]> = [
-    ['Bank name', data.bank.bankName],
-    ['Account holder', data.bank.accountHolderName],
     ['Account number', data.bank.accountNumber],
-    ['Branch', data.bank.branch],
+    ['Account holder', data.bank.accountHolderName],
+    ['Bank name', data.bank.bankName],
+    ['Bank branch', data.bank.branch],
   ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
-  const gap = 18;
-  const cellWidth = (pageWidth - gap) / 2;
-  const valueWidth = cellWidth - 8;
-  for (let index = 0; index < fields.length; index += 2) {
-    let rowHeight = 0;
-    for (let columnIndex = 0; columnIndex < 2; columnIndex += 1) {
-      const field = fields[index + columnIndex];
-      if (!field) continue;
-      const x = PAGE_MARGIN + columnIndex * (cellWidth + gap);
-      doc.font('Helvetica').fontSize(7).fillColor('#64748b')
-        .text(field[0].toUpperCase(), x, y, { characterSpacing: 0.3 });
-      const valueHeight = drawUnicodeText(doc, field[1], x, y + 9, valueWidth, 8.2, '#334155');
-      rowHeight = Math.max(rowHeight, valueHeight + 12);
-    }
-    y += Math.max(30, rowHeight) + 5;
+  for (const [label, value] of fields) {
+    const labelText = `${label}:`;
+    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#334155')
+      .text(labelText, PAGE_MARGIN, y, { lineBreak: false });
+    const valueX = PAGE_MARGIN + doc.widthOfString(`${labelText} `);
+    const valueHeight = drawUnicodeText(
+      doc,
+      value,
+      valueX,
+      y,
+      pageWidth - valueX + PAGE_MARGIN,
+      8.2,
+      '#334155',
+    );
+    y += Math.max(10, valueHeight) + 4;
   }
   return y;
 }
+
+function bankDetailsHeight(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData): number {
+  if (!hasBankDetails(data)) return 0;
+  const pageWidth = doc.page.width - PAGE_MARGIN * 2;
+  const fields: Array<[string, string]> = [
+    ['Account number', data.bank.accountNumber],
+    ['Account holder', data.bank.accountHolderName],
+    ['Bank name', data.bank.bankName],
+    ['Bank branch', data.bank.branch],
+  ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
+  const rowsHeight = fields.reduce((height, [label, value]) => {
+    const labelWidth = doc.font('Helvetica-Bold').fontSize(8.2).widthOfString(`${label}: `);
+    return height + Math.max(10, textHeight(doc, value, FONT_NAME, 8.2, pageWidth - labelWidth)) + 4;
+  }, 0);
+  return 15 + rowsHeight;
+}
+
+const SIGNATURES_HEIGHT = 65;
 
 function drawSignatures(doc: PDFKit.PDFDocument, y: number): void {
   const width = doc.page.width - PAGE_MARGIN * 2;
@@ -482,7 +489,7 @@ export async function renderOtherInvoicePdf(
   const width = doc.page.width - PAGE_MARGIN * 2;
   const columns = tableColumns(left, width, includeMarketPrice);
   const bottomLimit = doc.page.height - PAGE_MARGIN - FOOTER_SPACE - 12;
-  const summaryHeight = finalSectionHeight(doc, data, includeMarketPrice);
+  const requiredTotalsHeight = totalsBlockHeight(doc, data, includeMarketPrice);
   let y = drawPageHeader(doc, data);
   y = drawTableHeader(doc, y, columns, left, width);
 
@@ -500,18 +507,18 @@ export async function renderOtherInvoicePdf(
     y += rowHeight;
   }
 
-  if (y + summaryHeight > bottomLimit) {
+  const totalsGap = 10;
+  if (y + totalsGap + requiredTotalsHeight > bottomLimit) {
     doc.addPage();
     y = PAGE_MARGIN;
-    doc.font('Helvetica-Bold').fontSize(9).fillColor('#172b4d')
-      .text(`INVOICE ${data.invoice.invoiceNumber} — SUMMARY`, left, y, {
-        width,
-        lineBreak: false,
-        ellipsis: true,
-      });
-    y += 25;
   }
-  y = drawTotals(doc, data, includeMarketPrice, y + 10);
+
+  y = drawTotals(doc, data, includeMarketPrice, y + totalsGap);
+  const lowerSectionsHeight = bankDetailsHeight(doc, data) + 2 + SIGNATURES_HEIGHT;
+  if (y + lowerSectionsHeight > bottomLimit) {
+    doc.addPage();
+    y = PAGE_MARGIN;
+  }
   y = drawBankDetails(doc, data, y);
   drawSignatures(doc, y + 2);
 
