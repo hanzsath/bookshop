@@ -93,20 +93,6 @@ function findRowByValue(worksheet: ExcelJS.Worksheet, value: unknown): ExcelJS.R
 
 function getPdfPageText(pdf: Buffer): string[] {
   const source = pdf.toString('latin1');
-  const objects = new Map<number, string>();
-  for (const match of source.matchAll(/(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/g)) {
-    objects.set(Number(match[1]), match[2]);
-  }
-
-  const objectStream = (id: number): Buffer => {
-    const body = objects.get(id);
-    assert.ok(body, `PDF object ${id} should exist`);
-    const stream = body.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
-    assert.ok(stream, `PDF object ${id} should contain a stream`);
-    const offset = source.indexOf(stream[1], source.indexOf(`${id} 0 obj`));
-    return inflateSync(pdf.subarray(offset, offset + Buffer.byteLength(stream[1], 'latin1')));
-  };
-
   const pages = [...source.matchAll(
     /\/Type \/Page\r?\n\/Parent \d+ 0 R\r?\n\/MediaBox \[[^\]]+\]\r?\n\/Contents(?:\s+\[([^\]]+)\]|\s+(\d+) 0 R)/g,
   )];
@@ -114,7 +100,12 @@ function getPdfPageText(pdf: Buffer): string[] {
     const ids = (page[1]?.match(/\d+ 0 R/g) ?? [page[2] ? `${page[2]} 0 R` : ''])
       .map((reference) => Number.parseInt(reference, 10));
     return ids.map((id) => {
-      const content = objectStream(id).toString('latin1');
+      const objectOffset = source.indexOf(`${id} 0 obj`);
+      const streamOffset = source.indexOf('stream\n', objectOffset);
+      const endOffset = source.indexOf('endstream', streamOffset);
+      assert.ok(objectOffset >= 0 && streamOffset >= 0 && endOffset >= 0);
+      const start = streamOffset + 'stream\n'.length;
+      const content = inflateSync(pdf.subarray(start, endOffset)).toString('latin1');
       return [...content.matchAll(/\[((?:.|\r|\n)*?)\]\s*TJ/g)]
         .map((text) => [...text[1].matchAll(/<([0-9a-f]+)>/gi)]
           .map((part) => Buffer.from(part[1], 'hex').toString('latin1'))
@@ -126,22 +117,14 @@ function getPdfPageText(pdf: Buffer): string[] {
 
 function getPdfToUnicodeMaps(pdf: Buffer): string[] {
   const source = pdf.toString('latin1');
-  const objects = new Map<number, string>();
-  for (const match of source.matchAll(/(\d+) 0 obj\r?\n([\s\S]*?)\r?\nendobj/g)) {
-    objects.set(Number(match[1]), match[2]);
-  }
   const maps: string[] = [];
-  for (const body of objects.values()) {
-    const reference = body.match(/\/ToUnicode\s+(\d+)\s+0\s+R/);
-    if (!reference) continue;
-    const cmapId = Number(reference[1]);
-    const cmapBody = objects.get(cmapId);
-    assert.ok(cmapBody);
-    const stream = cmapBody.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
-    assert.ok(stream);
-    const offset = source.indexOf(stream[1], source.indexOf(`${cmapId} 0 obj`));
-    maps.push(inflateSync(pdf.subarray(offset, offset + Buffer.byteLength(stream[1], 'latin1')))
-      .toString('latin1'));
+  for (const reference of source.matchAll(/\/ToUnicode\s+(\d+)\s+0\s+R/g)) {
+    const objectOffset = source.indexOf(`${reference[1]} 0 obj`);
+    const streamOffset = source.indexOf('stream\n', objectOffset);
+    const endOffset = source.indexOf('endstream', streamOffset);
+    assert.ok(objectOffset >= 0 && streamOffset >= 0 && endOffset >= 0);
+    const start = streamOffset + 'stream\n'.length;
+    maps.push(inflateSync(pdf.subarray(start, endOffset)).toString('latin1'));
   }
   return maps;
 }
@@ -390,6 +373,7 @@ test('seven-item English-only PDF keeps stored totals together on page one', asy
   assert.ok(text.includes('920.00'));
   assert.ok(text.includes('Discount (15.00%)'));
   assert.ok(text.includes('138.00'));
+  assert.ok(text.includes('- Rs. 138.00'), text);
   assert.ok(!text.includes(`"${String.fromCharCode(0x12)} Rs. 138.00`));
   assert.ok(text.includes('Grand total'));
   assert.ok(text.includes('782.00'));

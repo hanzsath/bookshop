@@ -62,14 +62,18 @@ function drawUnicodeText(
   align: 'left' | 'right' | 'center' = 'left',
   lineGap = 1,
   noWrap = false,
+  bold = false,
 ): number {
   const height = textHeight(doc, text, FONT_NAME, fontSize, width, lineGap);
-  doc.font(FONT_NAME).fontSize(fontSize).fillColor(color)
+  doc.font(FONT_NAME).fontSize(fontSize).fillColor(color);
+  if (bold) doc.strokeColor(color).lineWidth(0.4);
+  doc
     .text(text, x, y, {
       width,
       lineGap,
       align,
       ...(noWrap ? { lineBreak: false, ellipsis: true } : {}),
+      ...(bold ? { stroke: true } : {}),
     });
   return height;
 }
@@ -123,21 +127,23 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
     businessX,
     businessY,
     businessWidth,
-    17,
+    18.5,
     '#172b4d',
+    'left',
+    1,
+    false,
+    true,
   );
-  // A light second pass adds weight while retaining the Sinhala-capable font.
-  drawUnicodeText(doc, invoice.businessName, businessX + 0.25, businessY, businessWidth, 17, '#172b4d');
   businessY += businessNameHeight + 3;
 
   const businessLines = [invoice.businessAddress, invoice.businessPhone, invoice.businessEmail]
     .filter((value): value is string => Boolean(value?.trim()));
   for (const line of businessLines) {
-    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 8.5, '#52627a') + 2;
+    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 8.2, '#52627a') + 2;
   }
 
   const titleX = PAGE_MARGIN + pageWidth - 140;
-  doc.font('Helvetica-Bold').fontSize(19).fillColor('#4f6bed')
+  doc.font('Helvetica-Bold').fontSize(17).fillColor('#4f6bed')
     .text('INVOICE', titleX, 39, { width: 140, align: 'right', lineBreak: false });
   if (invoice.status.toLowerCase() === 'void') {
     doc.roundedRect(titleX + 71, 65, 69, 20, 4).fill('#fef2f2');
@@ -167,11 +173,11 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   ];
   const customerHeight = customerRows.reduce(
     (height, line, index) => height
-      + textHeight(doc, line, FONT_NAME, index === 0 ? 9.5 : 8.5, innerWidth) + 4,
+      + textHeight(doc, line, FONT_NAME, index === 0 ? 9 : 8.2, innerWidth) + 4,
     30,
   );
   const invoiceHeight = invoiceRows.reduce(
-    (height, line) => height + textHeight(doc, line, FONT_NAME, 8.7, innerWidth) + 4,
+    (height, line) => height + textHeight(doc, line, FONT_NAME, 8.3, innerWidth) + 4,
     30,
   );
   const panelHeight = Math.max(74, customerHeight, invoiceHeight);
@@ -193,13 +199,13 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
       PAGE_MARGIN + 10,
       rowY,
       innerWidth,
-      index === 0 ? 9.5 : 8.5,
+      index === 0 ? 9 : 8.2,
       index === 0 ? '#172b4d' : '#52627a',
     ) + 4;
   });
   rowY = panelY + 25;
   invoiceRows.forEach((line) => {
-    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 8.7, '#334155') + 4;
+    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 8.3, '#334155') + 4;
   });
 
   const tableY = panelY + panelHeight + 17;
@@ -237,7 +243,7 @@ function drawTableHeader(
   const height = 27;
   doc.roundedRect(left, y, width, height, 4).fill('#284b77');
   columns.forEach((column) => {
-    doc.font('Helvetica-Bold').fontSize(7.4).fillColor('#ffffff')
+    doc.font('Helvetica-Bold').fontSize(7.2).fillColor('#ffffff')
       .text(column.label, column.x + 4, y + 8, {
         width: column.width - 8,
         align: column.align,
@@ -253,7 +259,7 @@ function itemRowHeight(
   line: OtherInvoiceDocumentData['invoice']['items'][number],
   descriptionWidth: number,
 ): number {
-  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.5, descriptionWidth - 10, 1);
+  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.2, descriptionWidth - 10, 1);
   return Math.max(24, englishHeight + 12);
 }
 
@@ -284,7 +290,7 @@ function drawItemRow(
     if (column.key === 'description') continue;
     const value = values[column.key] ?? '';
     const availableWidth = column.width - paddingX * 2;
-    let valueFontSize = 8.2;
+    let valueFontSize = 7.9;
     doc.font(FONT_NAME);
     while (valueFontSize > 6 && doc.fontSize(valueFontSize).widthOfString(value) > availableWidth) {
       valueFontSize -= 0.2;
@@ -306,7 +312,7 @@ function drawItemRow(
   const description = columns.find((column) => column.key === 'description')!;
   const textX = description.x + paddingX;
   const textWidth = description.width - paddingX * 2;
-  drawUnicodeText(doc, line.nameEnSnapshot, textX, top, textWidth, 8.5, '#172b4d');
+  drawUnicodeText(doc, line.nameEnSnapshot, textX, top, textWidth, 8.2, '#172b4d');
 }
 
 function totalsBlockHeight(
@@ -344,7 +350,7 @@ function drawTotals(
   if (hasDiscount(data)) {
     rows.push({
       label: `Discount (${decimal(invoice.discountPercent).toFixed(2)}%)`,
-      value: money(invoice.discountAmount),
+      value: `- ${money(invoice.discountAmount)}`,
     });
   }
   if (decimal(invoice.packingCharge).gt(0)) {
@@ -363,14 +369,14 @@ function drawTotals(
     }
     const color = row.prominent ? '#172b4d' : '#52627a';
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 11 : 8.5).fillColor(color)
+      .fontSize(row.prominent ? 10.5 : 8.2).fillColor(color)
       .text(row.label, left + 9, y + (row.prominent ? 7 : 4), {
         width: width * 0.58,
         lineBreak: false,
         ellipsis: true,
       });
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 11 : 8.5).fillColor(color)
+      .fontSize(row.prominent ? 10.5 : 8.2).fillColor(color)
       .text(row.value, left + width * 0.58, y + (row.prominent ? 7 : 4), {
         width: width * 0.42 - 9,
         align: 'right',
@@ -400,27 +406,28 @@ function bankFields(data: OtherInvoiceDocumentData): Array<[string, string]> {
   ].filter((row): row is [string, string] => Boolean(row[1]?.trim()));
 }
 
+function bankLabelWidth(doc: PDFKit.PDFDocument, label: string): number {
+  return doc.font('Helvetica-Bold').fontSize(8.2).widthOfString(`${label}:`);
+}
+
 function bankDetailsHeight(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData): number {
   if (!hasBankDetails(data)) return 0;
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
-  const labelWidth = 104;
-  const valueWidth = pageWidth - 24 - labelWidth;
-  const rowsHeight = bankFields(data).reduce(
-    (height, [, value]) => height + Math.max(12, textHeight(doc, value, FONT_NAME, 8.5, valueWidth)) + 4,
-    0,
-  );
+  const rowsHeight = bankFields(data).reduce((height, [label, value]) => {
+    const valueWidth = pageWidth - 24 - bankLabelWidth(doc, label);
+    return height + Math.max(12, textHeight(doc, value, FONT_NAME, 8.5, valueWidth)) + 4;
+  }, 0);
   return 27 + rowsHeight + 8 + 8;
 }
 
 function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData, y: number): number {
   if (!hasBankDetails(data)) return y;
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
-  const labelWidth = 104;
-  const valueWidth = pageWidth - 24 - labelWidth;
   const fields = bankFields(data);
-  const rowHeights = fields.map(([, value]) => Math.max(
+  const fieldWidths = fields.map(([label]) => bankLabelWidth(doc, label));
+  const rowHeights = fields.map(([, value], index) => Math.max(
     12,
-    textHeight(doc, value, FONT_NAME, 8.5, valueWidth),
+    textHeight(doc, value, FONT_NAME, 8.5, pageWidth - 24 - fieldWidths[index]),
   ));
   const cardHeight = 27 + rowHeights.reduce((height, rowHeight) => height + rowHeight + 4, 0) + 8;
   doc.roundedRect(PAGE_MARGIN, y, pageWidth, cardHeight, 5)
@@ -430,14 +437,16 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
 
   let rowY = y + 27;
   fields.forEach(([label, value], index) => {
+    const labelX = PAGE_MARGIN + 12;
+    const valueX = labelX + fieldWidths[index];
     doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#475569')
-      .text(`${label}:`, PAGE_MARGIN + 12, rowY, { lineBreak: false });
+      .text(`${label}:`, labelX, rowY, { lineBreak: false });
     drawUnicodeText(
       doc,
       value,
-      PAGE_MARGIN + 12 + labelWidth,
+      valueX,
       rowY,
-      valueWidth,
+      pageWidth - 24 - fieldWidths[index],
       8.5,
       '#1e293b',
     );
