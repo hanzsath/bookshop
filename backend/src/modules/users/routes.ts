@@ -8,6 +8,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { revokeSessionsOnAccountStateChange } from '../../lib/auth-security.js';
+import { assignUserToActiveCompanies } from '../../lib/company-assignments.js';
 
 async function lockAccountChanges(tx: Prisma.TransactionClient, actorId: string) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(814637, 1)::text`;
@@ -68,6 +69,8 @@ router.post('/', validate(CreateSchema), asyncHandler(async (req: AuthRequest, r
         },
         include: { role: true },
       });
+
+      await assignUserToActiveCompanies(tx, user.id);
 
       await tx.auditLog.create({
         data: {

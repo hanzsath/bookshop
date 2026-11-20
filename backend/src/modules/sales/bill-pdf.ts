@@ -43,9 +43,10 @@ export async function buildBillPdf(
       items: {
         select: {
           quantity: true,
+          skuSnapshot: true,
           unitPrice: true,
           lineTotal: true,
-          item: { select: { nameEn: true, sku: true } },
+          item: { select: { nameEn: true } },
         },
       },
       creator: { select: { displayName: true } },
@@ -90,7 +91,7 @@ export async function buildBillPdf(
     packingCharge: Number(sale.packingCharge),
     grandTotal: Number(sale.grandTotal),
     items: sale.items.map((line) => ({
-      sku: line.item.sku,
+      sku: line.skuSnapshot,
       nameEn: line.item.nameEn,
       quantity: line.quantity,
       unitPrice: Number(line.unitPrice),

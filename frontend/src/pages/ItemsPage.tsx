@@ -15,10 +15,18 @@ import {
   IconCheck,
   IconPackage,
   IconX,
+  IconDownload,
 } from '../components/icons';
 import { useToast } from '../components/ui/Toast';
 import { DEFAULT_ITEM_COLOR } from '../lib/item-colors';
 import { hasPermission } from '../lib/permissions';
+import {
+  ITEM_PDF_EXPORT_COLUMNS,
+  buildItemPdfExportRequest,
+  mayExportItemPdf,
+  toggleItemPdfColumn,
+  type ItemPdfColumn,
+} from '../lib/item-pdf-export';
 
 interface Item {
   id: string;
@@ -52,6 +60,7 @@ type ItemForm = {
 };
 
 type EditForm = {
+  sku: string;
   nameEn: string;
   nameSi: string;
   costPrice: string;
@@ -273,6 +282,7 @@ export default function ItemsPage() {
   const toast = useToast();
   const { user } = useAuth();
   const canEditItems = hasPermission(user, 'items:edit');
+  const isSuperadmin = mayExportItemPdf(user?.role);
 
   const [items, setItems] = useState<Item[]>([]);
   const [form, setForm] = useState<ItemForm>({ ...initialForm });
@@ -285,9 +295,17 @@ export default function ItemsPage() {
   const [billingFilter, setBillingFilter] = useState<BillingFilter>('all');
   const [stockFilter, setStockFilter] = useState<StockFilter>('all');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportColumns, setExportColumns] = useState<ItemPdfColumn[]>(ITEM_PDF_EXPORT_COLUMNS.map(({ id }) => id));
+  const [exportScope, setExportScope] = useState<'all' | 'matching'>('all');
+  const [exportOrientation, setExportOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [includeCompanyHeader, setIncludeCompanyHeader] = useState(true);
+  const [includeGeneratedAt, setIncludeGeneratedAt] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const [editTarget, setEditTarget] = useState<Item | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({
+    sku: '',
     nameEn: '',
     nameSi: '',
     costPrice: '',
@@ -436,6 +454,7 @@ export default function ItemsPage() {
   function openEdit(item: Item) {
     setEditTarget(item);
     setEditForm({
+      sku: item.sku,
       nameEn: item.nameEn,
       nameSi: item.nameSi,
       costPrice: String(item.costPrice),
@@ -464,6 +483,11 @@ export default function ItemsPage() {
 
     if (!editForm.nameEn.trim() || !editForm.nameSi.trim()) {
       setEditErr('Both item names are required.');
+      return;
+    }
+
+    if (!editForm.sku.trim()) {
+      setEditErr('SKU is required.');
       return;
     }
 
@@ -515,6 +539,7 @@ export default function ItemsPage() {
 
     try {
       await api.patch(`/items/${editTarget.id}`, {
+        sku: editForm.sku.trim(),
         nameEn: editForm.nameEn.trim(),
         nameSi: editForm.nameSi.trim(),
         costPrice: cost,
@@ -577,6 +602,57 @@ export default function ItemsPage() {
     setActiveFilter('active');
     setBillingFilter('all');
     setStockFilter('all');
+  }
+
+  async function exportItemsPdf() {
+    if (!isSuperadmin || exportingPdf || exportColumns.length === 0) return;
+    setExportingPdf(true);
+    try {
+      const response = await fetch('/api/items/export/pdf', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildItemPdfExportRequest({
+          columns: exportColumns,
+          scope: exportScope,
+          q: q.trim(),
+          status: activeFilter,
+          billing: billingFilter,
+          stock: stockFilter,
+          orientation: exportOrientation,
+          includeCompanyHeader,
+          includeGeneratedAt,
+        })),
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(body.error || 'PDF export failed.');
+      }
+
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+        || 'items-inventory.pdf';
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      toast.success('Items PDF downloaded.');
+      setShowExportModal(false);
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'PDF export failed.');
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
+  function toggleExportColumn(id: string) {
+    setExportColumns((selected) => toggleItemPdfColumn(selected, id as ItemPdfColumn));
   }
 
   const hasFilters =
@@ -647,19 +723,33 @@ export default function ItemsPage() {
       <PageHeader
         title="Item Catalogue"
         subtitle="Manage products, pricing, stock and billing availability."
-        actions={canEditItems ? (
-          <button
-            type="button"
-            className="btn-primary min-h-10 justify-center"
-            onClick={() => {
-              setForm({ ...initialForm });
-              setErr(null);
-              setShowAddModal(true);
-            }}
-          >
-            <IconPlus size={17} />
-            Add Item
-          </button>
+        actions={isSuperadmin || canEditItems ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isSuperadmin && (
+              <button
+                type="button"
+                className="btn-secondary min-h-10 justify-center"
+                onClick={() => setShowExportModal(true)}
+              >
+                <IconDownload size={16} />
+                Export PDF
+              </button>
+            )}
+            {canEditItems && (
+              <button
+                type="button"
+                className="btn-primary min-h-10 justify-center"
+                onClick={() => {
+                  setForm({ ...initialForm });
+                  setErr(null);
+                  setShowAddModal(true);
+                }}
+              >
+                <IconPlus size={17} />
+                Add Item
+              </button>
+            )}
+          </div>
         ) : undefined}
       />
 
@@ -947,6 +1037,123 @@ export default function ItemsPage() {
       </section>
 
       <Modal
+        open={showExportModal}
+        onClose={() => { if (!exportingPdf) setShowExportModal(false); }}
+        closeDisabled={exportingPdf}
+        size="lg"
+        title="Export Items PDF"
+        description="Customize the item list and report layout before exporting. Uses the shared catalogue and inventory."
+        footer={(
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowExportModal(false)}
+              disabled={exportingPdf}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary min-w-36 justify-center"
+              onClick={() => void exportItemsPdf()}
+              disabled={exportingPdf || exportColumns.length === 0}
+            >
+              <IconDownload size={16} />
+              {exportingPdf ? 'Preparing PDF…' : 'Export PDF'}
+            </button>
+          </>
+        )}
+      >
+        <div className="items-pdf-export-content">
+          <section className="items-pdf-export-section" aria-labelledby="items-pdf-columns-heading">
+            <div className="items-pdf-export-section-heading">
+              <div>
+                <h3 id="items-pdf-columns-heading">Columns</h3>
+                <p>{exportColumns.length} of {ITEM_PDF_EXPORT_COLUMNS.length} selected</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setExportColumns(ITEM_PDF_EXPORT_COLUMNS.map(({ id }) => id))}
+                >Select All</button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setExportColumns([])}
+                >Clear All</button>
+              </div>
+            </div>
+            <div className="items-pdf-export-columns">
+              {ITEM_PDF_EXPORT_COLUMNS.map(({ id, label }) => (
+                <label key={id} className="items-pdf-export-column">
+                  <input
+                    type="checkbox"
+                    checked={exportColumns.includes(id)}
+                    onChange={() => toggleExportColumn(id)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            {exportColumns.length === 0 && (
+              <p className="items-pdf-export-hint" role="status">Select at least one column to export.</p>
+            )}
+          </section>
+
+          <section className="items-pdf-export-section" aria-labelledby="items-pdf-scope-heading">
+            <div className="items-pdf-export-section-heading">
+              <div>
+                <h3 id="items-pdf-scope-heading">Items to include</h3>
+                <p>Exports use the global item catalogue and stock balance.</p>
+              </div>
+            </div>
+            <div className="items-pdf-export-options">
+              <label className="items-pdf-export-option">
+                <input type="radio" name="item-pdf-scope" checked={exportScope === 'all'} onChange={() => setExportScope('all')} />
+                <span><strong>All items in the catalogue</strong><small>Include active and inactive items.</small></span>
+              </label>
+              <label className="items-pdf-export-option">
+                <input type="radio" name="item-pdf-scope" checked={exportScope === 'matching'} onChange={() => setExportScope('matching')} />
+                <span><strong>Only items matching current search and filters</strong><small>Includes all matches, across the full catalogue.</small></span>
+              </label>
+            </div>
+          </section>
+
+          <section className="items-pdf-export-section" aria-labelledby="items-pdf-layout-heading">
+            <div className="items-pdf-export-section-heading">
+              <div>
+                <h3 id="items-pdf-layout-heading">Page layout</h3>
+                <p>A4 paper size</p>
+              </div>
+            </div>
+            <div className="items-pdf-export-options items-pdf-export-options--inline">
+              <label className="items-pdf-export-option">
+                <input type="radio" name="item-pdf-orientation" checked={exportOrientation === 'landscape'} onChange={() => setExportOrientation('landscape')} />
+                <span><strong>Landscape</strong></span>
+              </label>
+              <label className="items-pdf-export-option">
+                <input type="radio" name="item-pdf-orientation" checked={exportOrientation === 'portrait'} onChange={() => setExportOrientation('portrait')} />
+                <span><strong>Portrait</strong></span>
+              </label>
+            </div>
+          </section>
+
+          <section className="items-pdf-export-extra" aria-label="Additional report options">
+            <label>
+              <input type="checkbox" checked={includeCompanyHeader} onChange={(event) => setIncludeCompanyHeader(event.target.checked)} />
+              <span>Include business-branded header</span>
+            </label>
+            <label>
+              <input type="checkbox" checked={includeGeneratedAt} onChange={(event) => setIncludeGeneratedAt(event.target.checked)} />
+              <span>Include generated date and time</span>
+            </label>
+          </section>
+        </div>
+      </Modal>
+
+      <Modal
         open={showAddModal}
         onClose={closeAddModal}
         closeDisabled={saving}
@@ -1084,7 +1291,15 @@ export default function ItemsPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
                   <label htmlFor="edit-sku" className="form-label">SKU</label>
-                  <input id="edit-sku" className="form-input bg-slate-50 text-slate-500" value={editTarget.sku} disabled />
+                  <input
+                    id="edit-sku"
+                    className="form-input"
+                    value={editForm.sku}
+                    onChange={(event) => updateEditField('sku', event.target.value)}
+                    maxLength={60}
+                    autoComplete="off"
+                    required
+                  />
                 </div>
                 <div>
                   <label htmlFor="edit-name-si" className="form-label">Sinhala name</label>

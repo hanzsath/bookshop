@@ -14,6 +14,52 @@
     box-shadow var(--motion-fast) ease;
 }
 
+.items-pdf-export-content { display: grid; gap: 1rem; }
+.items-pdf-export-section {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  padding: 1rem;
+}
+.items-pdf-export-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.items-pdf-export-section-heading h3 { font-size: 0.875rem; font-weight: 650; color: #0f172a; }
+.items-pdf-export-section-heading p { margin-top: 0.2rem; font-size: 0.75rem; color: #64748b; }
+.items-pdf-export-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.items-pdf-export-column,
+.items-pdf-export-option,
+.items-pdf-export-extra label {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: #334155;
+  font-size: 0.8125rem;
+}
+.items-pdf-export-column { align-items: center; border-radius: 0.5rem; background: #f8fafc; padding: 0.55rem 0.65rem; }
+.items-pdf-export-column input,
+.items-pdf-export-option input,
+.items-pdf-export-extra input { margin-top: 0.1rem; accent-color: var(--color-primary); }
+.items-pdf-export-options { display: grid; gap: 0.5rem; }
+.items-pdf-export-options--inline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.items-pdf-export-option { cursor: pointer; border: 1px solid var(--color-border); border-radius: 0.6rem; padding: 0.65rem; }
+.items-pdf-export-option strong { display: block; font-weight: 600; color: #1e293b; }
+.items-pdf-export-option small { display: block; margin-top: 0.15rem; color: #64748b; font-size: 0.75rem; }
+.items-pdf-export-extra { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; padding: 0.1rem 0.15rem; }
+.items-pdf-export-extra label { align-items: center; cursor: pointer; }
+.items-pdf-export-hint { margin-top: 0.6rem; color: #b45309; font-size: 0.75rem; }
+
+@media (max-width: 520px) {
+  .items-pdf-export-section-heading { flex-direction: column; }
+  .items-pdf-export-columns { grid-template-columns: minmax(0, 1fr); }
+  .items-pdf-export-options--inline { grid-template-columns: minmax(0, 1fr); }
+}
+
 .items-summary-card:hover {
   border-color: var(--color-primary-border);
   background: var(--color-surface-muted);

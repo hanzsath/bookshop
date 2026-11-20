@@ -16,7 +16,7 @@ const companyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const companyKeys = new Set(['students:view', 'students:edit', 'sales:create', 'sales:edit', 'sales:void']);
 const permissionKeys = [
   'users:manage', 'audit:view', 'sales:void', 'stock:adjust', 'sales:create',
-  'items:edit', 'salaries:enter', 'reports:view', 'finance:view', 'exports:create',
+  'items:view', 'items:edit', 'salaries:enter', 'reports:view', 'finance:view', 'exports:create',
   'students:view', 'students:edit', 'companies:edit', 'settings:edit',
   'other-invoices:view', 'other-invoices:create', 'other-invoices:void', 'other-invoices:settings',
 ];
@@ -292,6 +292,6 @@ test('user and permission reads require an active manager and only fixed roles a
   const fixture = makeManagementFixture();
   await expectStatus(fixture.service.listDefinitions('inactive-user'), 401);
   const definitions = await fixture.service.listDefinitions('user-admin') as ManagedPermission[];
-  assert.equal(definitions.length, 18);
+  assert.equal(definitions.length, 19);
   assert.equal(definitions.some((permission) => permission.key === 'roles:defaults'), false);
 });

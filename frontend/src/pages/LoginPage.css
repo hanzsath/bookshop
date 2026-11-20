@@ -345,7 +345,24 @@
 .login-error-icon { display: grid; width: 1.2rem; height: 1.2rem; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--color-danger-border); font-size: 0.75rem; font-weight: 800; }
 .login-config-error { display: block; margin: 0; }
 
-.login-captcha { display: flex; min-width: 0; justify-content: center; }
+.login-captcha {
+  display: grid;
+  min-width: 0;
+  justify-items: center;
+  gap: 0.7rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-background);
+  padding: 0.85rem 0.75rem;
+}
+
+.login-captcha-copy { display: flex; width: 100%; align-items: center; justify-content: center; gap: 0.55rem; }
+.login-captcha-icon { display: grid; width: 1.9rem; height: 1.9rem; flex: 0 0 auto; place-items: center; border-radius: 0.6rem; background: var(--color-primary-soft); color: var(--color-primary-text); }
+.login-captcha-copy strong,
+.login-captcha-copy small { display: block; }
+.login-captcha-copy strong { color: var(--color-text-primary); font-size: 0.78rem; font-weight: 700; }
+.login-captcha-copy small { margin-top: 0.12rem; color: var(--color-text-secondary); font-size: 0.68rem; }
 .login-captcha > div { max-width: 100%; }
 
 .login-submit {
@@ -439,6 +456,7 @@
   .login-mobile-brand { margin-bottom: 2.5rem; }
   .login-logo-mark { width: 2.5rem; height: 2.5rem; }
   .login-form-heading h1 { font-size: 1.7rem; }
+  .login-captcha > div { transform: scale(0.92); transform-origin: center; }
   .login-secure-note { margin-top: 1.35rem; }
   .login-footer { margin-top: 1.4rem; }
 }

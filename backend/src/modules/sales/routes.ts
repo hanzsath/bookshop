@@ -326,6 +326,7 @@ async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
       items: {
         create: lines.map((line) => ({
           itemId: line.itemId,
+          skuSnapshot: itemRecords.find((item) => item.id === line.itemId)!.sku,
           quantity: line.quantity,
           unitCost: line.unitCost,
           unitPrice: line.unitPrice,
@@ -855,6 +856,8 @@ router.patch(
           },
           lines: finalLines.map((line, index) => ({
             ...line,
+            skuSnapshot: existingItemById.get(line.itemId)?.skuSnapshot
+              ?? itemById.get(line.itemId)!.sku,
             lineTotal: totals.lineTotals[index],
           })),
           adjustments,

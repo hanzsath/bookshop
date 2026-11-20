@@ -180,9 +180,9 @@ function buildSaleItemSelect(
   const select = {
     id: true,
     quantity: true,
+    skuSnapshot: true,
     item: {
       select: {
-        sku: true,
         nameEn: true,
         nameSi: true,
       },
@@ -221,7 +221,7 @@ function toExportSource(
     completedAt: sale.completedAt,
     studentNumber: sale.student.studentNumber,
     studentBarcode: sale.student.barcode,
-    sku: line.item.sku,
+    sku: line.skuSnapshot,
     itemNameEn: line.item.nameEn,
     itemNameSi: line.item.nameSi,
     quantity: line.quantity,

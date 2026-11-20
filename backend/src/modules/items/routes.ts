@@ -6,7 +6,11 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
-import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
+import { authorizeRole } from '../../middleware/authorize-role.js';
+import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
+import { ItemPdfExportSchema, buildItemPdfWhere } from './export-rules.js';
+import { itemPdfDownloadMetadata, renderItemsPdf } from './pdf.js';
+import { buildItemListWhere, ItemListQuerySchema } from './item-listing.js';
 
 const router = Router();
 router.use(authenticate);
@@ -63,7 +67,8 @@ const CreateSchema = z.object({
   studentBillingEnabled: z.boolean().default(true),
 });
 
-const UpdateSchema = z.object({
+export const ItemUpdateSchema = z.object({
+  sku: z.string().trim().min(1).max(60).optional(),
   nameEn: z.string().trim().min(1).max(200).optional(),
   nameSi: z.string().trim().min(1).max(200).optional(),
   description: z.string().optional().nullable(),
@@ -74,7 +79,6 @@ const UpdateSchema = z.object({
   lowStockThreshold: InventoryIntegerSchema.optional(),
   isActive: z.boolean().optional(),
   studentBillingEnabled: z.boolean().optional(),
-  // NOTE: SKU is not editable — sale_items references may depend on it.
   // NOTE: opening stock / quantity is not editable here — use the Stock page.
 });
 
@@ -88,35 +92,143 @@ function toNullableDecimal(v: unknown): Prisma.Decimal | null {
 // ----------------------------------------------------------------
 // GET / — list items
 // ----------------------------------------------------------------
-const ItemListQuerySchema = z.object({
-  q: OptionalSearchTextSchema,
-  includeInactive: z.string().optional(),
-}).passthrough();
-
-router.get('/', authorize('items:edit'), validate(ItemListQuerySchema, 'query'), asyncHandler(async (req, res) => {
-  const q = (req.query.q as string) || '';
-  const includeInactive = req.query.includeInactive === 'true';
+router.get('/', authorize('items:view'), validate(ItemListQuerySchema, 'query'), asyncHandler(async (req, res) => {
+  const query = req.query as z.infer<typeof ItemListQuerySchema>;
+  const where = buildItemListWhere(query);
+  if (query.limit !== undefined || query.offset !== undefined) {
+    const limit = query.limit ?? 100;
+    const offset = query.offset ?? 0;
+    const [items, total] = await Promise.all([
+      prisma.item.findMany({
+        where,
+        include: { inventory: true },
+        orderBy: [{ nameSi: 'asc' }, { id: 'asc' }],
+        take: limit,
+        skip: offset,
+      }),
+      prisma.item.count({ where }),
+    ]);
+    res.json({ items, total, limit, offset });
+    return;
+  }
 
   const items = await prisma.item.findMany({
-    where: {
-      ...(includeInactive ? {} : { isActive: true }),
-      ...(q
-        ? {
-            OR: [
-              { sku: { contains: q, mode: 'insensitive' } },
-              { nameEn: { contains: q, mode: 'insensitive' } },
-              { nameSi: { contains: q, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
-    },
+    where,
     include: { inventory: true },
-    orderBy: { nameSi: 'asc' },
+    orderBy: [{ nameSi: 'asc' }, { id: 'asc' }],
     take: 500,
   });
 
   res.json(items);
 }));
+
+const MAX_PDF_ITEMS = 5000;
+const MAX_SCANNED_ITEMS = 50000;
+const PDF_BATCH_SIZE = 500;
+
+router.post(
+  '/export/pdf',
+  authorizeRole('superadmin'),
+  validate(ItemPdfExportSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const options = ItemPdfExportSchema.parse(req.body);
+    const where = buildItemPdfWhere(options);
+    const rows: Array<{
+      id: string;
+      sku: string;
+      nameEn: string;
+      nameSi: string;
+      costPrice: { toString(): string };
+      marketPrice: { toString(): string } | null;
+      sellingPrice: { toString(): string };
+      studentBillingEnabled: boolean;
+      isActive: boolean;
+      inventory: { quantity: number; lowStockThreshold: number } | null;
+    }> = [];
+    let cursor: string | undefined;
+    let scanned = 0;
+
+    while (true) {
+      const batch = await prisma.item.findMany({
+        where,
+        select: {
+          id: true,
+          sku: true,
+          nameEn: true,
+          nameSi: true,
+          costPrice: true,
+          marketPrice: true,
+          sellingPrice: true,
+          studentBillingEnabled: true,
+          isActive: true,
+          inventory: { select: { quantity: true, lowStockThreshold: true } },
+        },
+        orderBy: { id: 'asc' },
+        take: PDF_BATCH_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (batch.length === 0) break;
+      scanned += batch.length;
+      if (scanned > MAX_SCANNED_ITEMS) {
+        throw Object.assign(new Error('Too many catalogue rows to filter safely. Narrow the search or filters.'), {
+          status: 413,
+        });
+      }
+
+      for (const item of batch) {
+        const quantity = item.inventory?.quantity ?? 0;
+        if (options.scope === 'matching' && options.stock === 'low') {
+          const threshold = item.inventory?.lowStockThreshold ?? 10;
+          if (quantity <= 0 || quantity > threshold) continue;
+        }
+        rows.push({ ...item, inventory: item.inventory });
+        if (rows.length > MAX_PDF_ITEMS) {
+          throw Object.assign(new Error(`This PDF supports up to ${MAX_PDF_ITEMS.toLocaleString()} matching items. Narrow the search or filters.`), {
+            status: 413,
+          });
+        }
+      }
+
+      if (batch.length < PDF_BATCH_SIZE) break;
+      cursor = batch[batch.length - 1].id;
+    }
+
+    const itemRows = rows.map((item) => ({
+        sku: item.sku,
+        nameEn: item.nameEn,
+        nameSi: item.nameSi,
+        costPrice: item.costPrice.toString(),
+        marketPrice: item.marketPrice?.toString() ?? null,
+        sellingPrice: item.sellingPrice.toString(),
+        quantity: item.inventory?.quantity ?? 0,
+        studentBillingEnabled: item.studentBillingEnabled,
+        isActive: item.isActive,
+      }));
+
+    const [setting, logo] = await Promise.all([
+      prisma.appSetting.findUnique({ where: { key: 'business_info' } }),
+      options.includeCompanyHeader ? getBusinessLogoForDocument() : Promise.resolve(null),
+    ]);
+    const storedBusiness = setting?.value && typeof setting.value === 'object'
+      ? setting.value as Record<string, unknown>
+      : {};
+    const business = {
+      name: typeof storedBusiness.name === 'string' && storedBusiness.name.trim()
+        ? storedBusiness.name : 'Kumari Enterprise',
+      tagline: typeof storedBusiness.tagline === 'string' ? storedBusiness.tagline : 'School Supplies & Student Packages',
+      address: typeof storedBusiness.address === 'string' ? storedBusiness.address : 'Eliwila, Makadura',
+      phone: typeof storedBusiness.phone === 'string' ? storedBusiness.phone : '076 792 7167',
+      email: typeof storedBusiness.email === 'string' ? storedBusiness.email : 'kumari@gmail.com',
+    };
+    const generatedAt = new Date();
+    const pdf = await renderItemsPdf({ rows: itemRows, business, logo, options, generatedAt });
+    const metadata = itemPdfDownloadMetadata(generatedAt);
+
+    res.status(200);
+    for (const [header, value] of Object.entries(metadata.headers)) res.setHeader(header, value);
+    res.send(pdf);
+  }),
+);
 
 // ----------------------------------------------------------------
 // POST / — create item
@@ -200,13 +312,14 @@ router.post(
 router.patch(
   '/:id',
   authorize('items:edit'),
-  validate(UpdateSchema),
+  validate(ItemUpdateSchema),
   asyncHandler(async (req: AuthRequest, res) => {
     const { id } = req.params;
 
     // Build the update payload explicitly so that "field not sent" means
     // "don't touch it" — but sending null for marketPrice clears it.
     const data: Prisma.ItemUpdateInput = {
+      ...(req.body.sku !== undefined && { sku: req.body.sku }),
       ...(req.body.nameEn !== undefined && { nameEn: req.body.nameEn.trim() }),
       ...(req.body.nameSi !== undefined && { nameSi: req.body.nameSi.trim() }),
       ...(req.body.description !== undefined && { description: req.body.description }),
@@ -256,6 +369,7 @@ router.patch(
 
       res.json(item);
     } catch (e: any) {
+      if (e.code === 'P2002') return res.status(409).json({ error: 'SKU already exists' });
       if (e.code === 'P2025') return res.status(404).json({ error: 'Item not found' });
       throw e;
     }

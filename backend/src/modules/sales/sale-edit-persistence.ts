@@ -5,6 +5,7 @@ import { reconcileSaleEditInventory } from './sale-edit-transaction.js';
 
 export interface SaleEditPersistLine {
   itemId: string;
+  skuSnapshot: string;
   quantity: number;
   unitCost: number;
   unitMarketPrice: number | null;
@@ -67,6 +68,7 @@ export async function persistSaleEdit(
     data: input.lines.map((line) => ({
       saleId: input.saleId,
       itemId: line.itemId,
+      skuSnapshot: line.skuSnapshot,
       quantity: line.quantity,
       unitCost: new Prisma.Decimal(line.unitCost.toFixed(2)),
       unitMarketPrice: line.unitMarketPrice == null

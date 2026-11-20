@@ -15,6 +15,7 @@ export const PERMISSIONS: Record<string, string[]> = {
   'sales:void': ['superadmin', 'admin'],
   'stock:adjust': ['superadmin', 'admin', 'user'],
   'sales:create': ['superadmin', 'admin', 'user'],
+  'items:view': ['superadmin', 'admin', 'user', 'viewer'],
   'items:edit': ['superadmin', 'admin'],
   'salaries:enter': ['superadmin', 'admin'],
   'reports:view': ['superadmin', 'admin'],

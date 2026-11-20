@@ -6,6 +6,7 @@ export type Permission =
   | 'other-invoices:void'
   | 'other-invoices:settings'
   | 'items:edit'
+  | 'items:view'
   | 'stock:adjust'
   | 'reports:view'
   | 'finance:view'

@@ -125,6 +125,30 @@ test('global decisions match the existing static role map for all roles and perm
   }
 });
 
+test('items:view is granted to all default roles while items:edit stays limited to admins', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+
+  for (const role of ['superadmin', 'admin', 'user', 'viewer']) {
+    const userId = `items-${role}`;
+    const roleId = fixture.addUser(userId, role);
+    if (PERMISSIONS['items:view'].includes(role)) fixture.grantRole(roleId, 'items:view');
+    if (PERMISSIONS['items:edit'].includes(role)) fixture.grantRole(roleId, 'items:edit');
+
+    assert.equal((await evaluator.evaluateGlobal(userId, 'items:view')).allowed, true, role);
+    assert.equal(
+      (await evaluator.evaluateGlobal(userId, 'items:edit')).allowed,
+      PERMISSIONS['items:edit'].includes(role),
+      role,
+    );
+  }
+
+  const deniedRole = fixture.addUser('items-explicit-deny', 'user');
+  fixture.grantRole(deniedRole, 'items:view');
+  fixture.setUserEffect('items-explicit-deny', 'items:view', 'deny');
+  assert.equal((await evaluator.evaluateGlobal('items-explicit-deny', 'items:view')).allowed, false);
+});
+
 test('company defaults match the static role map for all roles when membership exists', async () => {
   const fixture = makeSource();
   const evaluator = createPermissionEvaluator(fixture.source);
@@ -141,6 +165,28 @@ test('company defaults match the static role map for all roles when membership e
       assert.equal(result.allowed, expected, `${role} ${permission}`);
     }
   }
+});
+
+test('an active assigned sales user can create in that company but not an unassigned company', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+  const roleId = fixture.addUser('sales-user', 'user');
+  fixture.grantRole(roleId, 'items:view');
+  fixture.grantRole(roleId, 'students:view');
+  fixture.grantRole(roleId, 'sales:create');
+  fixture.addMembership('sales-user', {}, companyId);
+  fixture.addCompany(secondCompanyId);
+
+  assert.equal((await evaluator.evaluateGlobal('sales-user', 'items:view')).allowed, true);
+  assert.equal((await evaluator.evaluateCompany('sales-user', 'students:view', companyId)).allowed, true);
+  assert.equal((await evaluator.evaluateCompany('sales-user', 'sales:create', companyId)).allowed, true);
+  assert.equal((await evaluator.evaluateCompany('sales-user', 'sales:create', secondCompanyId)).allowed, false);
+
+  fixture.addMembership('sales-user', { 'sales:create': 'deny' }, companyId);
+  assert.deepEqual(await evaluator.evaluateCompany('sales-user', 'sales:create', companyId), {
+    allowed: false,
+    reason: 'company-deny',
+  });
 });
 
 test('protected users:manage is system-policy-only for Superadmin', async () => {

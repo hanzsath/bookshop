@@ -12,7 +12,7 @@
 }
 
 .new-sale-page .sale-item-card:not(.sale-item-card-list) {
-  min-height: 7.5rem;
+  min-height: 6rem;
 }
 
 .new-sale-page .sale-item-card-list {
@@ -111,14 +111,61 @@
 }
 
 .sale-item-card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  isolation: isolate;
   transform-origin: center;
-  animation: sale-item-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+@property --sale-card-border-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.sale-item-card::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--sale-card-border-angle),
+    transparent 0deg 286deg,
+    #22d3ee 316deg,
+    #2563eb 345deg,
+    transparent 360deg
+  );
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.sale-item-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sale-item-card:hover:not(:disabled)::before,
+.sale-item-card:focus-visible:not(:disabled)::before {
+  opacity: 1;
+  animation: sale-card-border-travel 680ms ease-out both;
+}
+
+@keyframes sale-card-border-travel {
+  to { --sale-card-border-angle: 360deg; }
 }
 
 .sale-item-card:hover:not(:disabled) {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 7px rgb(15 23 42 / 8%);
 }
 
 .sale-item-card:active:not(:disabled) {
@@ -148,7 +195,7 @@
 }
 
 .sale-item-selected {
-  animation: sale-item-selected 220ms ease-out;
+  background-image: linear-gradient(rgb(79 70 229 / 5%), rgb(79 70 229 / 5%));
 }
 
 .sale-selected-quantity {
@@ -190,24 +237,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes sale-item-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px) scale(0.99);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes sale-item-selected {
-  50% {
-    transform: scale(1.015);
   }
 }
 
@@ -272,6 +301,11 @@
 .new-sale-page .sale-bill-total { border-color: var(--color-border); background: var(--color-surface-muted); }
 .new-sale-page .sale-bill-actions { position: sticky; bottom: 0; z-index: 4; border-radius: 0 0 var(--radius-card) var(--radius-card); }
 .new-sale-page .sale-complete-button:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.new-sale-page .sale-catalogue-search { transition: border-color 150ms ease, box-shadow 150ms ease; }
+.new-sale-page .sale-search-clear { animation: sale-panel-in 140ms ease-out both; }
+.new-sale-page .sale-load-more { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 150ms ease; }
+.new-sale-page .sale-load-more:active:not(:disabled) { transform: scale(0.98); }
+.new-sale-page .sale-item-name { overflow-wrap: anywhere; }
 
 .new-sale-page [class*="bg-indigo-"] { background-color: var(--color-primary-soft); }
 .new-sale-page [class~="bg-indigo-700"] { background-color: var(--color-primary); }
@@ -324,5 +358,11 @@
   .sale-student-result:hover,
   .sale-bill-line button:active:not(:disabled) {
     transform: none;
+  }
+
+  .sale-item-card:hover:not(:disabled)::before,
+  .sale-item-card:focus-visible:not(:disabled)::before {
+    opacity: 0.8;
+    animation: none;
   }
 }

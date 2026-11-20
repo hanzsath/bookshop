@@ -179,11 +179,18 @@ export default function LoginPage() {
             </div>
 
             {turnstileSiteKey ? (
-              <div className="login-captcha">
+              <section className="login-captcha" aria-label="Cloudflare security verification">
+                <div className="login-captcha-copy">
+                  <span className="login-captcha-icon" aria-hidden="true"><IconLock size={16} /></span>
+                  <span>
+                    <strong>Security check</strong>
+                    <small>Verify to continue signing in</small>
+                  </span>
+                </div>
                 <Turnstile
                   key={captchaKey}
                   siteKey={turnstileSiteKey}
-                  options={{ size: 'compact' }}
+                  options={{ size: 'normal', theme: 'auto' }}
                   onSuccess={(token) => {
                     setCaptchaToken(token);
                     setError(null);
@@ -196,7 +203,7 @@ export default function LoginPage() {
                     setError('Security verification could not load. Please refresh the page.');
                   }}
                 />
-              </div>
+              </section>
             ) : (
               <p role="alert" className="login-config-error">
                 Security verification is not configured. Please contact the administrator.

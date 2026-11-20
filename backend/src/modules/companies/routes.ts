@@ -6,6 +6,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
+import { assignActiveUsersToCompany } from '../../lib/company-assignments.js';
 
 const router = Router();
 router.use(authenticate);
@@ -90,6 +91,7 @@ router.post('/', authorize('companies:edit'), validate(CreateSchema), asyncHandl
   try {
     const company = await prisma.$transaction(async (tx) => {
       const company = await tx.company.create({ data: req.body });
+      await assignActiveUsersToCompany(tx, company.id);
       await tx.auditLog.create({
         data: {
           userId: (req as any).user.id,

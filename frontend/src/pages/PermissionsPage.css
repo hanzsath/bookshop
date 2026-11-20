@@ -363,3 +363,132 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.permissions-page .global-permissions { gap: 1rem; }
+.permissions-page .permission-workspace {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.permissions-page .permission-workspace-top {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+}
+.permissions-page .permission-view-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.2rem;
+  padding: 0.22rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.8rem;
+  background: var(--color-surface-muted);
+}
+.permissions-page .permission-view-switch button {
+  min-height: 2.35rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.6rem;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 650;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+.permissions-page .permission-view-switch button:hover { color: var(--color-text-primary); }
+.permissions-page .permission-view-switch button.is-active {
+  background: var(--color-surface);
+  color: var(--color-primary-text);
+  box-shadow: var(--shadow-card);
+}
+.permissions-page .permission-target-select {
+  display: grid;
+  width: min(100%, 24rem);
+  gap: 0.35rem;
+  color: var(--color-text-secondary);
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+.permissions-page .permission-target-select select { width: 100%; }
+.permissions-page .permission-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px solid var(--color-border);
+  padding: 0.85rem 1rem;
+  background: var(--color-surface-muted);
+}
+.permissions-page .permission-list-toolbar h2 {
+  color: var(--color-text-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.permissions-page .permission-list-toolbar p {
+  margin-top: 0.15rem;
+  color: var(--color-text-secondary);
+  font-size: 0.7rem;
+  line-height: 1.25rem;
+}
+.permissions-page .permission-search { width: min(100%, 17rem); }
+.permissions-page .permission-search input { width: 100%; min-height: 2.55rem; background: var(--color-surface); }
+.permissions-page .permission-single-panel { overflow: hidden; box-shadow: var(--shadow-card); }
+.permissions-page .permission-single-panel .permission-module > h3 {
+  padding: 0.65rem 1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+}
+.permissions-page .permission-row { min-height: 4.1rem; transition: background-color var(--motion-fast) ease; }
+.permissions-page .permission-row:hover { background: var(--color-surface-muted); }
+.permissions-page .permission-row-title { font-size: 0.8rem; }
+.permissions-page .permission-row-main > p { font-size: 0.7rem; }
+.permissions-page .permission-row-title code {
+  border-radius: 0.35rem;
+  background: var(--color-neutral-soft);
+  padding: 0.12rem 0.35rem;
+}
+.permissions-page .permission-protected {
+  border-radius: 999px;
+  background: var(--color-warning-soft);
+  padding: 0.15rem 0.4rem;
+}
+.permissions-page .permission-company-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(10rem, 0.55fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0;
+}
+.permissions-page .permission-company-filters label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--color-text-secondary);
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+.permissions-page .permission-company-filters input,
+.permissions-page .permission-company-filters select { width: 100%; }
+.permissions-page .permission-company-filters > p {
+  padding-bottom: 0.7rem;
+  color: var(--color-text-secondary);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+.permissions-page .permission-company { overflow: hidden; }
+.permissions-page .permission-company .permission-control { background: var(--color-surface); }
+.permissions-page .permission-company .permission-control:hover { border-color: var(--color-primary-border); }
+.permissions-page .permission-company > div:first-child { background: var(--color-surface-muted); }
+
+@media (max-width: 640px) {
+  .permissions-page .permission-workspace-top,
+  .permissions-page .permission-list-toolbar { align-items: stretch; flex-direction: column; }
+  .permissions-page .permission-view-switch { width: 100%; }
+  .permissions-page .permission-view-switch button { flex: 1; }
+  .permissions-page .permission-target-select,
+  .permissions-page .permission-search { width: 100%; }
+  .permissions-page .permission-company-filters { grid-template-columns: minmax(0, 1fr); }
+  .permissions-page .permission-company-filters > p { padding-bottom: 0; }
+}

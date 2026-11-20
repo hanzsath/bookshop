@@ -8,6 +8,7 @@ import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
 import { companyColor, initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
+import { defaultStudentMode, resolveStudentModeForCompany, type StudentMode } from '../lib/sale-student-mode';
 import PageHeader from '../components/ui/PageHeader';
 import {
   IconPlus,
@@ -29,6 +30,13 @@ import {
   isValidSaleQuantity,
   parseMoneyToCents,
 } from '../lib/sale-money';
+import {
+  appendUniqueCatalogueItems,
+  buildItemCataloguePagePath,
+  fetchAllItemCataloguePages,
+  requestItemCataloguePage,
+  type ItemCataloguePage,
+} from '../lib/item-catalogue';
 
 interface Student {
   id: string;
@@ -59,8 +67,6 @@ interface StockShortage {
   available: number;
   requested: number;
 }
-
-type StudentMode = 'new' | 'existing';
 
 function getCreateError(reason: unknown): string {
   const failure = reason && typeof reason === 'object'
@@ -93,6 +99,8 @@ export default function NewSalePage() {
   const studentSearchRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<StudentMode>('new');
+  const studentModeCompanyId = useRef<string | null>(null);
+  const previousCanRegisterStudent = useRef(false);
 
   const [newStudent, setNewStudent] = useState({
     studentNumber: '',
@@ -107,9 +115,16 @@ export default function NewSalePage() {
   const [studentSearchLoading, setStudentSearchLoading] = useState(false);
 
   const [items, setItems] = useState<Item[]>([]);
+  const [itemsTotal, setItemsTotal] = useState(0);
   const [itemsLoading, setItemsLoading] = useState(true);
+  const [itemsLoadingMore, setItemsLoadingMore] = useState(false);
+  const [itemSearchLoading, setItemSearchLoading] = useState(false);
   const [itemsError, setItemsError] = useState(false);
+  const [itemsErrorMessage, setItemsErrorMessage] = useState('');
+  const [catalogueReloadKey, setCatalogueReloadKey] = useState(0);
   const [itemQuery, setItemQuery] = useState('');
+  const itemSearchRequest = useRef(0);
+  const itemPageRequest = useRef(false);
 
   const [itemView, setItemView] = useState<'grid' | 'list'>('grid');
   const [itemsPerRow, setItemsPerRow] = useState<2 | 4 | 6 | 8>(4);
@@ -161,34 +176,43 @@ export default function NewSalePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const requestId = ++itemSearchRequest.current;
+    const query = itemQuery.trim();
+    const initialLoad = items.length === 0 && itemsTotal === 0;
+    setItemSearchLoading(Boolean(query));
 
-    async function loadItems() {
-      setItemsLoading(true);
+    const timer = window.setTimeout(async () => {
+      if (initialLoad) setItemsLoading(true);
+      if (query) setItemSearchLoading(true);
       setItemsError(false);
-
+      setItemsErrorMessage('');
       try {
-        const result = await api.get<Item[]>('/items');
-
-        if (!cancelled) {
-          setItems(result);
+        const path = buildItemCataloguePagePath(query, 0);
+        const result = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path);
+        if (!cancelled && requestId === itemSearchRequest.current) {
+          setItems(result.items);
+          setItemsTotal(result.total);
         }
-      } catch {
-        if (!cancelled) {
+      } catch (error) {
+        if (!cancelled && requestId === itemSearchRequest.current) {
           setItemsError(true);
+          setItemsErrorMessage(error instanceof Error
+            ? error.message
+            : 'Unable to load the catalogue. Check your connection and try again.');
         }
       } finally {
-        if (!cancelled) {
-          setItemsLoading(false);
+        if (!cancelled && requestId === itemSearchRequest.current) {
+          if (initialLoad) setItemsLoading(false);
+          if (query) setItemSearchLoading(false);
         }
       }
-    }
-
-    void loadItems();
+    }, query ? 180 : 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [itemQuery, catalogueReloadKey]);
 
   // --------------------------------------------------
   // Load authenticated user's New Sale catalogue preferences
@@ -254,7 +278,17 @@ export default function NewSalePage() {
   // --------------------------------------------------
 
   useEffect(() => {
-    if (!canRegisterStudent) setMode('existing');
+    if (!loading) {
+      setMode((current) => resolveStudentModeForCompany({
+        currentMode: current,
+        companyId: active?.id ?? null,
+        previousCompanyId: studentModeCompanyId.current,
+        canRegisterStudent,
+        previouslyCouldRegisterStudent: previousCanRegisterStudent.current,
+      }));
+      studentModeCompanyId.current = active?.id ?? null;
+      previousCanRegisterStudent.current = canRegisterStudent;
+    }
     setExistingSelected(null);
     setExistingSearch('');
     setExistingResults([]);
@@ -273,6 +307,7 @@ export default function NewSalePage() {
     setPackingCharge(defaultPacking);
   }, [
     active?.id,
+    loading,
     active?.packingChargeEnabled,
     active?.packingCharge,
     canRegisterStudent,
@@ -367,9 +402,28 @@ export default function NewSalePage() {
           numeric: true,
           sensitivity: 'base',
         }),
-      )
-      .slice(0, 12);
+      );
   }, [items, itemQuery]);
+
+  async function loadMoreItems() {
+    if (itemPageRequest.current || items.length >= itemsTotal) return;
+    itemPageRequest.current = true;
+    setItemsLoadingMore(true);
+    try {
+      const query = itemQuery.trim();
+      const path = buildItemCataloguePagePath(query, items.length);
+      const page = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path);
+      if (query === itemQuery.trim()) {
+        setItems((current) => appendUniqueCatalogueItems(current, page.items));
+        setItemsTotal(page.total);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load more catalogue items. Try again.');
+    } finally {
+      itemPageRequest.current = false;
+      setItemsLoadingMore(false);
+    }
+  }
 
   function selectedItemIssue(itemId: string): string | null {
     const storedIssue = invalidSelectedItems[itemId];
@@ -502,6 +556,7 @@ export default function NewSalePage() {
   }
 
   function resetForm() {
+    setMode(defaultStudentMode(canRegisterStudent));
     setLines({});
     setSelectedItemSnapshots({});
     setInvalidSelectedItems({});
@@ -532,7 +587,12 @@ export default function NewSalePage() {
     setStockRefreshError(null);
 
     try {
-      const refreshedItems = await api.get<Item[]>('/items');
+      const refreshedPage = await fetchAllItemCataloguePages<Item>(
+        (path) => requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path),
+        '',
+        false,
+      );
+      const refreshedItems = refreshedPage.items;
       const freshItemsById = new Map(refreshedItems.map((item) => [item.id, item]));
       const refreshedSnapshots: Record<string, Item> = {};
       const invalidItems: Record<string, string> = {};
@@ -576,7 +636,7 @@ export default function NewSalePage() {
         }
       }
 
-      setItems(refreshedItems);
+      setItems((current) => current.map((item) => freshItemsById.get(item.id) ?? item));
       setSelectedItemSnapshots(refreshedSnapshots);
       setInvalidSelectedItems(invalidItems);
       setStockWarning(refreshedShortages);
@@ -714,10 +774,16 @@ export default function NewSalePage() {
       });
 
       try {
-        const freshItems = await api.get<Item[]>('/items');
-        setItems(freshItems);
-      } catch {
-        // Sale is already saved.
+        const path = buildItemCataloguePagePath(itemQuery.trim(), 0);
+        const freshPage = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path);
+        setItems(freshPage.items);
+        setItemsTotal(freshPage.total);
+      } catch (error) {
+        // The sale is already saved; keep the current catalogue and tell the
+        // user that the refresh did not complete.
+        toast.error(error instanceof Error
+          ? `Sale saved, but catalogue refresh failed: ${error.message}`
+          : 'Sale saved, but the catalogue could not be refreshed. Retry before the next sale.');
       }
     } catch (error: unknown) {
       const apiError = error as {
@@ -1162,8 +1228,8 @@ export default function NewSalePage() {
                 </div>
               </div>
 
-              <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold tabular-nums text-indigo-700 ring-1 ring-inset ring-indigo-100">
-                {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'} shown
+              <span className="shrink-0 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold tabular-nums text-indigo-700 ring-1 ring-inset ring-indigo-100" aria-live="polite">
+                {filteredItems.length} shown{itemsTotal > filteredItems.length ? ` of ${itemsTotal}` : ''}
               </span>
 
             </div>
@@ -1182,7 +1248,7 @@ export default function NewSalePage() {
                   />
 
                   <input
-                    className="form-input h-11 pl-10 pr-10 text-sm"
+                    className="sale-catalogue-search form-input h-10 pl-10 pr-10 text-sm"
                     aria-label="Search items"
                     placeholder="Search by item name or SKU..."
                     value={itemQuery}
@@ -1194,7 +1260,7 @@ export default function NewSalePage() {
                       type="button"
                       aria-label="Clear item search"
                       onClick={() => setItemQuery('')}
-                      className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      className="sale-search-clear absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       <IconX size={14} />
                     </button>
@@ -1273,6 +1339,12 @@ export default function NewSalePage() {
 
               </div>
 
+              {itemSearchLoading && (
+                <p className="mb-2 text-xs text-slate-500" role="status" aria-live="polite">
+                  Searching the full catalogue…
+                </p>
+              )}
+
               {/* Loading */}
 
               {itemsLoading ? (
@@ -1287,8 +1359,21 @@ export default function NewSalePage() {
               ) : itemsError ? (
                 <div className="sale-error flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">
                   <IconWarning size={18} className="mt-0.5 shrink-0 text-rose-600" />
-                  <span>Unable to load the item catalogue. Refresh the page and try
-                  again.</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">Unable to load the item catalogue</p>
+                    <p className="mt-1 text-xs leading-5">{itemsErrorMessage || 'Check the connection and try again.'}</p>
+                    <button
+                      type="button"
+                      className="mt-2 rounded-md border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                      onClick={() => setCatalogueReloadKey((value) => value + 1)}
+                    >
+                      Retry catalogue
+                    </button>
+                  </div>
+                </div>
+              ) : filteredItems.length === 0 && itemSearchLoading ? (
+                <div className={`sale-catalogue-grid grid gap-2 ${catalogueGridClass}`} aria-hidden="true">
+                  {[0, 1, 2, 3].map((index) => <div key={index} className="sale-skeleton h-20 rounded-lg bg-slate-100" />)}
                 </div>
               ) : filteredItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 py-10 text-center">
@@ -1298,7 +1383,7 @@ export default function NewSalePage() {
                   />
 
                   <p className="mt-2 text-sm font-semibold text-slate-600">
-                    No matching items
+                    {itemQuery.trim() ? 'No matching items' : 'No items available'}
                   </p>
 
                   <p className="mt-1 text-xs text-slate-400">
@@ -1311,7 +1396,7 @@ export default function NewSalePage() {
 
                 <div className={`sale-catalogue-grid grid gap-2.5 ${catalogueGridClass}`}>
 
-                  {filteredItems.map((item, index) => {
+                  {filteredItems.map((item) => {
                     const alreadyAdded = (lines[item.id] ?? 0) > 0;
                     const itemColor = item.colorCode || DEFAULT_ITEM_COLOR;
                     const itemTextColor = getItemTextColor(itemColor);
@@ -1323,21 +1408,19 @@ export default function NewSalePage() {
                         onClick={() => addItem(item.id)}
                         disabled={!item.isActive || !item.studentBillingEnabled}
                         aria-label={`Add ${item.nameSi || item.sku} to bill. ${lines[item.id] ?? 0} selected.`}
+                        aria-pressed={alreadyAdded}
                         title={item.sku || item.nameSi}
-                        style={{
-                          animationDelay: `${Math.min(index, 8) * 24}ms`,
-                          backgroundColor: itemColor,
-                        }}
-                        className={`sale-item-card group relative min-h-[148px] min-w-0 rounded-xl border p-3 text-left transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${itemView === 'list' ? 'sale-item-card-list' : ''} ${
+                        style={{ backgroundColor: itemColor }}
+                        className={`sale-item-card group relative min-h-[96px] min-w-0 rounded-lg border p-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${itemView === 'list' ? 'sale-item-card-list' : ''} ${
                           alreadyAdded
-                            ? 'sale-item-selected z-10 border-indigo-600 shadow-md ring-2 ring-indigo-500 ring-offset-2'
-                            : 'border-slate-200/80 shadow-sm hover:border-indigo-400'
+                            ? 'sale-item-selected z-10 border-indigo-600 ring-1 ring-indigo-500/30'
+                            : 'border-slate-200/80 hover:border-indigo-400'
                         }`}
                       >
 
                         <div className="flex items-center justify-between gap-1">
 
-                          <span className="max-w-[72%] truncate rounded-md bg-white/80 px-2 py-1 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-inset ring-black/5">
+                          <span className="max-w-[72%] truncate rounded-md bg-white/80 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700 ring-1 ring-inset ring-black/5">
                             {item.sku}
                           </span>
 
@@ -1352,8 +1435,8 @@ export default function NewSalePage() {
 
                         <div className="mt-2 flex min-w-0 items-center justify-between gap-1">
 
-                          <span className="min-w-0">
-                            <span className="sinhala block truncate text-xs font-semibold leading-5" style={{ color: itemTextColor }}>
+                          <span className="min-w-0 flex-1">
+                            <span className="sinhala sale-item-name block line-clamp-2 break-words text-[13px] font-semibold leading-[1.25rem]" style={{ color: itemTextColor }}>
                               {item.nameSi}
                             </span>
                           </span>
@@ -1370,11 +1453,10 @@ export default function NewSalePage() {
 
                         </div>
 
-                        <div className="mt-auto border-t border-black/10 pt-2">
-
-                          <p className="truncate text-sm font-bold tabular-nums" style={{ color: itemTextColor }}>
-                            Rs {formatCents(parseMoneyToCents(item.sellingPrice))}
-                          </p>
+                        <div className="mt-auto flex justify-end border-t border-black/10 pt-1.5">
+                          <span className="shrink-0 text-[11px] font-semibold text-slate-600">
+                            {alreadyAdded ? 'Selected' : 'Add item'}
+                          </span>
                         </div>
 
                       </button>
@@ -1384,10 +1466,21 @@ export default function NewSalePage() {
                 </div>
               )}
 
-              {!itemsLoading && !itemsError && items.length > 12 && (
-                <p className="mt-3 text-center text-[11px] text-slate-400">
-                  Showing up to 12 items. Search to find other items.
-                </p>
+              {!itemsLoading && !itemsError && items.length < itemsTotal && (
+                <div className="mt-3 flex flex-col items-center gap-1.5">
+                  <p className="text-center text-[11px] text-slate-500">
+                    Showing {items.length.toLocaleString()} of {itemsTotal.toLocaleString()} matching items
+                  </p>
+                  <button
+                    type="button"
+                    className="sale-load-more rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-wait disabled:opacity-60"
+                    onClick={() => void loadMoreItems()}
+                    disabled={itemsLoadingMore || itemSearchLoading}
+                    aria-busy={itemsLoadingMore}
+                  >
+                    {itemsLoadingMore ? 'Loading more items…' : 'Load more items'}
+                  </button>
+                </div>
               )}
 
             </div>

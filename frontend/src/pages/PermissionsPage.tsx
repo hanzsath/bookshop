@@ -87,7 +87,8 @@ function isPermissionManagementDisabled(error: unknown) {
 }
 
 function permissionLabel(permission: PermissionDefinition) {
-  return permission.action.replace(/[-_]/g, ' ');
+  const label = permission.action.replace(/[-_]/g, ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function formatReason(reason: string) {
@@ -102,8 +103,10 @@ export default function PermissionsPage() {
   return (
     <div className="permissions-page space-y-5">
       <PageHeader
-        title="Permission manager"
-        subtitle="Manage global permission rules and, for Superadmins, company access."
+        title={section === 'company' ? 'Company access' : 'Permission manager'}
+        subtitle={section === 'company'
+          ? 'Choose a user, then manage that user’s access and permissions for each company.'
+          : 'Set role defaults or make a specific user exception.'}
       />
 
       <div className="permission-tabs" role="tablist" aria-label="Permission manager sections">
@@ -171,6 +174,8 @@ function GlobalPermissionsSection() {
   const [roleError, setRoleError] = useState('');
   const [userError, setUserError] = useState('');
   const [savingKey, setSavingKey] = useState('');
+  const [view, setView] = useState<'role' | 'user'>('user');
+  const [permissionSearch, setPermissionSearch] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -336,10 +341,21 @@ function GlobalPermissionsSection() {
     }
   }
 
-  const groupedDefinitions = useMemo(() => permissionGroups(definitions), [definitions]);
+  const filteredDefinitions = useMemo(() => {
+    const query = permissionSearch.trim().toLowerCase();
+    if (!query) return definitions;
+    return definitions.filter((permission) => [
+      permission.module,
+      permission.action,
+      permission.key,
+      permission.scope,
+    ].some((value) => value.toLowerCase().includes(query)));
+  }, [definitions, permissionSearch]);
+  const groupedDefinitions = useMemo(() => permissionGroups(filteredDefinitions), [filteredDefinitions]);
   const roleEffectByKey = new Map(roleDefaults.map((permission) => [permission.key, permission.effect ?? 'inherit']));
   const assignmentByKey = new Map(assignments.map((assignment) => [assignment.permission.key, assignment.effect]));
   const effectiveByKey = new Map(effective?.permissions.map((permission) => [permission.key, permission]) ?? []);
+  const selectedManagedUser = users.find((managedUser) => managedUser.id === selectedUserId);
 
   if (loadState === 'loading') {
     return <div className="permission-message" role="status">Loading global permission definitions…</div>;
@@ -363,99 +379,102 @@ function GlobalPermissionsSection() {
 
   return (
     <section className="global-permissions">
-      <div className="permission-toolbar">
-        <label>
-          <span>Role defaults</span>
-          <select className="form-input" value={selectedRole} disabled={Boolean(savingKey)} onChange={(event) => setSelectedRole(event.target.value as RoleName)}>
-            {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-          </select>
-        </label>
-        <label>
-          <span>Individual user</span>
-          <select className="form-input" value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)} disabled={users.length === 0 || Boolean(savingKey)}>
-            {users.length === 0 ? <option value="">No manageable users</option> : users.map((managedUser) => (
-              <option key={managedUser.id} value={managedUser.id}>
-                {managedUser.displayName} (@{managedUser.username}) · {ROLE_LABELS[managedUser.role.name]}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="permission-workspace">
+        <div className="permission-workspace-top">
+          <div className="permission-view-switch" role="group" aria-label="Permission type">
+            <button type="button" className={view === 'user' ? 'is-active' : ''} aria-pressed={view === 'user'} onClick={() => setView('user')}>
+              Individual user
+            </button>
+            <button type="button" className={view === 'role' ? 'is-active' : ''} aria-pressed={view === 'role'} onClick={() => setView('role')}>
+              Role defaults
+            </button>
+          </div>
+
+          <label className="permission-target-select">
+            <span>{view === 'role' ? 'Select role' : 'Select user'}</span>
+            {view === 'role' ? (
+              <select className="form-input" value={selectedRole} disabled={Boolean(savingKey)} onChange={(event) => setSelectedRole(event.target.value as RoleName)}>
+                {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+              </select>
+            ) : (
+              <select className="form-input" value={selectedUserId} onChange={(event) => setSelectedUserId(event.target.value)} disabled={users.length === 0 || Boolean(savingKey)}>
+                {users.length === 0 ? <option value="">No manageable users</option> : users.map((managedUser) => (
+                  <option key={managedUser.id} value={managedUser.id}>
+                    {managedUser.displayName} (@{managedUser.username}) · {ROLE_LABELS[managedUser.role.name]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </label>
+        </div>
+
+        <div className="permission-list-toolbar">
+          <div>
+            <h2>{view === 'role' ? `${ROLE_LABELS[selectedRole]} role defaults` : `Permissions for ${selectedManagedUser?.displayName ?? effective?.user.username ?? 'selected user'}`}</h2>
+            <p>{view === 'role'
+              ? isSuperadmin ? 'Changes apply to users with this role unless a user override exists.' : 'Role defaults are read-only for your account.'
+              : 'Individual choices override role defaults. Inherit keeps the role setting.'}</p>
+          </div>
+          <label className="permission-search">
+            <span className="sr-only">Search permissions</span>
+            <input
+              type="search"
+              className="form-input"
+              value={permissionSearch}
+              onChange={(event) => setPermissionSearch(event.target.value)}
+              placeholder="Search permissions"
+            />
+          </label>
+        </div>
       </div>
 
-      {!isSuperadmin && (
-        <p className="permission-inline-note">Role defaults are view-only for Admin accounts. You can manage individual assignments for targets returned by the server.</p>
-      )}
       {dataError && <p className="permission-message-error" role="alert">{dataError}</p>}
 
-      <div className="permission-global-grid">
-        <section className="permission-panel">
-          <header className="permission-panel-header">
-            <div>
-              <h2>Role defaults</h2>
-              <p>{ROLE_LABELS[selectedRole]} permissions across all modules</p>
-            </div>
-            {roleLoading && <span className="permission-loading-label">Loading…</span>}
-          </header>
-            {roleError && <p className="permission-message-error" role="alert">{roleError}</p>}
-          {definitions.length === 0 && !roleLoading ? (
-            <p className="permission-empty">No permission definitions are available.</p>
-          ) : (
-            <PermissionGroups groups={groupedDefinitions}>
-              {(permission) => {
-                const effect = roleEffectByKey.get(permission.key) ?? 'inherit';
-                return (
-                  <PermissionRow
-                    key={permission.key}
-                    permission={permission}
-                    effect={effect}
-                    disabled={!isSuperadmin || permission.isProtected || !permission.isActive || !roleDefaultsLoaded || roleLoading || Boolean(savingKey)}
-                    saving={savingKey === `role:${permission.key}`}
-                    onChange={(value) => void saveRoleDefault(permission, value)}
-                    kind="role"
-                  />
-                );
-              }}
-            </PermissionGroups>
-          )}
-        </section>
-
-        <section className="permission-panel">
-          <header className="permission-panel-header">
-            <div>
-              <h2>Individual assignments</h2>
-              <p>Explicit user effects override role defaults</p>
-            </div>
-            {userLoading && <span className="permission-loading-label">Loading…</span>}
-          </header>
-          {userError && <p className="permission-message-error" role="alert">{userError}</p>}
-          {users.length === 0 ? (
-            <p className="permission-empty">No users are currently manageable for your account.</p>
-          ) : userLoading && !effective ? (
-            <p className="permission-message" role="status">Loading user assignments…</p>
-          ) : !userDataLoaded ? (
-            <p className="permission-empty">User permission data is unavailable until it can be loaded.</p>
-          ) : (
-            <PermissionGroups groups={groupedDefinitions}>
-              {(permission) => {
-                const effect = assignmentByKey.get(permission.key) ?? 'inherit';
-                const result = effectiveByKey.get(permission.key);
-                return (
-                  <PermissionRow
-                    key={permission.key}
-                    permission={permission}
-                    effect={effect}
-                    disabled={permission.isProtected || !permission.isActive || !userDataLoaded || Boolean(savingKey)}
-                    saving={savingKey === `user:${permission.key}`}
-                    onChange={(value) => void saveUserAssignment(permission, value)}
-                    kind="user"
-                    outcome={result}
-                  />
-                );
-              }}
-            </PermissionGroups>
-          )}
-        </section>
-      </div>
+      <section className="permission-panel permission-single-panel">
+        {view === 'role' && roleError && <p className="permission-message-error" role="alert">{roleError}</p>}
+        {view === 'user' && userError && <p className="permission-message-error" role="alert">{userError}</p>}
+        {view === 'role' && roleLoading ? (
+          <p className="permission-message" role="status">Loading role defaults…</p>
+        ) : view === 'user' && users.length === 0 ? (
+          <p className="permission-empty">No users are currently manageable for your account.</p>
+        ) : view === 'user' && userLoading && !effective ? (
+          <p className="permission-message" role="status">Loading user assignments…</p>
+        ) : view === 'user' && !userDataLoaded ? (
+          <p className="permission-empty">User permission data is unavailable until it can be loaded.</p>
+        ) : filteredDefinitions.length === 0 ? (
+          <p className="permission-empty">{permissionSearch.trim()
+            ? `No permissions match “${permissionSearch}”.`
+            : 'No permission definitions are available.'}</p>
+        ) : (
+          <PermissionGroups groups={groupedDefinitions}>
+            {(permission) => {
+              const isRoleView = view === 'role';
+              const effect = isRoleView
+                ? roleEffectByKey.get(permission.key) ?? 'inherit'
+                : assignmentByKey.get(permission.key) ?? 'inherit';
+              const result = effectiveByKey.get(permission.key);
+              return (
+                <PermissionRow
+                  key={permission.key}
+                  permission={permission}
+                  effect={effect}
+                  disabled={(isRoleView
+                    ? !isSuperadmin || !roleDefaultsLoaded || roleLoading
+                    : !userDataLoaded || !selectedUserId)
+                    || permission.isProtected || !permission.isActive || Boolean(savingKey)}
+                  saving={savingKey === `${isRoleView ? 'role' : 'user'}:${permission.key}`}
+                  onChange={(value) => {
+                    if (isRoleView) void saveRoleDefault(permission, value);
+                    else void saveUserAssignment(permission, value);
+                  }}
+                  kind={isRoleView ? 'role' : 'user'}
+                  outcome={!isRoleView ? result : undefined}
+                />
+              );
+            }}
+          </PermissionGroups>
+        )}
+      </section>
     </section>
   );
 }
@@ -648,6 +667,8 @@ function CompanyAccessSection() {
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [savingCompanyId, setSavingCompanyId] = useState<string | null>(null);
+  const [companySearch, setCompanySearch] = useState('');
+  const [companyFilter, setCompanyFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
 
   useEffect(() => {
     let active = true;
@@ -715,6 +736,15 @@ function CompanyAccessSection() {
     () => draft.filter((company) => company.access).length,
     [draft]
   );
+  const visibleCompanies = useMemo(() => {
+    const query = companySearch.trim().toLowerCase();
+    return draft.filter((company) => {
+      const matchesQuery = !query || `${company.name} ${company.code}`.toLowerCase().includes(query);
+      const matchesFilter = companyFilter === 'all'
+        || (companyFilter === 'enabled' ? company.access : !company.access);
+      return matchesQuery && matchesFilter;
+    });
+  }, [companyFilter, companySearch, draft]);
 
   function updateCompany(companyId: string, update: Partial<CompanyPermission>) {
     setDraft((current) =>
@@ -820,11 +850,6 @@ function CompanyAccessSection() {
 
   return (
     <div className="permissions-page space-y-5">
-      <PageHeader
-        title="Permission manager"
-        subtitle="Control which companies each user can access and what they can do there."
-      />
-
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="permission-stat">
           <span className="permission-stat-icon"><IconUsers size={17} /></span>
@@ -909,8 +934,33 @@ function CompanyAccessSection() {
             description="Active companies will appear here when they are available."
           />
         ) : (
+          <>
+          <div className="permission-company-filters">
+            <label>
+              <span>Search companies</span>
+              <input
+                type="search"
+                className="form-input"
+                value={companySearch}
+                onChange={(event) => setCompanySearch(event.target.value)}
+                placeholder="Name or company code"
+              />
+            </label>
+            <label>
+              <span>Access status</span>
+              <select className="form-input" value={companyFilter} onChange={(event) => setCompanyFilter(event.target.value as typeof companyFilter)}>
+                <option value="all">All companies</option>
+                <option value="enabled">Access enabled</option>
+                <option value="disabled">Access disabled</option>
+              </select>
+            </label>
+            <p>{visibleCompanies.length} of {draft.length} companies</p>
+          </div>
+          {visibleCompanies.length === 0 ? (
+            <p className="permission-empty">No companies match these filters.</p>
+          ) : (
           <div className="space-y-3 p-3 sm:p-4">
-            {draft.map((company) => {
+            {visibleCompanies.map((company) => {
               const dirty = isDirty(company);
               const saving = savingCompanyId === company.id;
 
@@ -1023,6 +1073,8 @@ function CompanyAccessSection() {
               );
             })}
           </div>
+          )}
+          </>
         )}
       </section>
 
