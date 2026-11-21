@@ -1,3 +1,5 @@
+import { isMaintenanceResponse } from './maintenance';
+
 const BASE = '/api';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -14,6 +16,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    if (
+      isMaintenanceResponse(body) &&
+      typeof window !== 'undefined' &&
+      path !== '/maintenance/status'
+    ) {
+      window.dispatchEvent(new CustomEvent('bookshop:maintenance', {
+        detail: { message: typeof body.message === 'string' ? body.message : undefined },
+      }));
+    }
     throw Object.assign(new Error(body.error || res.statusText), {
       status: res.status,
       body,

@@ -1,0 +1,35 @@
+.maintenance-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 1.25rem;
+  background: radial-gradient(ellipse at top, #eff6ff 0%, #f8fafc 55%, #f1f5f9 100%);
+  animation: maintenance-appear 220ms ease-out both;
+}
+
+.maintenance-card {
+  width: min(100%, 34rem);
+  padding: clamp(1.5rem, 5vw, 3rem);
+  border: 1px solid #e2e8f0;
+  border-radius: 1.25rem;
+  background: rgba(255, 255, 255, .96);
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, .10);
+}
+
+.maintenance-brand { display: inline-flex; align-items: center; gap: .65rem; color: #0f172a; font-size: 1rem; font-weight: 750; letter-spacing: -.02em; }
+.maintenance-brand small { display: block; color: #64748b; font-size: .7rem; font-weight: 550; letter-spacing: .04em; }
+.maintenance-icon { display: grid; width: 5rem; height: 5rem; place-items: center; margin: 2rem auto 1.25rem; border-radius: 1.5rem; background: #eff6ff; color: #2563eb; }
+.maintenance-icon svg { width: 2.5rem; height: 2.5rem; }
+.maintenance-eyebrow { margin: 0; color: #2563eb; font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+.maintenance-card h1 { margin: .5rem 0 .75rem; color: #0f172a; font-size: clamp(1.7rem, 6vw, 2.25rem); font-weight: 750; letter-spacing: -.04em; }
+.maintenance-message { margin: 0 auto; max-width: 28rem; color: #334155; font-size: 1rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.maintenance-help { margin: 1rem auto 0; max-width: 28rem; color: #64748b; font-size: .875rem; line-height: 1.65; }
+.maintenance-logout { min-height: 2.75rem; margin-top: 1.75rem; padding: .65rem 1.25rem; border: 1px solid #cbd5e1; border-radius: .75rem; background: white; color: #334155; font-size: .875rem; font-weight: 650; transition: background-color 150ms ease, border-color 150ms ease; }
+.maintenance-logout:hover { border-color: #94a3b8; background: #f8fafc; }
+.maintenance-logout:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+@keyframes maintenance-appear { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .maintenance-screen { animation: none; } .maintenance-logout { transition: none; } }

@@ -1,0 +1,41 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
+import Logo from '../components/Logo';
+import './MaintenancePage.css';
+
+export default function MaintenancePage({ message }: { message: string }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
+
+  useEffect(() => { dialogRef.current?.focus(); }, []);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logout();
+    } finally {
+      navigate('/login', { replace: true });
+      setLoggingOut(false);
+    }
+  }
+
+  return (
+    <main className="maintenance-screen" role="status" aria-live="polite">
+      <section ref={dialogRef} tabIndex={-1} className="maintenance-card" role="dialog" aria-modal="true" aria-labelledby="maintenance-title">
+        <div className="maintenance-brand"><Logo size={32} /><span>Bookshop <small>Management</small></span></div>
+        <div className="maintenance-icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none"><path d="M24 6v5m0 26v5M6 24h5m26 0h5M11.3 11.3l3.5 3.5m18.4 18.4 3.5 3.5m0-25.4-3.5 3.5m-18.4 18.4-3.5 3.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/><circle cx="24" cy="24" r="10" stroke="currentColor" strokeWidth="2.5"/><path d="M24 18v7l4 2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/></svg>
+        </div>
+        <p className="maintenance-eyebrow">Temporarily unavailable</p>
+        <h1 id="maintenance-title">We’ll be back soon</h1>
+        <p className="maintenance-message">{message}</p>
+        <p className="maintenance-help">Access to the workspace is temporarily restricted while we complete this work. This page will update automatically when access is restored.</p>
+        {user && <button type="button" className="maintenance-logout" onClick={() => void handleLogout()} disabled={loggingOut}>{loggingOut ? 'Signing out…' : 'Sign out'}</button>}
+      </section>
+    </main>
+  );
+}

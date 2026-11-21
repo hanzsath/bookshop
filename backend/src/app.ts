@@ -26,6 +26,9 @@ import searchRoutes from './modules/search/routes.js';
 import alertRoutes from './modules/alerts/routes.js';
 import automationRoutes from './modules/automation/routes.js';
 import dashboardRoutes from './modules/dashboard/routes.js';
+import maintenanceRoutes from './modules/maintenance/routes.js';
+import { createMaintenanceModeMiddleware } from './middleware/maintenance-mode.js';
+import { prisma } from './config/database.js';
 
 export const app = express();
 
@@ -42,6 +45,10 @@ app.use('/api', createCsrfOriginProtection(env.CORS_ORIGIN));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRoutes);
+// Public status and superadmin recovery controls must remain reachable while
+// the global business API is gated.
+app.use('/api/maintenance', maintenanceRoutes);
+app.use(createMaintenanceModeMiddleware((args) => prisma.appSetting.findUnique(args)));
 app.use('/api/companies', companyRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/items', itemRoutes);

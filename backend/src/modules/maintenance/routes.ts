@@ -1,0 +1,112 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../config/database.js';
+import { asyncHandler } from '../../middleware/async-handler.js';
+import { authenticate, type AuthRequest } from '../../middleware/authenticate.js';
+import { authorizeRole } from '../../middleware/authorize-role.js';
+import { validate } from '../../middleware/validate.js';
+import {
+  DEFAULT_MAINTENANCE_MESSAGE,
+  MAINTENANCE_SETTING_KEY,
+  maintenancePublicStatus,
+  maintenanceAuditChange,
+  parseMaintenanceState,
+} from './maintenance-state.js';
+
+const router = Router();
+export const MaintenanceUpdateSchema = z.object({
+  enabled: z.boolean(),
+  message: z.string().trim().min(1).max(500),
+  confirmed: z.boolean().optional(),
+}).strict().refine((value) => !value.enabled || value.confirmed === true, {
+  message: 'Explicit confirmation is required to enable maintenance mode',
+  path: ['confirmed'],
+});
+
+async function readState() {
+  const setting = await prisma.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
+  return parseMaintenanceState(setting?.value);
+}
+
+// Safe public response: no actor IDs, timestamps, or settings metadata.
+router.get('/status', asyncHandler(async (_req, res) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(maintenancePublicStatus(await readState()));
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Retry-After', '30');
+    res.status(503).json({
+      error: 'Maintenance status is temporarily unavailable.',
+      code: 'MAINTENANCE_STATUS_UNAVAILABLE',
+    });
+  }
+}));
+
+router.use(authenticate, authorizeRole('superadmin'));
+
+router.get('/settings', asyncHandler(async (_req, res) => {
+  const state = await readState();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    enabled: state.enabled,
+    message: state.message,
+    enabledAt: state.enabledAt,
+    updatedAt: state.updatedAt,
+  });
+}));
+
+router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
+  const actorId = req.user!.id;
+  const now = new Date();
+  const message = req.body.message.trim() || DEFAULT_MAINTENANCE_MESSAGE;
+  const saved = await prisma.$transaction(async (tx) => {
+    // Serialize concurrent state changes, including the first upsert when the
+    // singleton setting does not exist yet.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('bookshop-global-maintenance'))`;
+    const currentRow = await tx.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
+    const previous = parseMaintenanceState(currentRow?.value);
+    if (req.body.enabled) {
+      const activeSuperadmins = await tx.user.count({
+        where: { isActive: true, role: { name: 'superadmin' } },
+      });
+      if (activeSuperadmins < 1) {
+        throw Object.assign(new Error('Maintenance mode cannot be enabled without an active superadmin recovery account'), { status: 409 });
+      }
+    }
+    const next = {
+      enabled: req.body.enabled as boolean,
+      message,
+      enabledAt: req.body.enabled ? (previous.enabled ? previous.enabledAt : now.toISOString()) : previous.enabledAt,
+      enabledBy: req.body.enabled ? (previous.enabled ? previous.enabledBy : actorId) : previous.enabledBy,
+      updatedAt: now.toISOString(),
+    };
+    const jsonValue = next as unknown as Prisma.InputJsonValue;
+
+    await tx.appSetting.upsert({
+      where: { key: MAINTENANCE_SETTING_KEY },
+      create: { key: MAINTENANCE_SETTING_KEY, value: jsonValue, updatedBy: actorId },
+      update: { value: jsonValue, updatedBy: actorId },
+    });
+    await tx.auditLog.create({
+      data: {
+        userId: actorId,
+        action: 'settings.maintenance_updated',
+        entityType: 'app_setting',
+          details: maintenanceAuditChange(previous, next) as unknown as Prisma.InputJsonValue,
+      },
+    });
+    return next;
+  });
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    enabled: saved.enabled,
+    message: saved.message,
+    enabledAt: saved.enabledAt,
+    updatedAt: saved.updatedAt,
+  });
+}));
+
+export default router;

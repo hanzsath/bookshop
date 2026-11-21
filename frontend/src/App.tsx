@@ -27,6 +27,7 @@ import AuditPage from './pages/AuditPage';
 import SettingsPage from './pages/SettingsPage';
 import SalariesPage from './pages/SalariesPage';
 import AttendancePage from './pages/AttendancePage';
+import MaintenanceBoundary from './components/MaintenanceBoundary';
 
 const OtherInvoicesPage = lazy(() => import('./pages/OtherInvoicesPage'));
 const OtherInvoiceCreatePage = lazy(() => import('./pages/OtherInvoiceCreatePage'));
@@ -74,8 +75,10 @@ export default function App() {
   return (
     <AuthProvider>
       <ToastProvider>
+      <MaintenanceBoundary>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/maintenance" element={<div className="p-8 text-sm text-slate-500" role="status">Checking maintenance status…</div>} />
           <Route
             element={
               <Protected>
@@ -220,6 +223,7 @@ export default function App() {
             />
           </Route>
         </Routes>
+      </MaintenanceBoundary>
       </ToastProvider>
     </AuthProvider>
   );

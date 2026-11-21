@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
 import { IconCheck } from '../components/icons';
+import Modal from '../components/ui/Modal';
 import './SettingsPage.css';
 
 interface BusinessInfo {
@@ -32,6 +33,13 @@ interface OtherInvoiceSettings {
   bankAccountNumber: string;
   bankBranch: string;
   businessPhone: string;
+}
+
+interface MaintenanceSettings {
+  enabled: boolean;
+  message: string;
+  enabledAt: string | null;
+  updatedAt: string;
 }
 
 const EMPTY_BUSINESS: BusinessInfo = {
@@ -62,6 +70,7 @@ export default function SettingsPage() {
   const { user } = useAuth();
   const canEditBusiness = hasPermission(user, 'settings:edit');
   const canEditInvoices = hasPermission(user, 'other-invoices:settings');
+  const canManageMaintenance = user?.role === 'superadmin';
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,6 +91,47 @@ export default function SettingsPage() {
   const [logoLoading, setLogoLoading] = useState(true);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoRemoving, setLogoRemoving] = useState(false);
+  const [maintenance, setMaintenance] = useState<MaintenanceSettings>({
+    enabled: false,
+    message: 'We are carrying out scheduled maintenance. Please try again soon.',
+    enabledAt: null,
+    updatedAt: '',
+  });
+  const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [maintenanceSaving, setMaintenanceSaving] = useState(false);
+  const [confirmMaintenanceEnable, setConfirmMaintenanceEnable] = useState(false);
+
+  async function loadMaintenanceSettings() {
+    if (!canManageMaintenance) return;
+    setMaintenanceLoading(true);
+    try {
+      const state = await api.get<MaintenanceSettings>('/maintenance/settings');
+      setMaintenance(state);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Failed to load maintenance settings'));
+    } finally {
+      setMaintenanceLoading(false);
+    }
+  }
+
+  async function saveMaintenance(enabled: boolean, confirmed = false) {
+    if (maintenanceSaving) return;
+    setMaintenanceSaving(true);
+    try {
+      const saved = await api.put<MaintenanceSettings>('/maintenance/settings', {
+        enabled,
+        message: maintenance.message.trim(),
+        ...(confirmed ? { confirmed: true } : {}),
+      });
+      setMaintenance(saved);
+      setConfirmMaintenanceEnable(false);
+      toast.success(saved.enabled ? 'Maintenance mode enabled' : 'Maintenance mode disabled');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Failed to update maintenance settings'));
+    } finally {
+      setMaintenanceSaving(false);
+    }
+  }
 
   async function load() {
     setLoading(true);
@@ -150,8 +200,9 @@ export default function SettingsPage() {
       void loadLogo();
     }
     if (canEditInvoices) void loadOtherInvoiceSettings();
+    if (canManageMaintenance) void loadMaintenanceSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEditBusiness, canEditInvoices]);
+  }, [canEditBusiness, canEditInvoices, canManageMaintenance]);
 
   const canSaveBusiness = form.name.trim().length > 0 && !saving;
 
@@ -311,6 +362,64 @@ export default function SettingsPage() {
         title="Settings"
         subtitle="Manage your business information and invoice identity."
       />
+
+      {canManageMaintenance && (
+        <section className="card overflow-hidden">
+          <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700" aria-hidden="true">
+              <MaintenanceSettingsIcon />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">System maintenance</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Temporarily restrict business features for all non-superadmin accounts.</p>
+            </div>
+          </div>
+          {maintenanceLoading ? (
+            <div className="space-y-3 p-5" aria-label="Loading maintenance settings"><div className="h-5 w-40 animate-pulse rounded bg-slate-100" /><div className="h-20 animate-pulse rounded bg-slate-100" /></div>
+          ) : (
+            <div className="space-y-4 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{maintenance.enabled ? 'Maintenance is enabled' : 'Maintenance is disabled'}</p>
+                  <p className="mt-1 text-xs text-slate-500">{maintenance.enabledAt ? `Last enabled ${new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' }).format(new Date(maintenance.enabledAt))}` : 'Not enabled yet'}</p>
+                </div>
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-blue-700"
+                    checked={maintenance.enabled}
+                    disabled={maintenanceSaving}
+                    onChange={(event) => event.target.checked
+                      ? setConfirmMaintenanceEnable(true)
+                      : void saveMaintenance(false)}
+                    aria-label="Enable global maintenance mode"
+                  />
+                  {maintenance.enabled ? 'Enabled' : 'Enable maintenance'}
+                </label>
+              </div>
+              <div>
+                <label htmlFor="maintenance-message" className="form-label">Maintenance message</label>
+                <textarea
+                  id="maintenance-message"
+                  className="form-input"
+                  rows={3}
+                  maxLength={500}
+                  value={maintenance.message}
+                  onChange={(event) => setMaintenance((current) => ({ ...current, message: event.target.value }))}
+                  placeholder="Tell users why access is temporarily restricted"
+                />
+                <p className="form-hint">Shown to normal users while maintenance is active. Maximum 500 characters.</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                <p className="text-xs text-slate-500">Superadmins retain access to Settings and all authorized system features.</p>
+                <button type="button" className="btn-primary justify-center" disabled={maintenanceSaving || !maintenance.message.trim()} onClick={() => void saveMaintenance(maintenance.enabled, maintenance.enabled)}>
+                  {maintenanceSaving ? 'Saving…' : 'Save maintenance settings'}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Business details */}
       {canEditBusiness && (
@@ -820,8 +929,28 @@ export default function SettingsPage() {
         )}
       </section>
       )}
+
+      <Modal
+        open={confirmMaintenanceEnable}
+        onClose={() => setConfirmMaintenanceEnable(false)}
+        title="Enable maintenance mode?"
+        description="All non-superadmin users will lose access to business features until maintenance mode is disabled. Login, logout, health checks, and the existing read-only n8n report will remain available."
+        closeDisabled={maintenanceSaving}
+        footer={(
+          <>
+            <button type="button" className="btn-secondary" disabled={maintenanceSaving} onClick={() => setConfirmMaintenanceEnable(false)}>Cancel</button>
+            <button type="button" className="btn-primary" disabled={maintenanceSaving || !maintenance.message.trim()} onClick={() => void saveMaintenance(true, true)}>{maintenanceSaving ? 'Enabling…' : 'Confirm and enable'}</button>
+          </>
+        )}
+      >
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">You can disable maintenance from this Settings page at any time. Superadmin access remains available for recovery.</p>
+      </Modal>
     </div>
   );
+}
+
+function MaintenanceSettingsIcon() {
+  return <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2m0 14v2M3 12h2m14 0h2M5.64 5.64l1.42 1.42m9.88 9.88 1.42 1.42m0-12.72-1.42 1.42m-9.88 9.88-1.42 1.42"/><circle cx="12" cy="12" r="5"/><path strokeLinecap="round" d="M12 9v3l2 1"/></svg>;
 }
 
 function LogoIcon() {
