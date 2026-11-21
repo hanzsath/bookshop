@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   availabilityAfterStatusFailure,
+  isExpectedMaintenanceApiError,
   isMaintenanceResponse,
   isMaintenanceStatusUnavailableResponse,
   shouldShowAvailabilityScreen,
@@ -28,6 +29,13 @@ test('maintenance and status-unavailable responses are recognized separately', (
   assert.equal(isMaintenanceStatusUnavailableResponse({ code: 'MAINTENANCE_MODE' }), false);
   assert.equal(isMaintenanceStatusUnavailableResponse({ error: 'Network down' }), false);
   assert.equal(isMaintenanceResponse({ error: 'Service unavailable' }), false);
+});
+
+test('expected maintenance API errors are recognized without suppressing ordinary failures', () => {
+  assert.equal(isExpectedMaintenanceApiError({ body: { code: 'MAINTENANCE_MODE' } }), true);
+  assert.equal(isExpectedMaintenanceApiError({ body: { code: 'MAINTENANCE_STATUS_UNAVAILABLE' } }), true);
+  assert.equal(isExpectedMaintenanceApiError({ body: { error: 'Internal server error' }, status: 500 }), false);
+  assert.equal(isExpectedMaintenanceApiError(new TypeError('Failed to fetch')), false);
 });
 
 test('availability state distinguishes enabled, unavailable, disabled, and network failure', () => {
@@ -72,9 +80,35 @@ test('boundary keeps routes mounted while covering them and deduplicates refresh
 
 test('API client broadcasts both maintenance and status-unavailable business responses', async () => {
   const client = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
-  assert.match(client, /isMaintenanceResponse\(body\) \|\| isMaintenanceStatusUnavailableResponse\(body\)/);
+  assert.match(client, /isExpectedMaintenanceResponse\(body\)/);
   assert.match(client, /window\.dispatchEvent\(new CustomEvent\('bookshop:maintenance'/);
   assert.match(client, /code: body\.code/);
+});
+
+test('global company loading handles maintenance rejections and reports genuine failures', async () => {
+  const source = await readFile(new URL('../src/lib/company.tsx', import.meta.url), 'utf8');
+  assert.match(source, /if \(isExpectedMaintenanceApiError\(error\)\) \{[\s\S]*?return;/);
+  assert.match(source, /void reloadRef\.current\(\)\s*\.catch\(reportFailure\)/);
+  assert.match(source, /getServiceAvailability\(\)/);
+  assert.match(source, /availability === 'available'[\s\S]*?maintenanceBlocked\.current/);
+  assert.match(source, /toast\.error\(/);
+  assert.match(source, /throw error/);
+});
+
+test('low-stock background polling waits for service state and pauses during maintenance', async () => {
+  const source = await readFile(new URL('../src/lib/useAlertsCount.ts', import.meta.url), 'utf8');
+  assert.match(source, /serviceAvailability !== 'available' && user\?\.role !== 'superadmin'/);
+  assert.match(source, /bookshop:maintenance-status/);
+  assert.match(source, /bookshop:maintenance/);
+  assert.match(source, /getServiceAvailability\(\)/);
+  assert.match(source, /catch \{/);
+  assert.match(source, /window\.clearInterval\(interval\)/);
+  assert.match(source, /user\?\.role === 'superadmin'/);
+});
+
+test('shared API client still rejects ordinary HTTP errors for callers to report', async () => {
+  const client = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+  assert.match(client, /throw Object\.assign\(new Error\(body\.error \|\| res\.statusText\)/);
 });
 
 test('maintenance settings use the authenticated API and reload authoritative state after uncertain saves', async () => {

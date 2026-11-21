@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import MaintenancePage from '../pages/MaintenancePage';
 import {
+  announceServiceAvailability,
   availabilityAfterStatusFailure,
   isMaintenanceResponse,
   isMaintenanceStatusUnavailableResponse,
@@ -24,10 +25,17 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
   const navigate = useNavigate();
   const contentRef = useRef<HTMLDivElement>(null);
   const refreshInFlight = useRef<Promise<void> | null>(null);
+  const availabilityRef = useRef<ServiceAvailability>('unknown');
   const [status, setStatus] = useState<Status>({ enabled: false, message: DEFAULT_MESSAGE });
   const [availability, setAvailability] = useState<ServiceAvailability>('unknown');
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [retrying, setRetrying] = useState(false);
+
+  const publishAvailability = useCallback((next: ServiceAvailability) => {
+    availabilityRef.current = next;
+    setAvailability(next);
+    announceServiceAvailability(next);
+  }, []);
 
   const refresh = useCallback((): Promise<void> => {
     if (refreshInFlight.current) return refreshInFlight.current;
@@ -36,11 +44,12 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
       try {
         const next = await api.get<Status>('/maintenance/status');
         setStatus({ enabled: next.enabled === true, message: next.message || DEFAULT_MESSAGE });
-        setAvailability(next.enabled === true ? 'maintenance' : 'available');
+        const nextAvailability = next.enabled === true ? 'maintenance' : 'available';
+        publishAvailability(nextAvailability);
         setStatusLoaded(true);
       } catch (error) {
         const body = (error as ApiFailure)?.body;
-        setAvailability((current) => availabilityAfterStatusFailure(current, body));
+        publishAvailability(availabilityAfterStatusFailure(availabilityRef.current, body));
       }
     })();
 
@@ -49,7 +58,7 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
       if (refreshInFlight.current === request) refreshInFlight.current = null;
     });
     return request;
-  }, []);
+  }, [publishAvailability]);
 
   useEffect(() => {
     void refresh();
@@ -57,9 +66,9 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
     const onBlockedRequest = (event: Event) => {
       const detail = (event as CustomEvent<{ code?: string }>).detail;
       if (isMaintenanceStatusUnavailableResponse({ code: detail?.code })) {
-        setAvailability('status-unavailable');
+        publishAvailability('status-unavailable');
       } else if (isMaintenanceResponse({ code: detail?.code })) {
-        setAvailability('maintenance');
+        publishAvailability('maintenance');
       }
       void refresh();
     };
@@ -68,7 +77,7 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
       window.clearInterval(timer);
       window.removeEventListener('bookshop:maintenance', onBlockedRequest);
     };
-  }, [refresh]);
+  }, [publishAvailability, refresh]);
 
   const showAvailabilityScreen = shouldShowAvailabilityScreen({
     availability,

@@ -1,7 +1,4 @@
-import {
-  isMaintenanceResponse,
-  isMaintenanceStatusUnavailableResponse,
-} from './maintenance';
+import { isExpectedMaintenanceResponse } from './maintenance';
 
 const BASE = '/api';
 
@@ -20,7 +17,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     if (
-      (isMaintenanceResponse(body) || isMaintenanceStatusUnavailableResponse(body)) &&
+      isExpectedMaintenanceResponse(body) &&
       typeof window !== 'undefined' &&
       path !== '/maintenance/status'
     ) {

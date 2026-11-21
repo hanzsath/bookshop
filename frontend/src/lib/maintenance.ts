@@ -16,6 +16,29 @@ export function isMaintenanceStatusUnavailableResponse(body: unknown): boolean {
     (body as { code?: unknown }).code === 'MAINTENANCE_STATUS_UNAVAILABLE');
 }
 
+export function isExpectedMaintenanceResponse(body: unknown): boolean {
+  return isMaintenanceResponse(body) || isMaintenanceStatusUnavailableResponse(body);
+}
+
+export function isExpectedMaintenanceApiError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || !('body' in error)) return false;
+  return isExpectedMaintenanceResponse((error as { body?: unknown }).body);
+}
+
+let latestServiceAvailability: ServiceAvailability = 'unknown';
+
+export function announceServiceAvailability(availability: ServiceAvailability): void {
+  latestServiceAvailability = availability;
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('bookshop:maintenance-status', {
+    detail: { availability },
+  }));
+}
+
+export function getServiceAvailability(): ServiceAvailability {
+  return latestServiceAvailability;
+}
+
 export type ServiceAvailability =
   | 'unknown'
   | 'available'
