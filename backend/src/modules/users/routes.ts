@@ -9,6 +9,7 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { revokeSessionsOnAccountStateChange } from '../../lib/auth-security.js';
 import { assignUserToActiveCompanies } from '../../lib/company-assignments.js';
+import { deleteUserIfUnreferenced, getUserDeletionConflictResponse } from './user-deletion.js';
 
 async function lockAccountChanges(tx: Prisma.TransactionClient, actorId: string) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(814637, 1)::text`;
@@ -199,62 +200,45 @@ router.delete('/:id', asyncHandler(async (req: AuthRequest, res) => {
     return res.status(400).json({ error: 'You cannot delete your own account' });
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    await lockAccountChanges(tx, req.user!.id);
-    const target = await tx.user.findUnique({
-      where: { id },
-      include: { role: true },
-    });
-    if (!target) throw Object.assign(new Error('User not found'), { status: 404 });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockAccountChanges(tx, req.user!.id);
+      const target = await tx.user.findUnique({
+        where: { id },
+        include: { role: true },
+      });
+      if (!target) throw Object.assign(new Error('User not found'), { status: 404 });
 
-    // Prevent removing the last active superadmin
-    if (target.role.name === 'superadmin' && target.isActive) {
-      const remaining = await tx.user.count({
-        where: {
-          role: { name: 'superadmin' },
-          isActive: true,
-          NOT: { id },
+      const remainingActiveSuperadmins = target.role.name === 'superadmin' && target.isActive
+        ? await tx.user.count({
+          where: {
+            role: { name: 'superadmin' },
+            isActive: true,
+            NOT: { id },
+          },
+        })
+        : 1;
+
+      await deleteUserIfUnreferenced(tx, id, {
+        roleName: target.role.name,
+        isActive: target.isActive,
+        remainingActiveSuperadmins,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'user.deleted',
+          entityType: 'user',
+          entityId: id,
+          details: { username: target.username, roleName: target.role.name },
         },
       });
-      if (remaining === 0) {
-        throw Object.assign(new Error('Cannot delete the last active superadmin'), { status: 400 });
-      }
-    }
-
-    // Refuse hard delete if the user has linked financial records.
-    // (Sales created by this user are immutable; user_id references must survive.)
-    const salesCount = await tx.sale.count({ where: { createdBy: id } });
-    const salaryCount = await tx.salaryEntry.count({ where: { enteredBy: id } });
-    const expenseCount = await tx.expense.count({ where: { enteredBy: id } });
-    const paymentCount = await tx.payment.count({ where: { receivedBy: id } });
-
-    if (salesCount + salaryCount + expenseCount + paymentCount > 0) {
-      res.status(409).json({
-        error:
-          'Cannot delete — this user has historical records (sales, payments, salaries, or expenses). Deactivate the account instead.',
-        details: { salesCount, salaryCount, expenseCount, paymentCount },
-      });
-        return null;
-    }
-
-    await tx.user.delete({ where: { id } });
-
-    await tx.auditLog.create({
-      data: {
-        userId: req.user!.id,
-        action: 'user.deleted',
-        entityType: 'user',
-        entityId: id,
-        details: { username: target.username, roleName: target.role.name },
-      },
-    });
-    return true;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
-  if (result !== true) {
-    return res.status(409).json({
-      error: 'Cannot delete — this user has historical records (sales, payments, salaries, or expenses). Deactivate the account instead.',
-      details: result,
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  } catch (error) {
+    const conflict = getUserDeletionConflictResponse(error);
+    if (conflict) return res.status(conflict.status).json(conflict.body);
+    throw error;
   }
   res.json({ ok: true });
 }));

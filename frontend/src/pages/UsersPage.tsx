@@ -133,6 +133,8 @@ export default function UsersPage() {
 
   const [delTarget, setDelTarget] = useState<UserRow | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deactivatingDeleteTarget, setDeactivatingDeleteTarget] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   async function load(showError = true) {
     try {
@@ -313,10 +315,36 @@ export default function UsersPage() {
       setDelTarget(null);
       await load();
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, 'Failed to delete user'));
+      const message = getErrorMessage(error, 'Failed to delete user');
+      setDeleteError(message);
+      toast.error(message);
     } finally {
       setDeleting(false);
     }
+  }
+
+  async function deactivateDeleteTarget() {
+    if (!delTarget || deleting || deactivatingDeleteTarget || !delTarget.isActive) return;
+    const target = delTarget;
+    setDeactivatingDeleteTarget(true);
+    setDeleteError('');
+    try {
+      await api.patch(`/users/${target.id}`, { isActive: false });
+      toast.success('User deactivated. Historical records were preserved.');
+      setDelTarget(null);
+      await load();
+    } catch (error: unknown) {
+      const message = getErrorMessage(error, 'Failed to deactivate user');
+      setDeleteError(message);
+      toast.error(message);
+    } finally {
+      setDeactivatingDeleteTarget(false);
+    }
+  }
+
+  function openDelete(user: UserRow) {
+    setDeleteError('');
+    setDelTarget(user);
   }
 
   function resetFilters() {
@@ -590,7 +618,7 @@ export default function UsersPage() {
                           <button
                             type="button"
                             className="btn-ghost btn-sm text-red-600 hover:bg-red-50 hover:text-red-700"
-                            onClick={() => setDelTarget(user)}
+                            onClick={() => openDelete(user)}
                             disabled={isMe}
                             title={
                               isMe
@@ -933,7 +961,7 @@ export default function UsersPage() {
       <Modal
         open={Boolean(delTarget)}
         onClose={() => {
-          if (!deleting) setDelTarget(null);
+          if (!deleting && !deactivatingDeleteTarget) setDelTarget(null);
         }}
         title="Delete user account?"
         footer={
@@ -942,15 +970,25 @@ export default function UsersPage() {
               type="button"
               className="btn-secondary"
               onClick={() => setDelTarget(null)}
-              disabled={deleting}
+              disabled={deleting || deactivatingDeleteTarget}
             >
               Cancel
             </button>
+            {delTarget?.isActive && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void deactivateDeleteTarget()}
+                disabled={deleting || deactivatingDeleteTarget}
+              >
+                {deactivatingDeleteTarget ? 'Deactivating…' : 'Deactivate instead'}
+              </button>
+            )}
             <button
               type="button"
               className="btn-danger"
               onClick={() => void submitDelete()}
-              disabled={deleting}
+              disabled={deleting || deactivatingDeleteTarget}
             >
               <IconTrash size={14} />
               {deleting ? 'Deleting…' : 'Delete account'}
@@ -965,12 +1003,18 @@ export default function UsersPage() {
               <div>
                 <p className="font-semibold">This action cannot be undone.</p>
                 <p className="mt-1 leading-5">
-                  Deleting may be blocked if this account is linked to sales or
-                  other business records. Deactivation is usually the safer
-                  option for former staff.
+                  If historical business or audit records refer to this account,
+                  deletion will be blocked. Deactivate it instead to prevent sign-in
+                  while preserving those records.
                 </p>
               </div>
             </div>
+
+            {deleteError && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                {deleteError}
+              </p>
+            )}
 
             <div className="rounded-xl border border-slate-200 p-3">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
