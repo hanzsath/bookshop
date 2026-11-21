@@ -19,10 +19,10 @@ import {
   UpdateSaleSchema,
 } from './sale-edit-rules.js';
 import { persistSaleEdit } from './sale-edit-persistence.js';
+import { recordSaleStockDeduction } from './sale-stock.js';
 import { lockSaleForUpdate, voidSaleInTransaction } from './sale-transactions.js';
 import {
   calculateSaleTotals,
-  getStockShortages,
   getStudentBillingDisabledItems,
   packingChargeSchema,
 } from './sale-rules.js';
@@ -79,8 +79,6 @@ const BaseSaleSchema = z.object({
   companyId: z.string().uuid(),
   items: z.array(SaleLineSchema).min(1),
   notes: z.string().optional().nullable(),
-  overrideStock: z.boolean().optional().default(false),
-  overrideReason: z.string().optional(),
 
   // Reusable validation: 0 allowed, maximum 2 decimal places, ≤ Rs. 100,000.
   packingCharge: packingChargeSchema,
@@ -90,7 +88,7 @@ const CreateSaleSchema = BaseSaleSchema.extend({
   studentId: z.string().uuid(),
 });
 
-const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
+export const CreateSaleWithStudentSchema = BaseSaleSchema.extend({
   student: SaleStudentSchema,
 });
 
@@ -114,9 +112,6 @@ interface RunSaleArgs {
   }[];
   notes?: string | null;
   packingCharge?: number;
-  overrideStock: boolean;
-  overrideReason?: string;
-  userRole: string;
   userId: string;
 }
 
@@ -127,9 +122,6 @@ async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
     items,
     notes,
     packingCharge: requestedPackingCharge,
-    overrideStock,
-    overrideReason,
-    userRole,
     userId,
   } = args;
 
@@ -202,47 +194,6 @@ async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
     throw Object.assign(
       new Error(`Items are disabled for Student Billing: ${skus}`),
       { status: 400 },
-    );
-  }
-
-  // Check available stock against merged requested quantities.
-  const requestedQuantities = new Map(
-    [...merged.entries()].map(([itemId, line]) => [
-      itemId,
-      line.quantity,
-    ]),
-  );
-
-  const shortages = getStockShortages(
-    itemRecords,
-    requestedQuantities,
-  );
-
-  if (shortages.length > 0 && !overrideStock) {
-    throw Object.assign(
-      new Error('Insufficient stock'),
-      {
-        status: 409,
-        shortages,
-      },
-    );
-  }
-
-  if (overrideStock && !overrideReason) {
-    throw Object.assign(
-      new Error('Override reason is required'),
-      { status: 400 },
-    );
-  }
-
-  if (
-    overrideStock &&
-    userRole !== 'superadmin' &&
-    userRole !== 'admin'
-  ) {
-    throw Object.assign(
-      new Error('Only admin or superadmin may override stock'),
-      { status: 403 },
     );
   }
 
@@ -345,58 +296,11 @@ async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
   });
 
   for (const line of lines) {
-    const stockUpdate = await tx.inventory.updateMany({
-      where: overrideStock
-        ? { itemId: line.itemId }
-        : {
-            itemId: line.itemId,
-            quantity: { gte: line.quantity },
-          },
-      data: {
-        quantity: { decrement: line.quantity },
-      },
-    });
-
-    // Protect against stock changing after the initial stock check.
-    if (stockUpdate.count === 0 && !overrideStock) {
-      const inventory = await tx.inventory.findUnique({
-        where: { itemId: line.itemId },
-      });
-
-      const item = itemRecords.find(
-        (record) => record.id === line.itemId,
-      )!;
-
-      throw Object.assign(
-        new Error('Insufficient stock'),
-        {
-          status: 409,
-          shortages: [
-            {
-              itemId: item.id,
-              sku: item.sku,
-              nameEn: item.nameEn,
-              nameSi: item.nameSi,
-              available: inventory?.quantity ?? 0,
-              requested: line.quantity,
-            },
-          ],
-        },
-      );
-    }
-
-    const inv = await tx.inventory.findUniqueOrThrow({
-      where: { itemId: line.itemId },
-    });
-
-    await tx.stockMovement.create({
-      data: {
-        itemId: line.itemId,
-        quantityDelta: -line.quantity,
-        reason: 'sale',
-        referenceId: sale.id,
-        createdBy: userId,
-      },
+    const inv = await recordSaleStockDeduction(tx, {
+      itemId: line.itemId,
+      quantity: line.quantity,
+      saleId: sale.id,
+      userId,
     });
 
     await syncStockAlert(tx, inv);
@@ -405,17 +309,13 @@ async function runSale(tx: Prisma.TransactionClient, args: RunSaleArgs) {
   await tx.auditLog.create({
     data: {
       userId,
-      action: overrideStock
-        ? 'sale.created_override'
-        : 'sale.created',
+      action: 'sale.created',
       entityType: 'sale',
       entityId: sale.id,
       details: {
         saleNumber,
         grandTotal,
         packingCharge: finalPackingCharge,
-        override: overrideStock,
-        overrideReason: overrideReason ?? null,
       },
     },
   });
@@ -439,8 +339,6 @@ router.post(
         items,
         notes,
         packingCharge,
-        overrideStock,
-        overrideReason,
       } = req.body;
 
       const sale = await prisma.$transaction((tx) => runSale(tx, {
@@ -449,21 +347,11 @@ router.post(
         items,
         notes,
         packingCharge,
-        overrideStock,
-        overrideReason,
-        userRole: req.user!.role,
         userId: req.user!.id,
       }));
 
       res.status(201).json(sale);
     } catch (e: any) {
-      if (e.status && e.shortages) {
-        return res.status(e.status).json({
-          error: e.message,
-          shortages: e.shortages,
-        });
-      }
-
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
       }
@@ -489,8 +377,6 @@ router.post(
         items,
         notes,
         packingCharge,
-        overrideStock,
-        overrideReason,
       } = req.body;
 
       if (student.mode === 'new') {
@@ -564,18 +450,12 @@ router.post(
           items,
           notes,
           packingCharge,
-          overrideStock,
-          overrideReason,
-          userRole: req.user!.role,
           userId: req.user!.id,
         });
       });
 
       res.status(201).json(sale);
     } catch (e: any) {
-      if (e.status && e.shortages) {
-        return res.status(e.status).json({ error: e.message, shortages: e.shortages });
-      }
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
       }
@@ -861,7 +741,6 @@ router.patch(
             lineTotal: totals.lineTotals[index],
           })),
           adjustments,
-          itemById,
           auditDetails: {
             saleNumber: existing.saleNumber,
             before: {
@@ -909,9 +788,6 @@ router.patch(
       if (error && typeof error === 'object' && 'status' in error) {
         const status = Number(error.status);
         const message = error instanceof Error ? error.message : 'Sale edit failed';
-        if ('shortages' in error) {
-          return res.status(status).json({ error: message, shortages: error.shortages });
-        }
         return res.status(status).json({ error: message });
       }
 

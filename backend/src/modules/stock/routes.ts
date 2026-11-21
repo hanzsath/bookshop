@@ -7,6 +7,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
+import { manualStockDecreaseMutation } from './manual-stock-rules.js';
 
 const router = Router();
 router.use(authenticate);
@@ -114,8 +115,7 @@ router.post(
       } else {
         quantityDelta = input.quantityDelta;
         const updated = await tx.inventory.updateMany({
-          where: { itemId, quantity: { gte: -quantityDelta } },
-          data: { quantity: { increment: quantityDelta } },
+          ...manualStockDecreaseMutation(itemId, quantityDelta),
         });
 
         if (updated.count === 0) {

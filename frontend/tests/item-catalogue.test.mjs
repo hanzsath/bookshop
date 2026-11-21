@@ -106,7 +106,7 @@ test('catalogue hides prices and stock details while checkout billing and invent
   assert.match(page, /Subtotal/);
   assert.match(page, /Grand total/);
   assert.match(page, /selectedItemIssue\(/);
-  assert.match(page, /quantity > available/);
+  assert.doesNotMatch(page, /quantity > available|Insufficient stock|stock override|overrideReason|overrideStock/i);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
 });
 

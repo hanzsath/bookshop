@@ -13,13 +13,6 @@ export interface SaleEditPersistLine {
   lineTotal: number;
 }
 
-interface SaleEditItemRecord {
-  id: string;
-  sku: string;
-  nameEn: string;
-  nameSi: string;
-}
-
 export async function persistSaleEdit(
   tx: Prisma.TransactionClient,
   input: {
@@ -40,14 +33,12 @@ export async function persistSaleEdit(
     };
     lines: SaleEditPersistLine[];
     adjustments: readonly SaleEditInventoryAdjustment[];
-    itemById: ReadonlyMap<string, SaleEditItemRecord>;
     auditDetails: Prisma.InputJsonValue;
   },
 ) {
   await reconcileSaleEditInventory(
     tx,
     input.adjustments,
-    input.itemById,
     input.saleId,
     input.userId,
   );

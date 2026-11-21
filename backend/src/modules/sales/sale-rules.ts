@@ -24,43 +24,6 @@ export function getStudentBillingDisabledItems<T extends StudentBillingItem>(
   return items.filter((item) => !item.studentBillingEnabled);
 }
 
-export interface StockCheckItem {
-  id: string;
-  sku: string;
-  nameEn: string;
-  nameSi: string;
-  inventory?: { quantity: number } | null;
-}
-
-export interface StockShortage {
-  itemId: string;
-  sku: string;
-  nameEn: string;
-  nameSi: string;
-  available: number;
-  requested: number;
-}
-
-export function getStockShortages<T extends StockCheckItem>(
-  items: readonly T[],
-  requestedQuantities: ReadonlyMap<string, number>,
-): StockShortage[] {
-  return items
-    .filter(
-      (item) =>
-        (item.inventory?.quantity ?? 0) <
-        (requestedQuantities.get(item.id) ?? 0),
-    )
-    .map((item) => ({
-      itemId: item.id,
-      sku: item.sku,
-      nameEn: item.nameEn,
-      nameSi: item.nameSi,
-      available: item.inventory?.quantity ?? 0,
-      requested: requestedQuantities.get(item.id) ?? 0,
-    }));
-}
-
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }

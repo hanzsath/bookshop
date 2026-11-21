@@ -7,6 +7,8 @@ import {
   summarizeItemMovements,
   getStockStatus,
 } from '../src/modules/automation/daily-report-rules.js';
+import { syncStockAlert } from '../src/modules/stock/sync-stock-alert.js';
+import type { Prisma } from '@prisma/client';
 
 test('converts Colombo calendar day into UTC boundaries', () => {
   const range = parseReportDate('2026-11-15');
@@ -65,4 +67,26 @@ test('classifies stock levels correctly', () => {
   assert.equal(getStockStatus(5, 10), 'low');
   assert.equal(getStockStatus(10, 10), 'low');
   assert.equal(getStockStatus(11, 10), 'normal');
+});
+
+test('negative stock remains signed and is classified as critical in reports', () => {
+  const quantity = -3;
+  assert.equal(quantity, -3);
+  assert.equal(getStockStatus(quantity, 10), 'critical');
+});
+
+test('negative inventory creates a low-stock alert with the signed quantity', async () => {
+  let created: unknown;
+  const tx = {
+    stockAlert: {
+      async updateMany() { return { count: 0 }; },
+      async findFirst() { return null; },
+      async create({ data }: { data: unknown }) { created = data; },
+    },
+  } as unknown as Prisma.TransactionClient;
+
+  await syncStockAlert(tx, { itemId: 'item-id', quantity: -3, lowStockThreshold: 10 });
+  assert.deepEqual(created, {
+    itemId: 'item-id', quantityAtAlert: -3, thresholdAtAlert: 10,
+  });
 });

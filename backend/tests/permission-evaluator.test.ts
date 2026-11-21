@@ -291,6 +291,18 @@ test('sales:edit allows its configured roles, denies viewers, and honors company
   );
 });
 
+test('viewer without an explicit sales:create grant remains denied', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+  const viewerRoleId = fixture.addUser('sales-create-viewer', 'viewer');
+  fixture.addMembership('sales-create-viewer');
+  assert.equal(viewerRoleId > 0, true);
+  assert.deepEqual(
+    await evaluator.evaluateCompany('sales-create-viewer', 'sales:create', companyId),
+    { allowed: false, reason: 'default-deny' },
+  );
+});
+
 test('company evaluation requires membership and never reads global assignments', async () => {
   const fixture = makeSource();
   const evaluator = createPermissionEvaluator(fixture.source);

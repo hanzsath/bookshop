@@ -18,6 +18,7 @@ import {
   OverviewQuerySchema,
   validateDateRange,
 } from './overview-rules.js';
+import { getInventoryStockStatus } from './stock-rules.js';
 
 const router = Router();
 router.use(authenticate);
@@ -537,7 +538,7 @@ router.get(
       .map((it) => {
         const qty = it.inventory?.quantity ?? 0;
         const threshold = it.inventory?.lowStockThreshold ?? 10;
-        const status = qty === 0 ? 'out' : qty <= threshold ? 'low' : 'ok';
+        const status = getInventoryStockStatus(qty, threshold);
         return {
           itemId: it.id,
           sku: it.sku,
@@ -549,7 +550,7 @@ router.get(
           lowStockThreshold: threshold,
           stockValueAtCost: round2(qty * Number(it.costPrice)),
           stockValueAtSelling: round2(qty * Number(it.sellingPrice)),
-          status: status as 'out' | 'low' | 'ok',
+          status,
         };
       })
       .filter((r) => (filter === 'all' ? true : r.status === filter));

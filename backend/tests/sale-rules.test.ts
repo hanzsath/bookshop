@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 
 import {
   calculateSaleTotals,
-  getStockShortages,
   getStudentBillingDisabledItems,
   packingChargeSchema,
 } from '../src/modules/sales/sale-rules.js';
@@ -60,87 +59,6 @@ test('Student Billing returns an empty array when all items are enabled', () => 
       { studentBillingEnabled: true },
       { studentBillingEnabled: true },
     ]),
-    [],
-  );
-});
-
-test('stock check detects insufficient inventory', () => {
-  const items = [
-    {
-      id: 'item-1',
-      sku: 'BOOK-001',
-      nameEn: 'Book One',
-      nameSi: 'පොත එක',
-      inventory: { quantity: 5 },
-    },
-    {
-      id: 'item-2',
-      sku: 'BOOK-002',
-      nameEn: 'Book Two',
-      nameSi: 'පොත දෙක',
-      inventory: { quantity: 2 },
-    },
-  ];
-
-  const requested = new Map([
-    ['item-1', 5],
-    ['item-2', 4],
-  ]);
-
-  assert.deepEqual(
-    getStockShortages(items, requested),
-    [
-      {
-        itemId: 'item-2',
-        sku: 'BOOK-002',
-        nameEn: 'Book Two',
-        nameSi: 'පොත දෙක',
-        available: 2,
-        requested: 4,
-      },
-    ],
-  );
-});
-
-test('stock check treats missing inventory as zero', () => {
-  const items = [
-    {
-      id: 'item-1',
-      sku: 'BOOK-001',
-      nameEn: 'Book One',
-      nameSi: 'පොත එක',
-      inventory: null,
-    },
-  ];
-
-  assert.deepEqual(
-    getStockShortages(items, new Map([['item-1', 1]])),
-    [
-      {
-        itemId: 'item-1',
-        sku: 'BOOK-001',
-        nameEn: 'Book One',
-        nameSi: 'පොත එක',
-        available: 0,
-        requested: 1,
-      },
-    ],
-  );
-});
-
-test('stock check does not report sufficient inventory as shortage', () => {
-  const items = [
-    {
-      id: 'item-1',
-      sku: 'BOOK-001',
-      nameEn: 'Book One',
-      nameSi: 'පොත එක',
-      inventory: { quantity: 10 },
-    },
-  ];
-
-  assert.deepEqual(
-    getStockShortages(items, new Map([['item-1', 3]])),
     [],
   );
 });

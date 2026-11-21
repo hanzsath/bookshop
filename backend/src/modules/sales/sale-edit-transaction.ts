@@ -5,13 +5,9 @@ interface InventoryClient {
     updateMany(args: {
       where: {
         itemId: string;
-        quantity?: { gte: number };
       };
       data: { quantity: { decrement?: number; increment?: number } };
     }): Promise<{ count: number }>;
-    findUnique(args: {
-      where: { itemId: string };
-    }): Promise<{ quantity: number } | null>;
   };
   stockMovement: {
     create(args: {
@@ -26,41 +22,22 @@ interface InventoryClient {
   };
 }
 
-interface InventoryItem {
-  id: string;
-  sku: string;
-  nameEn: string;
-  nameSi: string;
-}
-
 export async function reconcileSaleEditInventory(
   tx: InventoryClient,
   adjustments: readonly SaleEditInventoryAdjustment[],
-  items: ReadonlyMap<string, InventoryItem>,
   saleId: string,
   userId: string,
 ): Promise<void> {
   for (const { itemId, quantityDelta } of adjustments) {
-    const item = items.get(itemId);
-
     if (quantityDelta > 0) {
       const result = await tx.inventory.updateMany({
-        where: { itemId, quantity: { gte: quantityDelta } },
+        where: { itemId },
         data: { quantity: { decrement: quantityDelta } },
       });
 
       if (result.count !== 1) {
-        const inventory = await tx.inventory.findUnique({ where: { itemId } });
-        throw Object.assign(new Error('Insufficient stock'), {
+        throw Object.assign(new Error(`Inventory record not found for ${itemId}`), {
           status: 409,
-          shortages: [{
-            itemId,
-            sku: item?.sku ?? itemId,
-            nameEn: item?.nameEn ?? 'Unknown item',
-            nameSi: item?.nameSi ?? 'Unknown item',
-            available: inventory?.quantity ?? 0,
-            requested: quantityDelta,
-          }],
         });
       }
     } else {

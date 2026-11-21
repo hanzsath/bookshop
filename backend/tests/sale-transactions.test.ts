@@ -22,7 +22,7 @@ test('concurrent edit and void serialize on the sale lock; void restores edited 
       notes: null as string | null,
     },
     saleItems: [{ saleId: 'sale-id', itemId: itemA, quantity: 1 }],
-    inventory: { [itemA]: 0, [itemB]: 5 },
+    inventory: { [itemA]: -1, [itemB]: 5 },
     stockMovements: [] as Array<{
       itemId: string;
       quantityDelta: number;
@@ -91,7 +91,7 @@ test('concurrent edit and void serialize on the sale lock; void restores edited 
   assert.deepEqual(state.saleItems.map(({ itemId, quantity }) => ({ itemId, quantity })), [
     { itemId: itemB, quantity: 3 },
   ]);
-  assert.deepEqual(state.inventory, { [itemA]: 1, [itemB]: 5 });
+  assert.deepEqual(state.inventory, { [itemA]: 0, [itemB]: 5 });
   assert.deepEqual(
     state.stockMovements.map(({ itemId, quantityDelta, reason }) => ({
       itemId,
@@ -114,7 +114,7 @@ test('concurrent edit and void serialize on the sale lock; void restores edited 
     })),
     /Already voided/,
   );
-  assert.deepEqual(state.inventory, { [itemA]: 1, [itemB]: 5 });
+  assert.deepEqual(state.inventory, { [itemA]: 0, [itemB]: 5 });
   assert.equal(state.stockMovements.length, 3);
 });
 

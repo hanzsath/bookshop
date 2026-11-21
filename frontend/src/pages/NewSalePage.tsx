@@ -4,7 +4,6 @@ import { api } from '../lib/api';
 import { selectStudentLookupMatch } from '../lib/student-lookup';
 import './NewSalePage.css';
 import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
-import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
 import { companyColor, initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
@@ -33,9 +32,7 @@ import {
 import {
   appendUniqueCatalogueItems,
   buildItemCataloguePagePath,
-  fetchAllItemCataloguePages,
   requestItemCataloguePage,
-  type ItemCataloguePage,
 } from '../lib/item-catalogue';
 
 interface Student {
@@ -55,17 +52,6 @@ interface Item {
   colorCode: string | null;
   isActive: boolean;
   studentBillingEnabled: boolean;
-  inventory?: {
-    quantity: number;
-    lowStockThreshold: number;
-  };
-}
-
-interface StockShortage {
-  itemId: string;
-  nameSi: string;
-  available: number;
-  requested: number;
 }
 
 function getCreateError(reason: unknown): string {
@@ -91,10 +77,8 @@ function getCreateError(reason: unknown): string {
 
 export default function NewSalePage() {
   const { active, loading } = useCompany();
-  const { user } = useAuth();
   const canRegisterStudent = active?.permissions?.includes('students:edit') ?? false;
   const toast = useToast();
-  const canOverrideStock = user?.role === 'admin' || user?.role === 'superadmin';
 
   const studentSearchRef = useRef<HTMLInputElement>(null);
 
@@ -146,16 +130,12 @@ export default function NewSalePage() {
     useState<Record<string, Item>>({});
   const [invalidSelectedItems, setInvalidSelectedItems] =
     useState<Record<string, string>>({});
-  const [stockRefreshPending, setStockRefreshPending] = useState(false);
-  const [stockRefreshError, setStockRefreshError] = useState<string | null>(null);
 
   const [lines, setLines] = useState<Record<string, number>>({});
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [createdSale, setCreatedSale] = useState<{ id: string; saleNumber: string } | null>(null);
   const [studentAttempted, setStudentAttempted] = useState(false);
-  const [stockWarning, setStockWarning] = useState<StockShortage[]>([]);
-  const [overrideReason, setOverrideReason] = useState('');
 
   const [packingCharge, setPackingCharge] = useState('0.00');
 
@@ -296,8 +276,6 @@ export default function NewSalePage() {
     setStudentSearchLoading(false);
     setErr(null);
     setStudentAttempted(false);
-    setStockWarning([]);
-    setOverrideReason('');
 
     const defaultPacking =
       active?.packingChargeEnabled && active.packingCharge != null
@@ -454,7 +432,6 @@ export default function NewSalePage() {
               sellingPrice: '0.00',
               isActive: false,
               studentBillingEnabled: false,
-              inventory: { quantity: 0, lowStockThreshold: 0 },
             };
           return { item, quantity };
         }),
@@ -503,8 +480,6 @@ export default function NewSalePage() {
       return remaining;
     });
 
-    setStockWarning([]);
-    setOverrideReason('');
     setErr(null);
   }
 
@@ -532,8 +507,6 @@ export default function NewSalePage() {
       });
     }
 
-    setStockWarning([]);
-    setOverrideReason('');
     setErr(null);
   }
 
@@ -551,8 +524,6 @@ export default function NewSalePage() {
       return remaining;
     });
 
-    setStockWarning([]);
-    setOverrideReason('');
   }
 
   function resetForm() {
@@ -577,93 +548,18 @@ export default function NewSalePage() {
       barcode: '',
     });
 
-    setStockWarning([]);
-    setOverrideReason('');
     setErr(null);
-  }
-
-  async function refreshItemsAfterConflict() {
-    setStockRefreshPending(true);
-    setStockRefreshError(null);
-
-    try {
-      const refreshedPage = await fetchAllItemCataloguePages<Item>(
-        (path) => requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path),
-        '',
-        false,
-      );
-      const refreshedItems = refreshedPage.items;
-      const freshItemsById = new Map(refreshedItems.map((item) => [item.id, item]));
-      const refreshedSnapshots: Record<string, Item> = {};
-      const invalidItems: Record<string, string> = {};
-      const refreshedShortages: StockShortage[] = [];
-
-      for (const [itemId, quantity] of Object.entries(lines)) {
-        const previousItem = selectedItemSnapshots[itemId]
-          ?? items.find((item) => item.id === itemId);
-        const refreshedItem = freshItemsById.get(itemId);
-
-        if (!refreshedItem) {
-          if (previousItem) {
-            refreshedSnapshots[itemId] = { ...previousItem, isActive: false };
-            invalidItems[itemId] = `${previousItem.nameEn} (${previousItem.sku}) is no longer active or available. Remove it before submitting.`;
-          } else {
-            invalidItems[itemId] = 'A selected item is no longer available. Remove it before submitting.';
-          }
-          continue;
-        }
-
-        refreshedSnapshots[itemId] = refreshedItem;
-
-        if (!refreshedItem.isActive) {
-          invalidItems[itemId] = `${refreshedItem.nameEn} (${refreshedItem.sku}) is inactive. Remove it before submitting.`;
-          continue;
-        }
-
-        if (!refreshedItem.studentBillingEnabled) {
-          invalidItems[itemId] = `${refreshedItem.nameEn} (${refreshedItem.sku}) is disabled for Student Billing. Remove it before submitting.`;
-          continue;
-        }
-
-        const available = refreshedItem.inventory?.quantity ?? 0;
-        if (quantity > available) {
-          refreshedShortages.push({
-            itemId,
-            nameSi: refreshedItem.nameSi,
-            available,
-            requested: quantity,
-          });
-        }
-      }
-
-      setItems((current) => current.map((item) => freshItemsById.get(item.id) ?? item));
-      setSelectedItemSnapshots(refreshedSnapshots);
-      setInvalidSelectedItems(invalidItems);
-      setStockWarning(refreshedShortages);
-      setItemsError(false);
-    } catch {
-      setStockRefreshError(
-        'Could not refresh current stock. Your selected quantities are preserved. Retry the stock refresh before continuing.',
-      );
-    } finally {
-      setStockRefreshPending(false);
-    }
   }
 
   // --------------------------------------------------
   // Submit
   // --------------------------------------------------
 
-  async function submit(override = false) {
+  async function submit() {
     if (busy) return;
 
     setErr(null);
     if (mode === 'new') setStudentAttempted(true);
-
-    if (stockRefreshPending || stockRefreshError) {
-      setErr('Refresh the item catalogue successfully before submitting this sale.');
-      return;
-    }
 
     const invalidSelectedItemId = Object.keys(lines).find((itemId) =>
       selectedItemIssue(itemId) !== null,
@@ -726,13 +622,7 @@ export default function NewSalePage() {
       return;
     }
 
-    if (override && !overrideReason.trim()) {
-      setErr('Enter a reason before overriding insufficient stock.');
-      return;
-    }
-
     setBusy(true);
-    setStockWarning([]);
 
     const payload = {
       companyId: active.id,
@@ -754,10 +644,6 @@ export default function NewSalePage() {
       packingCharge: active.packingChargeEnabled
         ? packingCents / 100
         : 0,
-      overrideStock: override,
-      overrideReason: override
-        ? overrideReason.trim()
-        : undefined,
     };
 
     try {
@@ -786,23 +672,7 @@ export default function NewSalePage() {
           : 'Sale saved, but the catalogue could not be refreshed. Retry before the next sale.');
       }
     } catch (error: unknown) {
-      const apiError = error as {
-        status?: number;
-        message?: string;
-        body?: {
-          shortages?: StockShortage[];
-        };
-      };
-
-      if (apiError.status === 409 && apiError.body?.shortages) {
-        setStockWarning(apiError.body.shortages);
-        setOverrideReason('');
-        setErr('Insufficient stock for one or more items. Adjust quantities or request an administrator override.');
-        await refreshItemsAfterConflict();
-      } else {
-        const message = getCreateError(error);
-        setErr(message);
-      }
+      setErr(getCreateError(error));
     } finally {
       setBusy(false);
     }
@@ -892,36 +762,6 @@ export default function NewSalePage() {
         </div>
       )}
 
-      {(stockRefreshPending || stockRefreshError) && (
-        <div
-          className={`sale-stock-warning flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
-            stockRefreshError
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-amber-200 bg-amber-50 text-amber-900'
-          }`}
-          role={stockRefreshError ? 'alert' : 'status'}
-        >
-          <span className="flex min-w-0 items-center gap-2.5">
-            {stockRefreshError ? (
-              <IconWarning size={18} className="shrink-0 text-rose-600" />
-            ) : (
-              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-amber-300 border-t-amber-700" aria-hidden="true" />
-            )}
-            <span>{stockRefreshError || 'Refreshing item availability and stock before you continue...'}</span>
-          </span>
-          {stockRefreshError && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={stockRefreshPending}
-              onClick={() => void refreshItemsAfterConflict()}
-            >
-              Retry stock refresh
-            </button>
-          )}
-        </div>
-      )}
-
       {invalidSelectedItemMessages.length > 0 && (
         <div className="sale-error rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
           <p className="flex items-center gap-2 font-semibold"><IconWarning size={17} />Selected items need attention</p>
@@ -934,8 +774,8 @@ export default function NewSalePage() {
       )}
 
       <fieldset
-        disabled={busy || stockRefreshPending}
-        aria-busy={busy || stockRefreshPending}
+        disabled={busy}
+        aria-busy={busy}
         className="new-sale-workspace grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(340px,380px)] 2xl:grid-cols-[minmax(0,1fr)_400px]"
       >
 
@@ -1771,11 +1611,9 @@ export default function NewSalePage() {
                   busy ||
                   itemsLoading ||
                   itemsError ||
-                  stockRefreshPending ||
-                  Boolean(stockRefreshError) ||
                   hasInvalidSelectedItems
                 }
-                onClick={() => void submit(false)}
+                onClick={() => void submit()}
               >
 
                 <span className="flex min-w-0 items-center gap-2">
@@ -1805,99 +1643,6 @@ export default function NewSalePage() {
             </div>
 
           </section>
-
-          {/* ==========================================
-              INSUFFICIENT STOCK
-          ========================================== */}
-
-          {stockWarning.length > 0 && (
-            <section className="sale-stock-warning mt-4 overflow-hidden rounded-xl border border-amber-200 bg-white shadow-sm" aria-labelledby="stock-warning-heading">
-
-              <div className="flex items-center gap-2.5 border-b border-amber-100 bg-amber-50 px-4 py-3.5 text-sm font-semibold text-amber-900">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-amber-700 ring-1 ring-inset ring-amber-200">
-                  <IconWarning size={17} />
-                </span>
-                <span id="stock-warning-heading">Insufficient stock</span>
-              </div>
-
-              <div className="space-y-3 p-4">
-
-                <p className="text-xs leading-5 text-slate-600">
-                  Some items do not have enough stock. Check the quantities
-                  below before requesting an override.
-                </p>
-
-                <ul className="space-y-2">
-
-                  {stockWarning.map((shortage) => (
-                    <li
-                      key={shortage.itemId}
-                      className="flex items-start justify-between gap-3 rounded-lg border border-amber-100 bg-amber-50/40 px-3 py-2.5 text-sm"
-                    >
-                      <span className="sinhala min-w-0 truncate font-medium text-slate-800">
-                        {shortage.nameSi}
-                      </span>
-
-                      <span className="shrink-0 rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold tabular-nums text-rose-700">
-                        {shortage.available} available / {shortage.requested} requested
-                      </span>
-                    </li>
-                  ))}
-
-                </ul>
-
-                <div className="border-t border-slate-100 pt-3">
-
-                  {canOverrideStock ? (
-                    <>
-
-                  <label
-                    htmlFor="override-reason"
-                    className="form-label"
-                  >
-                    Reason for stock override
-                  </label>
-
-                  <textarea
-                    id="override-reason"
-                    className="form-input min-h-20 resize-y"
-                    value={overrideReason}
-                    onChange={(event) =>
-                      setOverrideReason(event.target.value)
-                    }
-                    placeholder="Explain why this sale should proceed..."
-                    maxLength={500}
-                  />
-
-                  <button
-                    type="button"
-                    className="btn-danger mt-3 w-full justify-center"
-                    disabled={
-                      !overrideReason.trim() ||
-                      busy ||
-                      !hasItems ||
-                      stockRefreshPending ||
-                      Boolean(stockRefreshError) ||
-                      hasInvalidSelectedItems
-                    }
-                    onClick={() => void submit(true)}
-                  >
-                    {busy ? 'Processing...' : 'Override and complete sale'}
-                  </button>
-
-                    </>
-                  ) : (
-                    <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-5 text-slate-700">
-                      Reduce the quantity or ask an administrator to approve this sale.
-                    </p>
-                  )}
-
-                </div>
-
-              </div>
-
-            </section>
-          )}
 
         </aside>
 

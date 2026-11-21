@@ -280,17 +280,18 @@ test('new sale item snapshots default to current catalogue cost and market price
   );
 });
 
-test('stock reconciliation uses atomic conditional deduction and sale_edit movements', async () => {
+test('sale edit reconciliation atomically deducts into negative stock and records sale_edit movements', async () => {
   const calls: Array<{ where: unknown; data: unknown }> = [];
   const movements: Array<{ itemId: string; quantityDelta: number; reason: string }> = [];
+  const stock = { [itemA]: -2, [itemB]: 1 };
   const tx = {
     inventory: {
       async updateMany(args: { where: unknown; data: unknown }) {
         calls.push(args);
+        const itemId = (args.where as { itemId: string }).itemId;
+        const quantity = (args.data as { quantity: { decrement?: number; increment?: number } }).quantity;
+        stock[itemId] += quantity.increment ?? -(quantity.decrement ?? 0);
         return { count: 1 };
-      },
-      async findUnique() {
-        return { quantity: 7 };
       },
     },
     stockMovement: {
@@ -306,17 +307,13 @@ test('stock reconciliation uses atomic conditional deduction and sale_edit movem
       { itemId: itemA, quantityDelta: 2 },
       { itemId: itemB, quantityDelta: -3 },
     ],
-    new Map([
-      [itemA, { id: itemA, sku: 'A', nameEn: 'Item A', nameSi: 'A' }],
-      [itemB, { id: itemB, sku: 'B', nameEn: 'Item B', nameSi: 'B' }],
-    ]),
     'sale-id',
     'user-id',
   );
 
   assert.deepEqual(calls, [
     {
-      where: { itemId: itemA, quantity: { gte: 2 } },
+      where: { itemId: itemA },
       data: { quantity: { decrement: 2 } },
     },
     {
@@ -328,14 +325,14 @@ test('stock reconciliation uses atomic conditional deduction and sale_edit movem
     { itemId: itemA, quantityDelta: -2, reason: 'sale_edit', referenceId: 'sale-id', createdBy: 'user-id' },
     { itemId: itemB, quantityDelta: 3, reason: 'sale_edit', referenceId: 'sale-id', createdBy: 'user-id' },
   ]);
+  assert.deepEqual(stock, { [itemA]: -4, [itemB]: 4 });
 });
 
-test('stock reconciliation rejects a failed conditional deduction without recording movement', async () => {
+test('sale edit rejects a missing inventory row without recording a movement', async () => {
   let movements = 0;
   const tx = {
     inventory: {
       async updateMany() { return { count: 0 }; },
-      async findUnique() { return { quantity: 1 }; },
     },
     stockMovement: {
       async create() { movements += 1; },
@@ -346,20 +343,12 @@ test('stock reconciliation rejects a failed conditional deduction without record
     reconcileSaleEditInventory(
       tx,
       [{ itemId: itemA, quantityDelta: 2 }],
-      new Map([[itemA, { id: itemA, sku: 'A', nameEn: 'Item A', nameSi: 'A' }]]),
       'sale-id',
       'user-id',
     ),
     (error: unknown) => {
       assert.equal((error as { status: number }).status, 409);
-      assert.deepEqual((error as { shortages: unknown }).shortages, [{
-        itemId: itemA,
-        sku: 'A',
-        nameEn: 'Item A',
-        nameSi: 'A',
-        available: 1,
-        requested: 2,
-      }]);
+      assert.match((error as Error).message, /Inventory record not found/);
       return true;
     },
   );
@@ -397,10 +386,6 @@ test('item replacement returns removed stock, deducts replacement stock, and lea
       { itemId: itemA, quantityDelta: -2 },
       { itemId: itemB, quantityDelta: 1 },
     ],
-    itemById: new Map([
-      [itemA, { id: itemA, sku: 'A', nameEn: 'Item A', nameSi: 'A' }],
-      [itemB, { id: itemB, sku: 'B', nameEn: 'Item B', nameSi: 'B' }],
-    ]),
     auditDetails: { before: {}, after: {} },
   });
 
@@ -459,9 +444,6 @@ test('sale edit transaction rollback restores inventory, sale, student, audit, a
           lineTotal: 20,
         }],
         adjustments: [{ itemId: itemA, quantityDelta: 1 }],
-        itemById: new Map([
-          [itemA, { id: itemA, sku: 'A', nameEn: 'Item A', nameSi: 'A' }],
-        ]),
         auditDetails: { before: {}, after: {} },
       });
     }, true);
