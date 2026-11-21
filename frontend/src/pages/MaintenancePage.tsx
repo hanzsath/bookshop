@@ -2,13 +2,29 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import Logo from '../components/Logo';
+import type { ServiceAvailability } from '../lib/maintenance';
 import './MaintenancePage.css';
 
-export default function MaintenancePage({ message }: { message: string }) {
+type ScreenAvailability = Exclude<ServiceAvailability, 'unknown' | 'available'>;
+
+export default function MaintenancePage({
+  availability,
+  message,
+  onRetry,
+  retrying = false,
+}: {
+  availability: ScreenAvailability;
+  message: string;
+  onRetry: () => void;
+  retrying?: boolean;
+}) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [loggingOut, setLoggingOut] = useState(false);
   const dialogRef = useRef<HTMLElement>(null);
+  const statusUnavailable = availability === 'status-unavailable';
+  const networkError = availability === 'network-error';
+  const unavailable = statusUnavailable || networkError;
 
   useEffect(() => { dialogRef.current?.focus(); }, []);
 
@@ -30,10 +46,21 @@ export default function MaintenancePage({ message }: { message: string }) {
         <div className="maintenance-icon" aria-hidden="true">
           <svg viewBox="0 0 48 48" fill="none"><path d="M24 6v5m0 26v5M6 24h5m26 0h5M11.3 11.3l3.5 3.5m18.4 18.4 3.5 3.5m0-25.4-3.5 3.5m-18.4 18.4-3.5 3.5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/><circle cx="24" cy="24" r="10" stroke="currentColor" strokeWidth="2.5"/><path d="M24 18v7l4 2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/></svg>
         </div>
-        <p className="maintenance-eyebrow">Temporarily unavailable</p>
-        <h1 id="maintenance-title">We’ll be back soon</h1>
-        <p className="maintenance-message">{message}</p>
-        <p className="maintenance-help">Access to the workspace is temporarily restricted while we complete this work. This page will update automatically when access is restored.</p>
+        <p className="maintenance-eyebrow">{unavailable ? 'Service temporarily unavailable' : 'Temporarily unavailable'}</p>
+        <h1 id="maintenance-title">{unavailable ? 'We can’t reach the workspace right now' : 'We’ll be back soon'}</h1>
+        <p className="maintenance-message">
+          {statusUnavailable
+            ? 'The service is temporarily unable to confirm its availability. Business access is paused while we retry.'
+            : networkError
+              ? 'A temporary connection problem prevented us from checking service availability. Your current page data is being kept.'
+              : message}
+        </p>
+        <p className="maintenance-help">
+          {unavailable
+            ? 'Your open page and unsaved entries remain in place. Retry now or wait while we check again automatically.'
+            : 'Access to the workspace is temporarily restricted while we complete this work. This page will update automatically when access is restored.'}
+        </p>
+        {unavailable && <button type="button" className="maintenance-retry" onClick={onRetry} disabled={retrying}>{retrying ? 'Checking…' : 'Retry now'}</button>}
         {user && <button type="button" className="maintenance-logout" onClick={() => void handleLogout()} disabled={loggingOut}>{loggingOut ? 'Signing out…' : 'Sign out'}</button>}
       </section>
     </main>

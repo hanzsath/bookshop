@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { shouldShowMaintenance, isMaintenanceResponse } from '../src/lib/maintenance.ts';
+import {
+  availabilityAfterStatusFailure,
+  isMaintenanceResponse,
+  isMaintenanceStatusUnavailableResponse,
+  shouldShowAvailabilityScreen,
+  shouldShowMaintenance,
+} from '../src/lib/maintenance.ts';
 
 test('maintenance screen covers business routes for all non-superadmin roles', () => {
   for (const role of ['admin', 'user', 'viewer']) {
@@ -15,16 +21,58 @@ test('login remains open and superadmin remains in the application', () => {
   assert.equal(shouldShowMaintenance({ enabled: false, role: 'user', pathname: '/sales' }), false);
 });
 
-test('only stable maintenance API responses trigger the frontend maintenance event', () => {
+test('maintenance and status-unavailable responses are recognized separately', () => {
   assert.equal(isMaintenanceResponse({ code: 'MAINTENANCE_MODE' }), true);
   assert.equal(isMaintenanceResponse({ code: 'MAINTENANCE_STATUS_UNAVAILABLE' }), false);
+  assert.equal(isMaintenanceStatusUnavailableResponse({ code: 'MAINTENANCE_STATUS_UNAVAILABLE' }), true);
+  assert.equal(isMaintenanceStatusUnavailableResponse({ code: 'MAINTENANCE_MODE' }), false);
+  assert.equal(isMaintenanceStatusUnavailableResponse({ error: 'Network down' }), false);
   assert.equal(isMaintenanceResponse({ error: 'Service unavailable' }), false);
+});
+
+test('availability state distinguishes enabled, unavailable, disabled, and network failure', () => {
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'maintenance', role: 'user', pathname: '/sales' }), true);
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'status-unavailable', role: 'user', pathname: '/sales' }), true);
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'user', pathname: '/sales' }), false);
+  assert.equal(availabilityAfterStatusFailure('available', { code: 'MAINTENANCE_STATUS_UNAVAILABLE' }), 'status-unavailable');
+  assert.equal(availabilityAfterStatusFailure('available', { error: 'offline' }), 'network-error');
+  assert.equal(availabilityAfterStatusFailure('maintenance', { error: 'offline' }), 'maintenance');
+});
+
+test('login and authenticated superadmin recovery remain accessible in every unavailable state', () => {
+  for (const availability of ['maintenance', 'status-unavailable', 'network-error']) {
+    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings' }), false);
+    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'user', pathname: '/login' }), false);
+  }
+});
+
+test('status recovery returns ordinary users to the application without redirecting', () => {
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'user', pathname: '/sales/new' }), false);
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'maintenance', role: 'user', pathname: '/sales/new' }), true);
 });
 
 test('maintenance screen safely displays supplied message and honors reduced motion', async () => {
   const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
-  assert.match(page, /className="maintenance-message">\{message\}</);
+  assert.match(page, /Service temporarily unavailable/);
+  assert.match(page, /Retry now/);
+  assert.match(page, /: message\}/);
   assert.match(page, /onClick=\{\(\) => void handleLogout\(\)\}/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
+});
+
+test('boundary keeps routes mounted while covering them and deduplicates refreshes', async () => {
+  const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
+  assert.match(boundary, /<div ref=\{contentRef\}>\{children\}<\/div>/);
+  assert.match(boundary, /refreshInFlight\.current\) return refreshInFlight\.current/);
+  assert.equal((boundary.match(/setInterval\(/g) ?? []).length, 1);
+  assert.match(boundary, /window\.clearInterval\(timer\)/);
+  assert.match(boundary, /content\.inert = Boolean\(showAvailabilityScreen\)/);
+});
+
+test('API client broadcasts both maintenance and status-unavailable business responses', async () => {
+  const client = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+  assert.match(client, /isMaintenanceResponse\(body\) \|\| isMaintenanceStatusUnavailableResponse\(body\)/);
+  assert.match(client, /window\.dispatchEvent\(new CustomEvent\('bookshop:maintenance'/);
+  assert.match(client, /code: body\.code/);
 });
