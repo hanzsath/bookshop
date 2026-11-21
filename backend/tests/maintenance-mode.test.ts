@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createMaintenanceModeMiddleware } from '../src/middleware/maintenance-mode.js';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
@@ -166,4 +167,18 @@ test('missing setting defaults to disabled while malformed persisted values fail
 test('persisted setting can be parsed after module restart without process memory', () => {
   const persisted = { enabled: true, message: 'Upgrade in progress', enabledAt: '2026-11-21T00:00:00.000Z', enabledBy: 'admin-id', updatedAt: '2026-11-21T00:00:00.000Z' };
   assert.equal(parseMaintenanceState(JSON.parse(JSON.stringify(persisted))).enabled, true);
+});
+
+test('maintenance advisory lock returns a Prisma-supported scalar while remaining transaction-scoped', async () => {
+  const source = await readFile(new URL('../src/modules/maintenance/routes.ts', import.meta.url), 'utf8');
+  assert.match(source, /tx\.\$queryRaw`SELECT pg_advisory_xact_lock\(hashtext\('bookshop-global-maintenance'\)\)::text`/);
+  assert.match(source, /const saved = await prisma\.\$transaction\(async \(tx\)/);
+});
+
+test('maintenance update audits and returns the state read from the persisted upsert row', async () => {
+  const source = await readFile(new URL('../src/modules/maintenance/routes.ts', import.meta.url), 'utf8');
+  assert.match(source, /const persisted = await tx\.appSetting\.upsert/);
+  assert.match(source, /const savedState = parseMaintenanceState\(persisted\.value\)/);
+  assert.match(source, /details: maintenanceAuditChange\(previous, savedState\)/);
+  assert.match(source, /return savedState/);
 });

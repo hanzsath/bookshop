@@ -117,17 +117,34 @@ export default function SettingsPage() {
   async function saveMaintenance(enabled: boolean, confirmed = false) {
     if (maintenanceSaving) return;
     setMaintenanceSaving(true);
+    const submittedMessage = maintenance.message.trim();
     try {
       const saved = await api.put<MaintenanceSettings>('/maintenance/settings', {
         enabled,
-        message: maintenance.message.trim(),
+        message: submittedMessage,
         ...(confirmed ? { confirmed: true } : {}),
       });
       setMaintenance(saved);
       setConfirmMaintenanceEnable(false);
       toast.success(saved.enabled ? 'Maintenance mode enabled' : 'Maintenance mode disabled');
     } catch (error) {
-      toast.error(errorMessage(error, 'Failed to update maintenance settings'));
+      const status = (error as { status?: unknown })?.status;
+      if (typeof status === 'number' && status >= 400 && status < 500) {
+        toast.error(errorMessage(error, 'Maintenance settings were rejected'));
+      } else {
+        // A connection or server error can happen after the transaction has
+        // committed. Re-read authoritative state before telling the user to retry.
+        try {
+          const current = await api.get<MaintenanceSettings>('/maintenance/settings');
+          setMaintenance((form) => ({
+            ...current,
+            message: form.message === submittedMessage ? current.message : form.message,
+          }));
+          toast.error('The save response failed. Current server settings were reloaded; review them before retrying.');
+        } catch {
+          toast.error('The save response failed and the current settings could not be confirmed. Refresh Settings before retrying.');
+        }
+      }
     } finally {
       setMaintenanceSaving(false);
     }

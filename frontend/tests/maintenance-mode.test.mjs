@@ -76,3 +76,14 @@ test('API client broadcasts both maintenance and status-unavailable business res
   assert.match(client, /window\.dispatchEvent\(new CustomEvent\('bookshop:maintenance'/);
   assert.match(client, /code: body\.code/);
 });
+
+test('maintenance settings use the authenticated API and reload authoritative state after uncertain saves', async () => {
+  const page = await readFile(new URL('../src/pages/SettingsPage.tsx', import.meta.url), 'utf8');
+  const client = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+  assert.match(page, /api\.put<MaintenanceSettings>\('\/maintenance\/settings'/);
+  assert.match(page, /confirmed \? \{ confirmed: true \}/);
+  assert.match(page, /if \(maintenanceSaving\) return/);
+  assert.match(page, /api\.get<MaintenanceSettings>\('\/maintenance\/settings'/);
+  assert.match(page, /review them before retrying/);
+  assert.match(client, /credentials: 'include'/);
+});

@@ -26,10 +26,30 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
 }
 
 export function logRequestError(context: string, error: unknown, status = 500) {
-  const code = (error as { code?: unknown } | null)?.code;
+  const details = error as {
+    code?: unknown;
+    meta?: { code?: unknown; message?: unknown } | null;
+  } | null;
+  const code = details?.code;
+  const metaCode = details?.meta?.code;
+  const metaMessage = details?.meta?.message;
+  const safeMetaMessage = typeof metaMessage === 'string'
+    ? metaMessage
+      // Prisma's raw-query metadata can include SQL literals or invalid input.
+      // Never log parameter arrays, SQL, credentials, or request bodies.
+      .replace(/'(?:''|[^'])*'/g, "'[redacted]'")
+      .replace(/"(?:""|[^"])*"/g, '"[redacted]"')
+      .replace(/\b(password|token|secret|authorization)\b\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+      .replace(/\s+/g, ' ')
+      .slice(0, 300)
+    : undefined;
   console.error('[request error]', {
     context,
     status,
     code: typeof code === 'string' && /^P\d{4}$/.test(code) ? code : undefined,
+    databaseCode: typeof metaCode === 'string' && /^[A-Z0-9]+$/.test(metaCode)
+      ? metaCode
+      : undefined,
+    databaseMessage: safeMetaMessage,
   });
 }

@@ -64,7 +64,9 @@ router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (r
   const saved = await prisma.$transaction(async (tx) => {
     // Serialize concurrent state changes, including the first upsert when the
     // singleton setting does not exist yet.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('bookshop-global-maintenance'))`;
+    // Prisma's PostgreSQL raw-query decoder does not support a `void` result.
+    // Keep the transaction-scoped lock, but return a supported scalar type.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('bookshop-global-maintenance'))::text`;
     const currentRow = await tx.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
     const previous = parseMaintenanceState(currentRow?.value);
     if (req.body.enabled) {
@@ -84,20 +86,21 @@ router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (r
     };
     const jsonValue = next as unknown as Prisma.InputJsonValue;
 
-    await tx.appSetting.upsert({
+    const persisted = await tx.appSetting.upsert({
       where: { key: MAINTENANCE_SETTING_KEY },
       create: { key: MAINTENANCE_SETTING_KEY, value: jsonValue, updatedBy: actorId },
       update: { value: jsonValue, updatedBy: actorId },
     });
+    const savedState = parseMaintenanceState(persisted.value);
     await tx.auditLog.create({
       data: {
         userId: actorId,
         action: 'settings.maintenance_updated',
         entityType: 'app_setting',
-          details: maintenanceAuditChange(previous, next) as unknown as Prisma.InputJsonValue,
+        details: maintenanceAuditChange(previous, savedState) as unknown as Prisma.InputJsonValue,
       },
     });
-    return next;
+    return savedState;
   });
 
   res.setHeader('Cache-Control', 'no-store');
