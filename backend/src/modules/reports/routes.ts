@@ -3,8 +3,9 @@ import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
+import { authorize, checkGlobalPermission, hasRolePermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
+import { isPermissionEvaluatorEnabled } from '../../lib/permission-evaluator.js';
 import { validate } from '../../middleware/validate.js';
 import { reportExportConcurrencyLimit } from '../../lib/request-concurrency.js';
 import {
@@ -19,6 +20,12 @@ import {
   validateDateRange,
 } from './overview-rules.js';
 import { getInventoryStockStatus } from './stock-rules.js';
+import { inactiveCompanyHistoryAllowed, requireItemSalesSummaryRole } from './item-sales-summary-access.js';
+import { ItemSalesSummaryQuerySchema, type ItemSalesSummaryQuery } from './item-sales-summary-rules.js';
+import { getItemSalesSummary } from './item-sales-summary-service.js';
+import { renderItemSalesSummaryExcel } from './item-sales-summary-excel.js';
+import { itemSummaryFilename, renderItemSalesSummaryPdf } from './item-sales-summary-pdf.js';
+import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
 
 const router = Router();
 router.use(authenticate);
@@ -68,6 +75,60 @@ async function getAccessibleCompanyIds(
   );
 }
 
+async function getItemSummaryCompanyIds(req: AuthRequest): Promise<string[] | undefined> {
+  if (req.user!.role === 'superadmin') return undefined;
+  const memberships = await prisma.userCompany.findMany({
+    where: { userId: req.user!.id },
+    select: {
+      companyId: true,
+      company: { select: { isActive: true } },
+      permissions: {
+        where: { permission: 'students:view' },
+        select: { effect: true },
+        take: 1,
+      },
+    },
+  });
+  const active = memberships.filter(({ company }) => company.isActive);
+  const activeAllowed = await Promise.all(active.map(async ({ companyId }) => (
+    await hasCompanyPermission({
+      userId: req.user!.id,
+      role: req.user!.role,
+      companyId,
+      permission: 'students:view',
+    }) ? companyId : null
+  )));
+
+  const inactive = memberships.filter(({ company }) => !company.isActive);
+  const evaluatorEnabled = isPermissionEvaluatorEnabled();
+  let inactiveRoleDefault: string | null = null;
+  let permissionDefinitionAvailable = !evaluatorEnabled;
+  if (inactive.length && evaluatorEnabled) {
+    const [user, permission] = await Promise.all([
+      prisma.user.findUnique({ where: { id: req.user!.id }, select: { roleId: true } }),
+      prisma.permissionDefinition.findUnique({ where: { key: 'students:view' }, select: { id: true } }),
+    ]);
+    permissionDefinitionAvailable = Boolean(permission);
+    if (user && permission) {
+      const roleDefault = await prisma.rolePermissionDefault.findUnique({
+        where: { roleId_permissionId: { roleId: user.roleId, permissionId: permission.id } },
+        select: { effect: true },
+      });
+      inactiveRoleDefault = roleDefault?.effect ?? null;
+    }
+  }
+  const inactiveAllowed = inactive.filter(({ permissions }) => inactiveCompanyHistoryAllowed({
+    hasMembership: true,
+    companyOverride: permissions[0]?.effect ?? null,
+    permissionEvaluatorEnabled: evaluatorEnabled,
+    permissionDefinitionAvailable,
+    roleDefault: inactiveRoleDefault,
+    legacyRoleAllowed: hasRolePermission(req.user!.role, 'students:view'),
+  })).map(({ companyId }) => companyId);
+
+  return [...activeAllowed.filter((id): id is string => id !== null), ...inactiveAllowed];
+}
+
 async function selectedCompanyIsAccessible(
   companyId: string,
   accessibleCompanyIds?: string[],
@@ -89,6 +150,64 @@ async function canViewFinancials(req: AuthRequest): Promise<boolean> {
 }
 
 const DRILLDOWN_LIMIT = 250;
+
+async function getSummaryBusinessInfo() {
+  const setting = await prisma.appSetting.findUnique({ where: { key: 'business_info' } });
+  const value = setting?.value && typeof setting.value === 'object' && !Array.isArray(setting.value)
+    ? setting.value as Record<string, unknown>
+    : {};
+  return {
+    name: typeof value.name === 'string' && value.name.trim() ? value.name : 'Kumari Enterprise',
+    tagline: typeof value.tagline === 'string' ? value.tagline : null,
+    address: typeof value.address === 'string' ? value.address : null,
+    phone: typeof value.phone === 'string' ? value.phone : null,
+    email: typeof value.email === 'string' ? value.email : null,
+  };
+}
+
+function summaryQuery(req: AuthRequest): ItemSalesSummaryQuery {
+  return req.query as unknown as ItemSalesSummaryQuery;
+}
+
+function setSummaryDownloadHeaders(res: import('express').Response, extension: 'xlsx' | 'pdf') {
+  const filename = itemSummaryFilename(extension);
+  res.setHeader('Content-Type', extension === 'xlsx'
+    ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    : 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  return filename;
+}
+
+// This report is intentionally restricted by the authenticated role, not by
+// reports:view: permission grants must not expand access to users or viewers.
+router.get('/item-sales-summary', requireItemSalesSummaryRole, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
+  const companyIds = await getItemSummaryCompanyIds(req);
+  res.json(await getItemSalesSummary(summaryQuery(req), companyIds));
+}));
+
+router.get('/item-sales-summary/export.xlsx', requireItemSalesSummaryRole, reportExportConcurrencyLimit, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
+  const query = summaryQuery(req);
+  const companyIds = await getItemSummaryCompanyIds(req);
+  const [data, business] = await Promise.all([getItemSalesSummary(query, companyIds), getSummaryBusinessInfo()]);
+  const buffer = await renderItemSalesSummaryExcel(data, business);
+  setSummaryDownloadHeaders(res, 'xlsx');
+  res.send(buffer);
+}));
+
+router.get('/item-sales-summary/export.pdf', requireItemSalesSummaryRole, reportExportConcurrencyLimit, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
+  const query = summaryQuery(req);
+  const companyIds = await getItemSummaryCompanyIds(req);
+  const [data, business, logo] = await Promise.all([
+    getItemSalesSummary(query, companyIds),
+    getSummaryBusinessInfo(),
+    getBusinessLogoForDocument(),
+  ]);
+  const buffer = await renderItemSalesSummaryPdf(data, business, logo);
+  setSummaryDownloadHeaders(res, 'pdf');
+  res.send(buffer);
+}));
 
 router.get(
   '/overview',

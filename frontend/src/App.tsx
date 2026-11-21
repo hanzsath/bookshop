@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { CompanyProvider, useCompany } from './lib/company';
 import { hasPermission } from './lib/permissions';
+import { isAdminOrSuperadminRole } from './lib/item-sales-summary-access';
 import type { Permission } from './lib/permissions';
 import { ToastProvider } from './components/ui/Toast';
 import Layout from './components/Layout';
@@ -33,6 +34,7 @@ const OtherInvoicesPage = lazy(() => import('./pages/OtherInvoicesPage'));
 const OtherInvoiceCreatePage = lazy(() => import('./pages/OtherInvoiceCreatePage'));
 const OtherInvoiceDetailPage = lazy(() => import('./pages/OtherInvoiceDetailPage'));
 const ExportsPage = lazy(() => import('./pages/ExportsPage'));
+const ItemSalesSummaryPage = lazy(() => import('./pages/ItemSalesSummaryPage'));
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -43,7 +45,7 @@ function Protected({ children }: { children: React.ReactNode }) {
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (user?.role !== 'superadmin' && user?.role !== 'admin') {
+  if (!isAdminOrSuperadminRole(user?.role)) {
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
@@ -151,6 +153,16 @@ export default function App() {
                 <PermissionOnly permission="reports:view">
                   <ReportsPage />
                 </PermissionOnly>
+              }
+            />
+            <Route
+              path="/reports/item-sales-summary"
+              element={
+                <AdminOnly>
+                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading item summary...</div>}>
+                    <ItemSalesSummaryPage />
+                  </Suspense>
+                </AdminOnly>
               }
             />
             <Route

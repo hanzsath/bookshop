@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import Logo from './Logo';
 import { useAuth } from '../lib/auth';
 import { hasPermission } from '../lib/permissions';
+import { ITEM_SALES_SUMMARY_ROLES, roleAllowed } from '../lib/item-sales-summary-access';
 import type { Permission } from '../lib/permissions';
 import {
   IconDashboard,
@@ -32,6 +33,7 @@ interface NavItem {
   end?: boolean;
   featured?: boolean;
   permission?: Permission;
+  roles?: Array<'superadmin' | 'admin' | 'user' | 'viewer'>;
 }
 
 interface NavGroup {
@@ -98,6 +100,12 @@ const INSIGHTS: NavItem[] = [
     permission: 'reports:view',
   },
   {
+    to: '/reports/item-sales-summary',
+    label: 'Item Sales Summary',
+    icon: <IconBox size={19} />,
+    roles: [...ITEM_SALES_SUMMARY_ROLES],
+  },
+  {
     to: '/exports',
     label: 'Exports',
     icon: <IconDownload size={19} />,
@@ -129,7 +137,8 @@ export default function Sidebar({
   const filterItems = (items: NavItem[]) =>
     items.filter(
       (item) =>
-        (!item.permission || hasPermission(user, item.permission)),
+        (!item.permission || hasPermission(user, item.permission)) &&
+        roleAllowed(user?.role, item.roles),
     );
 
   const administration: NavItem[] = [

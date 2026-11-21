@@ -1,0 +1,210 @@
+.item-sales-summary-page {
+  min-width: 0;
+}
+
+.item-summary-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, .8fr) repeat(2, minmax(145px, .65fr)) repeat(2, minmax(190px, 1fr));
+  align-items: end;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+}
+
+.item-summary-filter {
+  display: grid;
+  gap: 6px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.item-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.item-summary-table-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 5%);
+}
+
+.item-summary-table-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.item-summary-table-meta strong {
+  color: #172b4d;
+}
+
+.item-summary-table-scroll {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(68vh, 820px);
+}
+
+.item-summary-table-scroll:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+}
+
+.item-summary-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: #334155;
+  font-size: 12px;
+}
+
+.item-summary-table th,
+.item-summary-table td {
+  min-width: 88px;
+  max-width: 190px;
+  padding: 10px 12px;
+  border-right: 1px solid #edf1f5;
+  border-bottom: 1px solid #edf1f5;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.item-summary-table thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  min-width: 120px;
+  max-width: 190px;
+  overflow: hidden;
+  background: #284b77;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.item-summary-table .item-summary-company {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  width: 220px;
+  min-width: 220px;
+  max-width: 220px;
+  background: #fff;
+  text-align: left;
+  white-space: normal;
+}
+
+.item-summary-table thead .item-summary-company {
+  z-index: 3;
+  background: #284b77;
+}
+
+.item-summary-table tbody .item-summary-company {
+  font-weight: 650;
+}
+
+.item-summary-table tbody .item-summary-company span,
+.item-summary-table tbody .item-summary-company small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.item-summary-table tbody .item-summary-company small {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.item-summary-table tbody tr:nth-child(even) td,
+.item-summary-table tbody tr:nth-child(even) .item-summary-company {
+  background: #f8fafc;
+}
+
+.item-summary-table .item-summary-total {
+  min-width: 100px;
+  background: #f1f5f9;
+  color: #172b4d;
+  font-weight: 750;
+}
+
+.item-summary-table tfoot th,
+.item-summary-table tfoot td {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  border-top: 2px solid #94a3b8;
+  background: #e8eef6;
+  color: #172b4d;
+  font-weight: 750;
+}
+
+.item-summary-table tfoot .item-summary-company {
+  z-index: 2;
+  background: #e8eef6;
+}
+
+.item-summary-error {
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fff7f7;
+  padding: 12px 14px;
+  color: #b42318;
+  font-size: 13px;
+}
+
+.item-summary-loading,
+.item-summary-first-load {
+  padding: 12px 16px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 1000px) {
+  .item-summary-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .item-summary-filters,
+  .item-summary-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .item-summary-filters {
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .item-summary-table-scroll {
+    max-height: 70vh;
+  }
+
+  .item-summary-table .item-summary-company {
+    width: 160px;
+    min-width: 160px;
+    max-width: 160px;
+  }
+}
