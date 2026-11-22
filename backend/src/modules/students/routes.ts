@@ -9,6 +9,7 @@ import { validate } from '../../middleware/validate.js';
 import { PaginationQuerySchema } from '../../lib/pagination.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { findStudentNumberConflict } from './student-identity.js';
+import { studentPageOrderQuery } from './student-order.js';
 
 const router = Router();
 router.use(authenticate);
@@ -89,16 +90,28 @@ router.get(
       ];
     }
 
-    const [items, total] = await Promise.all([
-      prisma.student.findMany({
-        where,
-        include: { company: true },
-        orderBy: [{ studentNumber: 'asc' }, { id: 'asc' }],
-        take: limit,
-        skip: offset,
-      }),
+    const [orderedIds, total] = await Promise.all([
+      prisma.$queryRaw<Array<{ id: string }>>(studentPageOrderQuery({
+        companyId,
+        q,
+        includeInactive,
+        limit,
+        offset,
+      })),
       prisma.student.count({ where }),
     ]);
+
+    const pageItems = orderedIds.length
+      ? await prisma.student.findMany({
+          where: { id: { in: orderedIds.map(({ id }) => id) } },
+          include: { company: true },
+        })
+      : [];
+    const itemsById = new Map(pageItems.map((student) => [student.id, student]));
+    const items = orderedIds.flatMap(({ id }) => {
+      const student = itemsById.get(id);
+      return student ? [student] : [];
+    });
 
     res.json({ items, total, limit, offset });
   })

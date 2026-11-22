@@ -9,23 +9,12 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
-import { initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
 import {
   IconSearch,
   IconReceipt,
-  IconUsers,
   IconChevronRight,
 } from './icons';
-
-interface StudentHit {
-  kind: 'student';
-  id: string;
-  fullName: string;
-  studentNumber: string;
-  phone?: string | null;
-  company: { code: string; name: string };
-}
 
 interface SaleHit {
   kind: 'sale';
@@ -38,14 +27,12 @@ interface SaleHit {
     id: string;
     fullName: string;
     studentNumber: string;
+    barcode: string | null;
     company: { code: string; name: string };
   };
 }
 
-type Hit = StudentHit | SaleHit;
-
 interface SearchResults {
-  students: StudentHit[];
   sales: SaleHit[];
 }
 
@@ -68,9 +55,7 @@ export default function GlobalSearch() {
   const [searchError, setSearchError] = useState(false);
   const [isMac, setIsMac] = useState(false);
 
-  const flatHits: Hit[] = results
-    ? [...results.students, ...results.sales]
-    : [];
+  const flatHits: SaleHit[] = results?.sales ?? [];
 
   const showDropdown = open && q.trim().length > 0;
   const shortcut = isMac ? '⌘ K' : 'Ctrl K';
@@ -142,6 +127,12 @@ export default function GlobalSearch() {
     setLoading(true);
     setSearchError(false);
 
+    if (!active?.id) {
+      setResults({ sales: [] });
+      setLoading(false);
+      return;
+    }
+
     const timer = window.setTimeout(async () => {
       try {
         const params = new URLSearchParams({
@@ -149,9 +140,7 @@ export default function GlobalSearch() {
           limit: '8',
         });
 
-        if (active?.id) {
-          params.set('companyId', active.id);
-        }
+        params.set('companyId', active.id);
 
         const data = await api.get<SearchResults>(
           `/search?${params.toString()}`
@@ -164,7 +153,7 @@ export default function GlobalSearch() {
       } catch {
         if (requestId !== requestIdRef.current) return;
 
-        setResults({ students: [], sales: [] });
+        setResults({ sales: [] });
         setSearchError(true);
       } finally {
         if (requestId === requestIdRef.current) {
@@ -193,13 +182,8 @@ export default function GlobalSearch() {
     inputRef.current?.blur();
   }
 
-  function goTo(hit: Hit) {
-    if (hit.kind === 'student') {
-      navigate(`/students?q=${encodeURIComponent(hit.studentNumber)}`);
-    } else {
-      navigate(`/sales/${hit.id}`);
-    }
-
+  function goTo(hit: SaleHit) {
+    navigate(`/sales/${hit.id}`);
     closeSearch();
   }
 
@@ -224,58 +208,6 @@ export default function GlobalSearch() {
       const selected = flatHits[highlight];
       if (selected) goTo(selected);
     }
-  }
-
-  function renderStudent(student: StudentHit) {
-    const index = flatHits.indexOf(student);
-    const selected = index === highlight;
-
-    return (
-      <button
-        key={student.id}
-        id={`${listboxId}-option-${index}`}
-        type="button"
-        role="option"
-        aria-selected={selected}
-        onMouseEnter={() => setHighlight(index)}
-        onClick={() => goTo(student)}
-        className={`flex w-full items-center gap-3 px-3 py-2.5
-          text-left outline-none transition-colors
-          ${
-            selected
-              ? 'bg-brand-50'
-              : 'hover:bg-slate-50'
-          }`}
-      >
-        <span
-          aria-hidden="true"
-          className="grid h-9 w-9 shrink-0 place-items-center
-            rounded-xl border border-slate-200/70
-            bg-slate-100 text-xs font-semibold text-slate-600"
-        >
-          {initials(getStudentDisplayName(student.fullName))}
-        </span>
-
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-slate-800">
-            {getStudentDisplayName(student.fullName)}
-          </span>
-
-          <span className="mt-0.5 block truncate text-[11px] text-slate-500">
-            <span className="font-mono">{student.studentNumber}</span>
-            {' · '}
-            {student.company.code}
-            {student.phone ? ` · ${student.phone}` : ''}
-          </span>
-        </span>
-
-        <IconUsers
-          size={16}
-          aria-hidden="true"
-          className="shrink-0 text-slate-300"
-        />
-      </button>
-    );
   }
 
   function renderSale(sale: SaleHit) {
@@ -330,6 +262,17 @@ export default function GlobalSearch() {
 
           <span className="mt-1 block truncate text-[11px] text-slate-500">
             {getStudentDisplayName(sale.student.fullName)}
+            {' · Student '}
+            <span className="font-mono">{sale.student.studentNumber}</span>
+            {' · '}
+            {sale.student.company.name}
+          </span>
+
+          <span className="mt-0.5 block truncate text-[11px] text-slate-500">
+            {new Intl.DateTimeFormat('en-LK', {
+              dateStyle: 'medium',
+              timeZone: 'Asia/Colombo',
+            }).format(new Date(sale.createdAt))}
             {' · Rs '}
             {sale.grandTotal.toLocaleString('en-LK', {
               minimumFractionDigits: 2,
@@ -350,7 +293,7 @@ export default function GlobalSearch() {
   return (
     <div ref={wrapperRef} className="relative w-full">
       <label htmlFor={inputId} className="sr-only">
-        Search students and invoices
+        Search invoices by student number or barcode
       </label>
 
       <div className="relative">
@@ -384,7 +327,7 @@ export default function GlobalSearch() {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Search students, invoices..."
+          placeholder="Student number or barcode..."
           className="peer h-10 w-full rounded-xl
             border border-slate-200/90 bg-slate-50/80
             py-2 pl-10 pr-16 text-sm text-slate-800
@@ -465,7 +408,7 @@ export default function GlobalSearch() {
               </span>
 
               <p className="mt-2 text-sm font-medium text-slate-700">
-                No results found
+                No invoices found.
               </p>
 
               <p className="mt-1 break-words text-xs text-slate-500">
@@ -481,28 +424,12 @@ export default function GlobalSearch() {
               aria-label="Search results"
               className="max-h-[min(420px,60vh)] overflow-y-auto py-1.5"
             >
-              {results && results.students.length > 0 && (
-                <div>
-                  <div className="px-3.5 pb-1 pt-2 text-[10px]
-                    font-semibold uppercase tracking-[0.12em]
-                    text-slate-400">
-                    Students
-                  </div>
-
-                  {results.students.map(renderStudent)}
-                </div>
-              )}
-
               {results && results.sales.length > 0 && (
                 <div>
-                  {results.students.length > 0 && (
-                    <div className="mx-3 my-1.5 border-t border-slate-100" />
-                  )}
-
                   <div className="px-3.5 pb-1 pt-2 text-[10px]
                     font-semibold uppercase tracking-[0.12em]
                     text-slate-400">
-                    Invoices & sales
+                    Invoices
                   </div>
 
                   {results.sales.map(renderSale)}
