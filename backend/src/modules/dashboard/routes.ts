@@ -1,51 +1,45 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { asyncHandler } from '../../middleware/async-handler.js';
-import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorizeCompany } from '../../middleware/authorize-company.js';
+import { authorizeRole } from '../../middleware/authorize-role.js';
+import { validate } from '../../middleware/validate.js';
+import { getOperationalDashboard, getSuperadminDashboard, permittedCompanyIds } from './analytics.js';
 import {
-  DASHBOARD_RECENT_SALE_SELECT,
-  toDashboardRecentSale,
-} from './summary-response.js';
+  DashboardPeriodObjectSchema,
+  DashboardPeriodSchema,
+  validateDashboardPeriod,
+} from './dashboard-period.js';
 
 const router = Router();
 router.use(authenticate);
 
+const CommandCenterQuerySchema = DashboardPeriodObjectSchema.extend({
+  dailyUserId: z.string().uuid().optional(),
+  sellerOffset: z.coerce.number().int().min(0).max(100_000).default(0),
+  companyOffset: z.coerce.number().int().min(0).max(100_000).default(0),
+}).strict().superRefine(validateDashboardPeriod);
+
 router.get(
-  '/summary',
-  authorizeCompany('students:view', (req) => req.query.companyId as string | undefined),
+  '/operational',
+  validate(DashboardPeriodSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res) => {
-    const companyId = req.query.companyId as string | undefined;
-    if (!companyId) return res.status(400).json({ error: 'companyId required' });
+    const companyIds = await permittedCompanyIds(req.user!.id, req.user!.role);
+    if (!companyIds.length) {
+      return res.status(403).json({ error: 'You do not have access to any active company dashboard.' });
+    }
+    res.json(await getOperationalDashboard(req.user!, companyIds, DashboardPeriodSchema.parse(req.query)));
+  }),
+);
 
-    const since = new Date();
-    since.setDate(since.getDate() - 30);
-
-    const [studentCount, sales30d, lowStock, recentSales] = await Promise.all([
-      prisma.student.count({ where: { companyId, isActive: true } }),
-      prisma.sale.aggregate({
-        where: { companyId, status: 'completed', createdAt: { gte: since } },
-        _count: true,
-        _sum: { grandTotal: true },
-      }),
-      prisma.stockAlert.count({ where: { resolvedAt: null, isRead: false } }),
-      prisma.sale.findMany({
-        where: { companyId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 5,
-        select: DASHBOARD_RECENT_SALE_SELECT,
-      }),
-    ]);
-
-    res.json({
-      students: studentCount,
-      salesLast30d: {
-        count: sales30d._count,
-        total: sales30d._sum.grandTotal ? Number(sales30d._sum.grandTotal) : 0,
-      },
-      lowStockAlerts: lowStock,
-      recentSales: recentSales.map(toDashboardRecentSale),
-    });
+router.get(
+  '/command-center',
+  authorizeRole('superadmin'),
+  validate(CommandCenterQuerySchema, 'query'),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const query = CommandCenterQuerySchema.parse(req.query);
+    const { dailyUserId, sellerOffset, companyOffset, ...period } = query;
+    res.json(await getSuperadminDashboard(period, dailyUserId, sellerOffset, companyOffset));
   }),
 );
 

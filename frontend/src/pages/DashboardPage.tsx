@@ -1,560 +1,312 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-
-import { api } from '../lib/api';
-import { useCompany } from '../lib/company';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
-import { companyColor } from '../lib/companyColor';
-
-import StatCard from '../components/ui/StatCard';
+import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
-import EmptyState from '../components/ui/EmptyState';
+import {
+  DashboardBars,
+  DashboardEmpty,
+  DashboardMetric,
+  DashboardPanel,
+  DashboardRangeFilter,
+  type DashboardRange,
+} from '../components/DashboardAnalytics';
 import './DashboardPage.css';
 
-import {
-  IconUsers,
-  IconReceipt,
-  IconWarning,
-  IconPlus,
-  IconBook,
-  IconChevronRight,
-  IconBuilding,
-  IconPackage,
-} from '../components/icons';
+interface PeriodState {
+  range: DashboardRange;
+  from: string;
+  to: string;
+}
 
-interface Summary {
-  students: number;
-  salesLast30d: { count: number; total: number };
-  lowStockAlerts: number;
-  recentSales: {
+interface OperationalDashboard {
+  period: { label: string; from: string; to: string; timezone: string };
+  personal: {
+    completedSalesToday: number;
+    completedSalesThisWeek: number;
+    completedSalesInPeriod: number;
+    uniqueStudentsServedInPeriod: number;
+    hourlyActivity: Array<{ hour: number; salesCount: number }>;
+    mondayToSunday: Array<{ date: string; salesCount: number }>;
+    firstSaleAt: string | null;
+    lastSaleAt: string | null;
+    distinctSalesHours: number;
+  };
+  companyTotals: { completedSales: number; uniqueStudentsServed: number };
+  recentSales: Array<{
     id: string;
     saleNumber: string;
-    grandTotal: number;
-    createdAt: string;
-    student: { studentNumber: string; barcode: string | null };
-  }[];
+    completedAt: string | null;
+    studentNumber: string;
+    companyName: string;
+  }>;
+  inventoryAttention: number | null;
 }
 
-function Skeleton({ className = '' }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`animate-pulse rounded-lg bg-slate-100 ${className}`}
-    />
-  );
+interface SuperadminDashboard {
+  period: { label: string; from: string; to: string; timezone: string };
+  metrics: {
+    completedSales: number;
+    voidedSales: number;
+    registeredStudents: number;
+    uniqueStudentsServed: number;
+    completedRevenue: number;
+    activeSellers: number;
+    companies: number;
+    inventoryAttention: number;
+  };
+  hourlyActivity: Array<{ hour: number; salesCount: number }>;
+  dailyTrend: Array<{ date: string; salesCount: number; revenue: number }>;
+  weeklyTrend: Array<{ date: string; salesCount: number; revenue: number }>;
+  userPerformance: Array<{ userId: string | null; displayName: string; salesCount: number; revenue: number }>;
+  userPerformanceHasMore: boolean;
+  selectedUserDailyActivity: Array<{ date: string; salesCount: number }> | null;
+  companyPerformance: Array<{ companyId: string; companyName: string; salesCount: number; revenue: number }>;
+  companyPerformanceHasMore: boolean;
 }
 
-function StatCardSkeleton() {
+function colomboToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Colombo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+}
+
+function useDashboardPeriod(): [PeriodState, (next: Partial<PeriodState>) => void] {
+  const [period, setPeriod] = useState<PeriodState>(() => ({ range: 'this_month', from: '', to: colomboToday() }));
+  return [period, (next) => setPeriod((current) => ({ ...current, ...next }))];
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('en-LK');
+}
+
+function formatCurrency(value: number): string {
+  return `Rs ${value.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) return 'No completed sales in this period';
+  return new Intl.DateTimeFormat('en-LK', {
+    timeZone: 'Asia/Colombo', dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date(value));
+}
+
+function dashboardQuery(period: PeriodState, extra?: Record<string, string>): string {
+  const params = new URLSearchParams({ range: period.range, ...extra });
+  if (period.range === 'custom') {
+    params.set('from', period.from);
+    params.set('to', period.to);
+  }
+  return params.toString();
+}
+
+function useDashboardRequest<T>(path: string, enabled: boolean, refresh: number) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!enabled) {
+      setLoading(false);
+      return () => { cancelled = true; };
+    }
+    setLoading(true);
+    setError(false);
+    api.get<T>(path).then((value) => {
+      if (!cancelled) setData(value);
+    }).catch(() => {
+      if (!cancelled) {
+        setData(null);
+        setError(true);
+      }
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [path, enabled, refresh]);
+
+  return { data, loading, error };
+}
+
+function DashboardLoading() {
+  return <div className="dashboard-state" role="status">Loading dashboard analytics…</div>;
+}
+
+function DashboardFailure({ retry }: { retry: () => void }) {
   return (
-    <div className="card p-5">
-      <div className="flex items-start justify-between gap-3">
-        <Skeleton className="h-3 w-20" />
-        <Skeleton className="h-10 w-10 rounded-xl" />
-      </div>
-      <Skeleton className="mt-4 h-7 w-20" />
-      <Skeleton className="mt-2 h-3 w-28" />
+    <div className="dashboard-state dashboard-state-error" role="alert">
+      <p>Dashboard analytics could not be loaded.</p>
+      <button className="btn-secondary btn-sm" type="button" onClick={retry}>Try again</button>
     </div>
   );
 }
 
-function formatCurrency(value: unknown) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return 'Rs 0.00';
-  return `Rs ${amount.toLocaleString('en-LK', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('en-LK', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function StudentIdentifierIcon() {
+function PeriodControls({ period, update }: { period: PeriodState; update: (next: Partial<PeriodState>) => void }) {
+  const invalidCustom = period.range === 'custom' && (!period.from || !period.to || period.from > period.to);
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-4 w-4"
-    >
-      <rect x="3" y="5" width="18" height="14" rx="2" />
-      <path d="M7 9v6M10 9v6M13 9v6M16 9v6M18 9v6" />
-    </svg>
+    <div>
+      <DashboardRangeFilter
+        range={period.range}
+        from={period.from}
+        to={period.to}
+        onRange={(range) => update({ range })}
+        onFrom={(from) => update({ from })}
+        onTo={(to) => update({ to })}
+      />
+      {invalidCustom && <p className="dashboard-filter-error" role="status">Choose a valid start and end date.</p>}
+    </div>
+  );
+}
+
+function OperationalDashboard() {
+  const { user } = useAuth();
+  const [period, updatePeriod] = useDashboardPeriod();
+  const [refresh, setRefresh] = useState(0);
+  const enabled = period.range !== 'custom' || Boolean(period.from && period.to && period.from <= period.to);
+  const path = `/dashboard/operational?${dashboardQuery(period)}`;
+  const { data, loading, error } = useDashboardRequest<OperationalDashboard>(path, enabled, refresh);
+
+  return (
+    <main className="dashboard-page">
+      <PageHeader title="Operations dashboard" subtitle={`Welcome${user?.displayName ? `, ${user.displayName}` : ''}`} />
+      <div className="dashboard-toolbar">
+        <p className="dashboard-period-note">Sales reporting uses Asia/Colombo business dates.</p>
+        <PeriodControls period={period} update={updatePeriod} />
+      </div>
+      {!enabled ? null : loading ? <DashboardLoading /> : error || !data ? <DashboardFailure retry={() => setRefresh((n) => n + 1)} /> : (
+        <>
+          <section className="dashboard-metric-grid" aria-label="Operational metrics">
+            <DashboardMetric label="My sales today" value={formatNumber(data.personal.completedSalesToday)} hint="Completed bills" />
+            <DashboardMetric label="My sales this week" value={formatNumber(data.personal.completedSalesThisWeek)} hint="Monday–Sunday" tone="green" />
+            <DashboardMetric label="Company sales" value={formatNumber(data.companyTotals.completedSales)} hint={data.period.label} tone="violet" />
+            <DashboardMetric label="Students served" value={formatNumber(data.companyTotals.uniqueStudentsServed)} hint="Unique students · permitted companies" tone="amber" />
+          </section>
+
+          <div className="dashboard-grid-two">
+            <DashboardPanel title="My hourly activity" description={`Completed sales · ${data.period.label}`}>
+              <DashboardBars title="Sales by hour" data={data.personal.hourlyActivity.map((row) => ({ ...row, hour: `${String(row.hour).padStart(2, '0')}:00` }))} label="hour" value="salesCount" />
+            </DashboardPanel>
+            <DashboardPanel title="My weekly trend" description="Monday through Sunday · completed bills">
+              <DashboardBars title="Monday–Sunday sales" data={data.personal.mondayToSunday.map((row) => ({ ...row, date: new Intl.DateTimeFormat('en-LK', { timeZone: 'Asia/Colombo', weekday: 'short' }).format(new Date(`${row.date}T12:00:00+05:30`)) }))} label="date" value="salesCount" color="#16836A" />
+            </DashboardPanel>
+          </div>
+
+          <section className="dashboard-activity-strip" aria-label="Personal sales activity">
+            <div><span>First recorded sale</span><strong>{formatDateTime(data.personal.firstSaleAt)}</strong></div>
+            <div><span>Last recorded sale</span><strong>{formatDateTime(data.personal.lastSaleAt)}</strong></div>
+            <div><span>Distinct hours with sales</span><strong>{formatNumber(data.personal.distinctSalesHours)}</strong></div>
+            <div><span>My completed sales in period</span><strong>{formatNumber(data.personal.completedSalesInPeriod)}</strong></div>
+          </section>
+
+          {data.inventoryAttention !== null && (
+            <DashboardMetric label="Inventory attention" value={formatNumber(data.inventoryAttention)} hint="Unread unresolved stock alerts" tone="amber" />
+          )}
+
+          <DashboardPanel title="Recent authorized sales" description="Recent completed bills from companies you can access. Totals and prices are intentionally omitted.">
+            {data.recentSales.length === 0 ? <DashboardEmpty message="No completed sales in this period." /> : (
+              <div className="dashboard-table-wrap"><table className="dashboard-table">
+                <thead><tr><th>Bill</th><th>Student No.</th><th>Company</th><th>Completed</th><th><span className="sr-only">Open bill</span></th></tr></thead>
+                <tbody>{data.recentSales.map((sale) => <tr key={sale.id}>
+                  <td><Link to={`/sales/${sale.id}`}>{sale.saleNumber}</Link></td>
+                  <td className="font-mono">{sale.studentNumber}</td>
+                  <td>{sale.companyName}</td>
+                  <td>{formatDateTime(sale.completedAt)}</td>
+                  <td><Link aria-label={`Open bill ${sale.saleNumber}`} to={`/sales/${sale.id}`}>View</Link></td>
+                </tr>)}</tbody>
+              </table></div>
+            )}
+          </DashboardPanel>
+        </>
+      )}
+    </main>
+  );
+}
+
+function SuperadminDashboard() {
+  const [period, updatePeriod] = useDashboardPeriod();
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [sellerOffset, setSellerOffset] = useState(0);
+  const [companyOffset, setCompanyOffset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const enabled = period.range !== 'custom' || Boolean(period.from && period.to && period.from <= period.to);
+  const path = useMemo(() => `/dashboard/command-center?${dashboardQuery(period, {
+    ...(selectedUserId ? { dailyUserId: selectedUserId } : {}),
+    sellerOffset: String(sellerOffset),
+    companyOffset: String(companyOffset),
+  })}`, [period, selectedUserId, sellerOffset, companyOffset]);
+  const { data, loading, error } = useDashboardRequest<SuperadminDashboard>(path, enabled, refresh);
+
+  return (
+    <main className="dashboard-page">
+      <PageHeader title="Command Center" subtitle="Global business activity and current financial results" />
+      <div className="dashboard-toolbar">
+        <p className="dashboard-period-note">Revenue reflects current totals for sales completed in the selected Asia/Colombo period.</p>
+        <PeriodControls period={period} update={(next) => { updatePeriod(next); setSellerOffset(0); setCompanyOffset(0); setSelectedUserId(''); }} />
+      </div>
+      {!enabled ? null : loading ? <DashboardLoading /> : error || !data ? <DashboardFailure retry={() => setRefresh((n) => n + 1)} /> : (
+        <>
+          <section className="dashboard-metric-grid dashboard-command-metrics" aria-label="Global business metrics">
+            <DashboardMetric label="Completed sales" value={formatNumber(data.metrics.completedSales)} hint={data.period.label} />
+            <DashboardMetric label="Voided sales" value={formatNumber(data.metrics.voidedSales)} hint="Voided in selected period" tone="amber" />
+            <DashboardMetric label="Registered students" value={formatNumber(data.metrics.registeredStudents)} hint="All student records" tone="violet" />
+            <DashboardMetric label="Students served" value={formatNumber(data.metrics.uniqueStudentsServed)} hint="Unique students in completed sales" tone="green" />
+            <DashboardMetric label="Completed revenue" value={formatCurrency(data.metrics.completedRevenue)} hint="Current saved sale totals" tone="green" />
+            <DashboardMetric label="Active sellers" value={formatNumber(data.metrics.activeSellers)} hint="Distinct original sale creators" />
+            <DashboardMetric label="Active companies" value={formatNumber(data.metrics.companies)} hint="Current active companies" tone="violet" />
+            <DashboardMetric label="Inventory alerts" value={formatNumber(data.metrics.inventoryAttention)} hint="Unread unresolved alerts" tone="amber" />
+          </section>
+
+          <div className="dashboard-grid-two">
+            <DashboardPanel title="Sales activity by hour" description="Completed bills in the selected period">
+              <DashboardBars title="Sales by hour" data={data.hourlyActivity.map((row) => ({ ...row, hour: `${String(row.hour).padStart(2, '0')}:00` }))} label="hour" value="salesCount" />
+            </DashboardPanel>
+            <DashboardPanel title="Daily sales trend" description="Completed count and current revenue">
+              <DashboardBars title="Completed sales by day" data={data.dailyTrend} label="date" value="salesCount" color="#16836A" />
+            </DashboardPanel>
+            <DashboardPanel title="Weekly sales trend" description="Weeks begin Monday in Asia/Colombo">
+              <DashboardBars title="Completed sales by week" data={data.weeklyTrend} label="date" value="salesCount" color="#7664C8" />
+            </DashboardPanel>
+            <DashboardPanel title="Revenue trend" description="Current saved totals for completed sales">
+              <DashboardBars title="Revenue by day" data={data.dailyTrend} label="date" value="revenue" formatValue={formatCurrency} color="#D18B31" />
+            </DashboardPanel>
+          </div>
+
+          <div className="dashboard-grid-two">
+            <DashboardPanel title="Sales by user" description="Counts use the original recorded sale creator, not the editor. Sales count is not a measure of employee quality.">
+              {data.userPerformance.length === 0 ? <DashboardEmpty message="No completed sales in this period." /> : (
+                <div className="dashboard-performance-list">
+                  {data.userPerformance.map((seller) => (
+                    <button key={seller.userId ?? 'legacy'} type="button" className={`dashboard-performance-row ${selectedUserId === seller.userId ? 'is-selected' : ''}`} onClick={() => setSelectedUserId(seller.userId ?? '')} disabled={!seller.userId}>
+                      <span>{seller.displayName}</span><strong>{formatNumber(seller.salesCount)} sales</strong><em>{formatCurrency(seller.revenue)}</em>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {data.userPerformanceHasMore && <button className="btn-secondary btn-sm m-3" type="button" onClick={() => setSellerOffset((offset) => offset + 100)}>Load more sellers</button>}
+              {selectedUserId && data.selectedUserDailyActivity && (
+                <div className="dashboard-user-detail"><DashboardBars title="Selected seller daily activity" data={data.selectedUserDailyActivity} label="date" value="salesCount" /></div>
+              )}
+            </DashboardPanel>
+
+            <DashboardPanel title="Sales by company" description="Company counts and revenue in the selected period">
+              {data.companyPerformance.length === 0 ? <DashboardEmpty message="No company sales data." /> : (
+                <div className="dashboard-company-list">{data.companyPerformance.map((company) => (
+                  <div className="dashboard-company-row" key={company.companyId}>
+                    <span>{company.companyName}</span><strong>{formatNumber(company.salesCount)} sales</strong><em>{formatCurrency(company.revenue)}</em>
+                  </div>
+                ))}</div>
+              )}
+              {data.companyPerformanceHasMore && <button className="btn-secondary btn-sm m-3" type="button" onClick={() => setCompanyOffset((offset) => offset + 500)}>Load more companies</button>}
+            </DashboardPanel>
+          </div>
+        </>
+      )}
+    </main>
   );
 }
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { companies, active, setActive, loading: companiesLoading } = useCompany();
-  const navigate = useNavigate();
-
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  useEffect(() => {
-    const companyId = active?.id;
-    if (!companyId) {
-      setSummary(null);
-      setSummaryLoading(false);
-      setSummaryError(false);
-      return;
-    }
-    let cancelled = false;
-    setSummary(null);
-    setSummaryLoading(true);
-    setSummaryError(false);
-
-    api
-      .get<Summary>(`/dashboard/summary?companyId=${encodeURIComponent(companyId)}`)
-      .then((data) => !cancelled && setSummary(data))
-      .catch(() => {
-        if (!cancelled) {
-          setSummary(null);
-          setSummaryError(true);
-        }
-      })
-      .finally(() => !cancelled && setSummaryLoading(false));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [active?.id, refreshKey]);
-
-  // ----- Loading -----
-  if (companiesLoading) {
-    return (
-      <div className="space-y-5">
-        <Skeleton className="h-7 w-48" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-          <StatCardSkeleton />
-        </div>
-        <div className="card p-5 space-y-4">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="flex items-center gap-3">
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <div className="flex-1 space-y-1.5">
-                <Skeleton className="h-3 w-32" />
-                <Skeleton className="h-3 w-20" />
-              </div>
-              <Skeleton className="h-4 w-16" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // ----- No active company -----
-  if (!active) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title={user?.displayName ? `Welcome, ${user.displayName}` : 'Welcome'}
-          subtitle="Pick a company to open its dashboard."
-        />
-
-        {companies.length === 0 ? (
-          <div className="card p-6">
-            <EmptyState
-              icon={<IconBuilding size={28} />}
-              title="No companies yet"
-              description="Add your first company to get started."
-              action={
-                <Link to="/companies" className="btn-primary btn-sm">
-                  <IconPlus size={14} />
-                  Add company
-                </Link>
-              }
-            />
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {companies.map((company) => {
-              const color = companyColor(company.code);
-              return (
-                <button
-                  key={company.id}
-                  type="button"
-                  onClick={() => setActive(company.id)}
-                  className="group flex items-center gap-3 rounded-card border border-slate-200/80 bg-white p-4 text-left shadow-card transition hover:border-brand-200 hover:shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                >
-                  <div
-                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-xs font-bold ${color.bg} ${color.text}`}
-                  >
-                    {company.code.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-900">
-                      {company.name}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-slate-500">
-                      {company.code}
-                    </p>
-                  </div>
-                  <IconChevronRight
-                    size={16}
-                    className="shrink-0 text-slate-300 transition group-hover:text-slate-500"
-                  />
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // ----- Active company dashboard -----
-  const color = companyColor(active.code);
-
-  return (
-    <div className="dashboard-enter min-w-0 space-y-5">
-      <PageHeader
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${color.dot}`} />
-            <span className="truncate">{active.name}</span>
-          </span>
-        }
-        subtitle={<span className="font-mono text-xs text-slate-500">{active.code}</span>}
-        actions={
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => navigate('/sales/new')}
-          >
-            <IconPlus size={15} />
-            New Sale
-          </button>
-        }
-      />
-
-      {/* Overview */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {summaryLoading ? (
-          <>
-            <div className="card dashboard-lead-metric p-5 sm:col-span-2">
-              <Skeleton className="h-3 w-36" />
-              <Skeleton className="mt-5 h-9 w-48" />
-              <Skeleton className="mt-3 h-3 w-28" />
-            </div>
-            <StatCardSkeleton />
-          </>
-        ) : summaryError ? (
-          <div className="card p-5 sm:col-span-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-600">
-                  <IconWarning size={18} />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-900">
-                    Couldn’t load dashboard
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Check your connection and try again.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary btn-sm self-start sm:self-auto"
-                onClick={() => setRefreshKey((k) => k + 1)}
-              >
-                Try again
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <section className="dashboard-lead-metric relative isolate overflow-hidden rounded-card border border-brand-200/80 bg-brand-50/80 p-5 shadow-card sm:col-span-2 sm:p-6">
-              <div className="relative flex h-full flex-col justify-between gap-6">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-800">
-                      Sales · last 30 days
-                    </p>
-                    <p className="mt-4 break-words text-3xl font-semibold leading-none tabular-nums text-slate-900 sm:text-4xl">
-                      {formatCurrency(summary?.salesLast30d.total ?? 0)}
-                    </p>
-                  </div>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-200/80 bg-white/80 text-brand-700 shadow-sm">
-                    <IconReceipt size={20} />
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-brand-200/70 pt-3">
-                  <span className="text-xs text-slate-600">Completed sales</span>
-                  <span className="text-sm font-semibold tabular-nums text-slate-900">
-                    {(summary?.salesLast30d.count ?? 0).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-            </section>
-            <StatCard
-              label="Students"
-              value={(summary?.students ?? 0).toLocaleString()}
-              hint="Registered"
-              icon={<IconUsers size={18} />}
-              tone="brand"
-            />
-          </>
-        )}
-      </div>
-
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-      {/* Recent sales */}
-      <section className="card min-w-0 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Recent sales</h2>
-            <p className="mt-0.5 text-xs text-slate-500">Latest bills for {active.name}</p>
-          </div>
-          <Link
-            to="/sales"
-            className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700"
-          >
-            View all
-            <IconChevronRight size={13} />
-          </Link>
-        </div>
-
-        {summaryLoading ? (
-          <div className="space-y-4 p-5" aria-label="Loading recent sales">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="flex items-center gap-3">
-                <Skeleton className="h-9 w-9 rounded-full" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="h-3 w-32" />
-                  <Skeleton className="h-3 w-20" />
-                </div>
-                <Skeleton className="h-4 w-16" />
-              </div>
-            ))}
-          </div>
-        ) : summaryError ? (
-          <div className="px-5 py-10 text-center">
-            <p className="text-sm font-medium text-slate-700">
-              Sales unavailable
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Retry from the card above.
-            </p>
-          </div>
-        ) : !summary || summary.recentSales.length === 0 ? (
-          <div className="px-5">
-            <EmptyState
-              icon={<IconBook size={28} />}
-              title="No sales yet"
-              description="Completed sales will appear here."
-              action={
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => navigate('/sales/new')}
-                >
-                  <IconPlus size={13} />
-                  Create sale
-                </button>
-              }
-            />
-          </div>
-        ) : (
-          <>
-            <div className="divide-y divide-slate-100 md:hidden">
-              {summary.recentSales.map((sale) => (
-                <article key={sale.id} className="space-y-3 px-4 py-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <Link
-                      to={`/sales/${sale.id}`}
-                      className="rounded-sm font-mono text-xs font-semibold text-brand-700 hover:text-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                    >
-                      {sale.saleNumber}
-                    </Link>
-                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-slate-900">
-                      {formatCurrency(sale.grandTotal)}
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                      <StudentIdentifierIcon />
-                    </span>
-                    <dl className="grid min-w-0 flex-1 grid-cols-1 gap-x-3 gap-y-1 min-[360px]:grid-cols-2">
-                      <div className="min-w-0">
-                        <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                          Student number
-                        </dt>
-                        <dd className="truncate font-mono text-xs text-slate-700">
-                          {sale.student.studentNumber}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                          Barcode number
-                        </dt>
-                        <dd className="truncate font-mono text-xs text-slate-700">
-                          {sale.student.barcode || '—'}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 pl-9">
-                    <time
-                      dateTime={sale.createdAt}
-                      className="text-xs text-slate-500"
-                    >
-                      {formatDate(sale.createdAt)}
-                    </time>
-                    <Link
-                      to={`/sales/${sale.id}`}
-                      aria-label={`View bill ${sale.saleNumber}`}
-                      className="rounded-sm text-xs font-semibold text-slate-600 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                    >
-                      View
-                    </Link>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <div className="hidden overflow-x-auto md:block">
-              <table className="table-base w-full">
-                <thead>
-                  <tr>
-                    <th scope="col">Bill</th>
-                    <th scope="col">Student identifiers</th>
-                    <th scope="col" className="table-num">Grand total</th>
-                    <th scope="col">Sale date</th>
-                    <th scope="col"><span className="sr-only">Action</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.recentSales.map((sale) => (
-                    <tr key={sale.id} className="transition-colors hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap">
-                        <Link
-                          to={`/sales/${sale.id}`}
-                          className="rounded-sm font-mono text-xs font-medium text-brand-600 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                        >
-                          {sale.saleNumber}
-                        </Link>
-                      </td>
-                      <td>
-                        <div className="flex min-w-[250px] items-center gap-2.5">
-                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                            <StudentIdentifierIcon />
-                          </span>
-                          <div className="grid min-w-0 grid-cols-2 gap-x-3">
-                            <p className="truncate font-mono text-xs text-slate-700">
-                              <span className="mr-1 font-sans text-[10px] uppercase tracking-wide text-slate-400">Student #</span>
-                              {sale.student.studentNumber}
-                            </p>
-                            <p className="truncate font-mono text-xs text-slate-500">
-                              <span className="mr-1 font-sans text-[10px] uppercase tracking-wide text-slate-400">Barcode</span>
-                              {sale.student.barcode || '—'}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="table-num whitespace-nowrap font-medium tabular-nums">
-                        {formatCurrency(sale.grandTotal)}
-                      </td>
-                      <td className="whitespace-nowrap text-xs text-slate-500">
-                        <time dateTime={sale.createdAt}>
-                          {formatDate(sale.createdAt)}
-                        </time>
-                      </td>
-                      <td className="text-right">
-                        <Link
-                          to={`/sales/${sale.id}`}
-                          aria-label={`View bill ${sale.saleNumber}`}
-                          className="rounded-sm text-xs font-medium text-slate-500 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                        >
-                          View
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </section>
-
-      <aside className="space-y-3">
-        <section className="rounded-card border border-amber-200/80 bg-amber-50/70 p-5 shadow-card">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-amber-800/75">
-                Inventory attention
-              </p>
-              {summaryLoading ? (
-                <>
-                  <Skeleton className="mt-3 h-8 w-16" />
-                  <Skeleton className="mt-2 h-3 w-36" />
-                </>
-              ) : summaryError || !summary ? (
-                <p className="mt-3 text-xs leading-5 text-amber-900/70">
-                  Alert count is unavailable. Retry loading the dashboard.
-                </p>
-              ) : (
-                <>
-                  <p className="mt-3 text-3xl font-semibold leading-none tabular-nums text-amber-950">
-                    {summary.lowStockAlerts.toLocaleString()}
-                  </p>
-                  <p className="mt-2 text-xs leading-5 text-amber-900/70">
-                    {summary.lowStockAlerts > 0
-                      ? `${summary.lowStockAlerts.toLocaleString()} unread low-stock ${summary.lowStockAlerts === 1 ? 'alert needs' : 'alerts need'} review.`
-                      : 'No unread low-stock alerts need review.'}
-                  </p>
-                </>
-              )}
-            </div>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-amber-200 bg-white/80 text-amber-700">
-              <IconPackage size={18} />
-            </span>
-          </div>
-          <Link
-            to="/alerts"
-            className="mt-5 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-200 bg-white/80 px-3 text-xs font-semibold text-amber-900 transition-colors hover:border-amber-300 hover:bg-white"
-          >
-            Review alerts
-            <IconChevronRight size={14} />
-          </Link>
-        </section>
-
-        <Link
-          to="/sales/new"
-          className="group flex items-center justify-between gap-3 rounded-card border border-slate-200/80 bg-white p-4 shadow-card transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-soft motion-reduce:transform-none motion-reduce:transition-none"
-        >
-          <span className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100/80">
-              <IconPlus size={18} />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-slate-900">Create a sale</span>
-              <span className="mt-0.5 block text-xs text-slate-500">Start a new student bill</span>
-            </span>
-          </span>
-          <IconChevronRight size={16} className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700" />
-        </Link>
-      </aside>
-      </div>
-    </div>
-  );
+  return user?.role === 'superadmin' ? <SuperadminDashboard /> : <OperationalDashboard />;
 }
