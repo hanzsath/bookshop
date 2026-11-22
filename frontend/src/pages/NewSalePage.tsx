@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { selectStudentLookupMatch } from '../lib/student-lookup';
@@ -34,6 +34,7 @@ import {
   buildItemCataloguePagePath,
   requestItemCataloguePage,
 } from '../lib/item-catalogue';
+import { getBillSummaryScrollTarget } from '../lib/bill-summary-scroll';
 
 interface Student {
   id: string;
@@ -81,6 +82,9 @@ export default function NewSalePage() {
   const toast = useToast();
 
   const studentSearchRef = useRef<HTMLInputElement>(null);
+  const billLinesRef = useRef<HTMLDivElement>(null);
+  const billLineRefs = useRef(new Map<string, HTMLDivElement>());
+  const itemAddedToReveal = useRef<string | null>(null);
 
   const [mode, setMode] = useState<StudentMode>('new');
   const studentModeCompanyId = useRef<string | null>(null);
@@ -149,6 +153,35 @@ export default function NewSalePage() {
 
     return () => window.clearTimeout(timeout);
   }, [createdSale]);
+
+  useLayoutEffect(() => {
+    const itemId = itemAddedToReveal.current;
+    if (!itemId) return;
+    itemAddedToReveal.current = null;
+
+    const list = billLinesRef.current;
+    const row = billLineRefs.current.get(itemId);
+    if (!list || !row) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      const listRect = list.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      const target = getBillSummaryScrollTarget({
+        scrollTop: list.scrollTop,
+        scrollHeight: list.scrollHeight,
+        clientHeight: list.clientHeight,
+        containerTop: listRect.top,
+        containerBottom: listRect.bottom,
+        rowTop: rowRect.top,
+        rowBottom: rowRect.bottom,
+      });
+      if (target === null) return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+      list.scrollTo({ top: target, behavior: reduceMotion ? 'auto' : 'smooth' });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [lines]);
 
   // --------------------------------------------------
   // Load items
@@ -470,6 +503,7 @@ export default function NewSalePage() {
     const selectedItem = items.find((item) => item.id === id);
     if (!selectedItem || !selectedItem.isActive || !selectedItem.studentBillingEnabled) return;
 
+    itemAddedToReveal.current = id;
     setLines((current) => ({
       ...current,
       [id]: (current[id] ?? 0) + 1,
@@ -527,6 +561,7 @@ export default function NewSalePage() {
   }
 
   function resetForm() {
+    itemAddedToReveal.current = null;
     setMode(defaultStudentMode(canRegisterStudent));
     setLines({});
     setSelectedItemSnapshots({});
@@ -1361,7 +1396,13 @@ export default function NewSalePage() {
 
             {/* Selected items */}
 
-            <div className="sale-bill-lines max-h-[360px] overflow-y-auto px-4 py-1">
+            <div
+              ref={billLinesRef}
+              className="sale-bill-lines px-4 py-1"
+              role="region"
+              aria-label="Bill items"
+              tabIndex={0}
+            >
 
               {!hasItems ? (
                 <div className="py-10 text-center">
@@ -1387,6 +1428,10 @@ export default function NewSalePage() {
 
                     <div
                       key={item.id}
+                      ref={(node) => {
+                        if (node) billLineRefs.current.set(item.id, node);
+                        else billLineRefs.current.delete(item.id);
+                      }}
                       className={`sale-bill-line py-3.5 ${selectedItemIssue(item.id) ? 'rounded-lg border-l-2 border-rose-400 bg-rose-50/60 px-3' : ''}`}
                     >
 

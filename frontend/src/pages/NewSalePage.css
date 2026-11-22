@@ -23,6 +23,21 @@
   min-height: 3.75rem;
 }
 
+.sale-bill-lines {
+  max-height: min(25rem, 55vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.sale-bill-lines:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 .sale-bill-lines .sale-bill-line {
   padding-top: 0.65rem;
   padding-bottom: 0.65rem;
@@ -278,6 +293,10 @@
     max-width: none;
   }
 
+  .sale-bill-lines {
+    max-height: min(25rem, 55vh);
+  }
+
   .sale-item-card-list {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.5rem 0.75rem;
@@ -351,6 +370,10 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .new-sale-page .sale-bill-lines {
+    scroll-behavior: auto;
   }
 
   .sale-item-card:hover:not(:disabled),
