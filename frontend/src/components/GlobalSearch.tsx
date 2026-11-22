@@ -9,7 +9,6 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
-import { getStudentDisplayName } from '../lib/student-name';
 import {
   IconSearch,
   IconReceipt,
@@ -261,11 +260,11 @@ export default function GlobalSearch() {
           </span>
 
           <span className="mt-1 block truncate text-[11px] text-slate-500">
-            {getStudentDisplayName(sale.student.fullName)}
-            {' · Student '}
+            <span className="font-medium">Student No:</span>{' '}
             <span className="font-mono">{sale.student.studentNumber}</span>
             {' · '}
-            {sale.student.company.name}
+            <span className="font-medium">Barcode:</span>{' '}
+            <span className="font-mono">{sale.student.barcode || '—'}</span>
           </span>
 
           <span className="mt-0.5 block truncate text-[11px] text-slate-500">

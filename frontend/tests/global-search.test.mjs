@@ -13,6 +13,20 @@ test('header search presents invoice records only and opens existing bill detail
   assert.doesNotMatch(source, /results\.students/);
 });
 
+test('invoice suggestions show identifier labels and never render student names', async () => {
+  const source = await readFile(new URL('../src/components/GlobalSearch.tsx', import.meta.url), 'utf8');
+  const suggestion = source.slice(source.indexOf('function renderSale('), source.indexOf('\n  return (', source.indexOf('function renderSale(')));
+  assert.match(suggestion, /Student No:/);
+  assert.match(suggestion, /sale\.student\.studentNumber/);
+  assert.match(suggestion, /Barcode:/);
+  assert.match(suggestion, /sale\.student\.barcode \|\| '—'/);
+  assert.match(suggestion, /sale\.saleNumber/);
+  assert.match(suggestion, /sale\.createdAt/);
+  assert.match(suggestion, /sale\.status/);
+  assert.match(suggestion, /sale\.grandTotal/);
+  assert.doesNotMatch(source, /getStudentDisplayName|sale\.student\.fullName/);
+});
+
 test('search remains debounced, bounded, and ignores stale responses', async () => {
   const source = await readFile(new URL('../src/components/GlobalSearch.tsx', import.meta.url), 'utf8');
   assert.match(source, /limit:\s*'8'/);
