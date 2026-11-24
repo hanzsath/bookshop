@@ -107,7 +107,7 @@ const INSIGHTS: NavItem[] = [
   },
   {
     to: '/exports',
-    label: 'Exports',
+    label: 'Hand Over Items',
     icon: <IconDownload size={19} />,
     permission: 'exports:create',
   },

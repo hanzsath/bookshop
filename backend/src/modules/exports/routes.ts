@@ -47,6 +47,25 @@ import {
   addStudentMatrixSheetRow,
   configureStudentMatrixSheet,
 } from './student-matrix-workbook.js';
+import {
+  assertHandOverSize,
+  assertHandOverFinancialAccess,
+  buildHandOverReport,
+  HandOverInputSchema,
+  handOverFilename,
+  handOverQuantityQuery,
+  handOverSalesCountQuery,
+  handOverStudentQuery,
+  HAND_OVER_MAX_ITEMS,
+  HAND_OVER_MAX_SALES,
+  HAND_OVER_MAX_STUDENTS,
+  HAND_OVER_PREVIEW_ROWS,
+} from './hand-over-items.js';
+import {
+  addHandOverDataRow,
+  addHandOverTotalRow,
+  configureHandOverWorksheet,
+} from './hand-over-items-workbook.js';
 
 const router = Router();
 
@@ -125,6 +144,55 @@ async function loadCompanyContext(req: AuthRequest, companyId: string) {
   );
 
   return { company, canViewFinance: financePermission.allowed };
+}
+
+async function loadHandOverReport(client: Prisma.TransactionClient, input: z.infer<typeof HandOverInputSchema>) {
+  const [saleCount] = await client.$queryRaw<Array<{ count: number }>>(handOverSalesCountQuery(input.companyId));
+  if (saleCount.count > HAND_OVER_MAX_SALES) {
+    throw httpError(`This report exceeds the supported limit of ${HAND_OVER_MAX_SALES.toLocaleString()} completed sales. Contact an administrator for an alternative export workflow.`, 413);
+  }
+  const [studentSources, quantitySources, items] = await Promise.all([
+    client.$queryRaw<Array<{
+      id: string; studentNumber: string; barcode: string | null; amountWithPacking: string;
+    }>>(handOverStudentQuery(input.companyId)),
+    client.$queryRaw<Array<{ studentId: string; itemId: string; quantity: bigint }>>(
+      handOverQuantityQuery(input.companyId, input.selectedItemIds),
+    ),
+    client.item.findMany({
+      where: { id: { in: input.selectedItemIds }, isActive: true },
+      select: { id: true, sku: true, nameEn: true, nameSi: true },
+    }),
+  ]);
+
+  if (studentSources.length > HAND_OVER_MAX_STUDENTS) {
+    throw httpError(`This report exceeds the supported limit of ${HAND_OVER_MAX_STUDENTS.toLocaleString()} students.`, 413);
+  }
+  if (items.length !== input.selectedItemIds.length) {
+    throw httpError('One or more selected items are invalid or inactive.', 400);
+  }
+  assertHandOverSize(studentSources.length, items.length);
+
+  const amountRows = studentSources.map((student) => ({
+    ...student,
+    amountWithPacking: Number(student.amountWithPacking),
+  }));
+  if (amountRows.some(({ amountWithPacking }) =>
+    !Number.isFinite(amountWithPacking) || !Number.isSafeInteger(Math.round(amountWithPacking * 100)))) {
+    throw httpError('A saved bill amount cannot be represented safely in the report.', 413);
+  }
+  const orderedItems = input.selectedItemIds.map((id) => items.find((item) => item.id === id)!);
+  return buildHandOverReport({
+    students: amountRows,
+    items: orderedItems.map((item) => ({ ...item, nameSi: item.nameSi || null })),
+    quantities: quantitySources,
+  });
+}
+
+function businessNameFromSetting(value: unknown): string {
+  if (value && typeof value === 'object' && 'name' in value && typeof value.name === 'string' && value.name.trim()) {
+    return value.name.trim().slice(0, 120);
+  }
+  return 'KUMARI ENTERPRISE';
 }
 
 async function validateSelectedItems(selectedItemIds: string[]) {
@@ -309,6 +377,122 @@ async function loadStudentMatrixPage(
   // here keeps the nested sale relations aligned without re-sorting a batch.
   return sales;
 }
+
+router.get(
+  '/hand-over-items/options',
+  validate(CompanyQuerySchema, 'query'),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const { companyId } = req.query as z.infer<typeof CompanyQuerySchema>;
+    const context = await loadCompanyContext(req, companyId);
+    const items = await prisma.item.findMany({
+      where: { isActive: true },
+      select: { id: true, sku: true, nameEn: true, nameSi: true },
+      orderBy: [{ nameEn: 'asc' }, { sku: 'asc' }, { id: 'asc' }],
+    });
+    res.json({ company: context.company, canViewFinance: context.canViewFinance, maxSelectedItems: HAND_OVER_MAX_ITEMS, items });
+  }),
+);
+
+router.post(
+  '/hand-over-items/preview',
+  validate(HandOverInputSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const input = req.body as z.infer<typeof HandOverInputSchema>;
+    const context = await loadCompanyContext(req, input.companyId);
+    assertHandOverFinancialAccess(context.canViewFinance);
+    const report = await prisma.$transaction(
+      (tx) => loadHandOverReport(tx, input),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60_000 },
+    );
+    const rows = report.rows.slice(0, HAND_OVER_PREVIEW_ROWS).map((row) => ({
+      ...row,
+      displayQuantities: Object.fromEntries(report.items.map(({ id }) => [id, row.quantities[id] === 0 ? '—' : row.quantities[id]])),
+    }));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      company: context.company,
+      items: report.items.map((item) => ({ id: item.id, label: input.language === 'si' ? item.nameSi?.trim() || item.nameEn : item.nameEn })),
+      rows,
+      totalRow: [
+        'TOTAL',
+        `${report.totals.studentCount} Students`,
+        null,
+        ...report.items.map(({ id }) => report.totals.quantities[id] ?? 0),
+      ],
+      totals: report.totals,
+      rowCount: report.rows.length,
+      previewLimit: HAND_OVER_PREVIEW_ROWS,
+      hasMore: report.rows.length > HAND_OVER_PREVIEW_ROWS,
+    });
+  }),
+);
+
+router.post(
+  '/hand-over-items/download',
+  reportExportConcurrencyLimit,
+  validate(HandOverInputSchema),
+  asyncHandler(async (req: AuthRequest, res) => {
+    const input = req.body as z.infer<typeof HandOverInputSchema>;
+    const context = await loadCompanyContext(req, input.companyId);
+    assertHandOverFinancialAccess(context.canViewFinance);
+    res.setHeader('Cache-Control', 'no-store, private');
+
+    const directory = await mkdtemp(join(tmpdir(), 'bookshop-hand-over-'));
+    const file = join(directory, 'hand-over-items.xlsx');
+    let output: WriteStream | undefined;
+    let outputError: Error | undefined;
+    try {
+      const generatedAt = new Date();
+      await prisma.$transaction(async (tx) => {
+        const report = await loadHandOverReport(tx, input);
+        const business = await tx.appSetting.findUnique({ where: { key: 'business_info' }, select: { value: true } });
+        output = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+        output.on('error', (error) => { outputError = error; });
+        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+          stream: output,
+          useStyles: true,
+          useSharedStrings: false,
+        });
+        workbook.creator = 'Bookshop Management';
+        workbook.created = generatedAt;
+        const sheet = workbook.addWorksheet('Hand Over Items', {
+          views: [{ state: 'frozen', ySplit: 5, xSplit: 3 }],
+        });
+        const { headerRowNumber, lastColumn } = configureHandOverWorksheet(
+          sheet as unknown as ExcelJS.Worksheet,
+          input,
+          report,
+          businessNameFromSetting(business?.value),
+          context.company.name,
+        );
+        sheet.autoFilter = {
+          from: { row: headerRowNumber, column: 1 },
+          to: { row: headerRowNumber + Math.max(0, report.rows.length), column: lastColumn },
+        };
+        report.rows.forEach((row, index) => {
+          if (outputError) throw outputError;
+          addHandOverDataRow(sheet as unknown as ExcelJS.Worksheet, row, report.items, index);
+        });
+        addHandOverTotalRow(sheet as unknown as ExcelJS.Worksheet, report);
+        if (outputError) throw outputError;
+        sheet.commit();
+        await workbook.commit();
+        if (outputError) throw outputError;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
+
+      const filename = handOverFilename(context.company.name, generatedAt);
+      await new Promise<void>((resolve, reject) => {
+        res.download(file, filename, (error) => error ? reject(error) : resolve());
+      });
+    } finally {
+      if (output) {
+        output.destroy();
+        await finished(output).catch(() => undefined);
+      }
+      await rm(directory, { recursive: true, force: true });
+    }
+  }),
+);
 
 router.get(
   '/company-sales/options',
