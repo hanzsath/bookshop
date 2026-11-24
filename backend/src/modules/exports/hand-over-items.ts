@@ -8,6 +8,8 @@ export const HAND_OVER_MAX_SALES = 200_000;
 export const HAND_OVER_MAX_CELLS = 500_000;
 export const HAND_OVER_PREVIEW_ROWS = 50;
 
+const handOverSkuCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
 export const HandOverInputSchema = z.object({
   companyId: z.string().uuid(),
   selectedItemIds: z.array(z.string().uuid()).min(1).max(HAND_OVER_MAX_ITEMS)
@@ -40,6 +42,26 @@ export type HandOverReport = {
   rows: HandOverRow[];
   totals: { studentCount: number; quantities: Record<string, number> };
 };
+
+type SortableHandOverItem = { id: string; sku?: string | null; nameEn?: string };
+
+/** Natural SKU order, with empty values last and stable textual/name/ID tie-breakers. */
+export function compareHandOverItemSku(left: SortableHandOverItem, right: SortableHandOverItem): number {
+  const leftSku = left.sku?.trim() ?? '';
+  const rightSku = right.sku?.trim() ?? '';
+  if (!leftSku && rightSku) return 1;
+  if (leftSku && !rightSku) return -1;
+  const naturalOrder = handOverSkuCollator.compare(leftSku, rightSku);
+  if (naturalOrder !== 0) return naturalOrder;
+  const exactOrder = leftSku < rightSku ? -1 : leftSku > rightSku ? 1 : 0;
+  if (exactOrder !== 0) return exactOrder;
+  const nameOrder = (left.nameEn ?? '').localeCompare(right.nameEn ?? '');
+  return nameOrder || left.id.localeCompare(right.id);
+}
+
+export function sortHandOverItemsBySku<T extends SortableHandOverItem>(items: readonly T[]): T[] {
+  return [...items].sort(compareHandOverItemSku);
+}
 
 export function handOverItemLabel(item: Pick<HandOverItem, 'nameEn' | 'nameSi'>, language: 'en' | 'si'): string {
   const english = item.nameEn.trim();
@@ -122,7 +144,8 @@ export function buildHandOverReport(input: {
     quantities.set(aggregate.itemId, (quantities.get(aggregate.itemId) ?? 0) + Number(aggregate.quantity));
     quantityByStudent.set(aggregate.studentId, quantities);
   }
-  const itemIds = input.items.map(({ id }) => id);
+  const items = sortHandOverItemsBySku(input.items);
+  const itemIds = items.map(({ id }) => id);
   const rows = [...input.students]
     .sort((left, right) => compareStudentNumbers(left.studentNumber, right.studentNumber) || left.id.localeCompare(right.id))
     .map((student) => {
@@ -139,7 +162,7 @@ export function buildHandOverReport(input: {
     itemId,
     rows.reduce((sum, row) => sum + row.quantities[itemId], 0),
   ]));
-  return { items: input.items, rows, totals: { studentCount: rows.length, quantities: totals } };
+  return { items, rows, totals: { studentCount: rows.length, quantities: totals } };
 }
 
 export function handOverTotalRow(report: HandOverReport): Array<string | number | null> {

@@ -7,7 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { IconCheck, IconDownload, IconSearch } from '../components/icons';
-import { displayHandOverQuantity, handOverItemName, type HandOverItemOption, type HandOverLanguage } from './hand-over-items-model';
+import { displayHandOverQuantity, filterHandOverItems, handOverItemName, type HandOverItemOption, type HandOverLanguage } from './hand-over-items-model';
 import '../styles/ExportsPage.css';
 
 interface ExportOptions {
@@ -90,10 +90,7 @@ export default function ExportsPage() {
   toastRef.current = toast;
 
   const filteredItems = useMemo(() => {
-    const query = itemQuery.trim().toLocaleLowerCase();
-    if (!query) return items;
-    return items.filter((item) => [item.sku, item.nameEn, item.nameSi || '']
-      .some((value) => value.toLocaleLowerCase().includes(query)));
+    return filterHandOverItems(items, itemQuery);
   }, [items, itemQuery]);
   const criteriaKey = JSON.stringify({
     companyId: active?.id || '',

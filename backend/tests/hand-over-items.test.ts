@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
+import { PassThrough } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import {
   assertHandOverFinancialAccess,
   assertHandOverSize,
   buildHandOverReport,
   handOverFilename,
   handOverItemLabel,
+  sortHandOverItemsBySku,
   handOverQuantityQuery,
   handOverSalesCountQuery,
   handOverStudentQuery,
@@ -14,10 +17,12 @@ import {
   HandOverInputSchema,
 } from '../src/modules/exports/hand-over-items.js';
 import {
-  addHandOverDataRow,
-  addHandOverTotalRow,
-  configureHandOverWorksheet,
+  writeHandOverWorkbook,
 } from '../src/modules/exports/hand-over-items-workbook.js';
+import { createHandOverDownloadHandler } from '../src/modules/exports/hand-over-items-download.js';
+import { validate } from '../src/middleware/validate.js';
+import express from 'express';
+import { createServer } from 'node:http';
 
 const companyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const penId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -53,9 +58,28 @@ test('input accepts only company, selected items, and language with bounded uniq
 
 test('English and Sinhala headers use selected names with English fallback', () => {
   const report = fixture();
-  assert.equal(handOverItemLabel(report.items[0], 'en'), 'Pencil');
-  assert.equal(handOverItemLabel(report.items[0], 'si'), 'පැන්සල');
-  assert.equal(handOverItemLabel(report.items[1], 'si'), '80 Page Book');
+  assert.deepEqual(report.items.map((item) => item.sku), ['B-1', 'P-1']);
+  assert.equal(handOverItemLabel(report.items[1], 'en'), 'Pencil');
+  assert.equal(handOverItemLabel(report.items[1], 'si'), 'පැන්සල');
+  assert.equal(handOverItemLabel(report.items[0], 'si'), '80 Page Book');
+});
+
+test('natural SKU ordering handles numeric, alphanumeric, leading-zero, duplicate, and missing values deterministically', () => {
+  const items = [
+    { id: 'z', sku: null, nameEn: 'Missing Z' },
+    { id: 'a10', sku: 'A10', nameEn: 'A10' },
+    { id: 'zero1', sku: '01', nameEn: 'Zero one' },
+    { id: 'a2', sku: 'A2', nameEn: 'A2' },
+    { id: 'n100', sku: '100', nameEn: '100' },
+    { id: 'n10', sku: '10', nameEn: '10' },
+    { id: 'a1', sku: 'A1', nameEn: 'A1' },
+    { id: 'zero2', sku: '02', nameEn: 'Zero two' },
+    { id: 'n2', sku: '02', nameEn: '02 duplicate' },
+    { id: 'missing-a', sku: '', nameEn: 'Missing A' },
+  ];
+  assert.deepEqual(sortHandOverItemsBySku(items).map((item) => item.id), [
+    'zero1', 'n2', 'zero2', 'n10', 'n100', 'a1', 'a2', 'a10', 'missing-a', 'z',
+  ]);
 });
 
 test('groups unique students, combines bill quantities, sums saved amounts and sorts naturally', () => {
@@ -67,7 +91,7 @@ test('groups unique students, combines bill quantities, sums saved amounts and s
   assert.equal(report.rows[2].quantities[penId], 0);
   assert.equal(report.rows[0].amountWithPacking, 850);
   assert.deepEqual(report.totals, { studentCount: 3, quantities: { [penId]: 5, [bookId]: 7 } });
-  assert.deepEqual(handOverTotalRow(report), ['TOTAL', '3 Students', null, 5, 7]);
+  assert.deepEqual(handOverTotalRow(report), ['TOTAL', '3 Students', null, 7, 5]);
   assert.equal(report.rows.some((row) => row.amountWithPacking === 5150), false);
 });
 
@@ -120,15 +144,15 @@ test('filename keeps safe Unicode company text and uses the Asia/Colombo report 
     'Hand_Over_Items_සිංහල_Enterprise_2026-11-25.xlsx');
 });
 
-test('Excel workbook readback verifies layout, text IDs, amounts, blank money total and quantity totals', async () => {
+test('production streaming workbook writer readback verifies values, layout, text IDs, and totals', async () => {
   const report = fixture();
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Hand Over Items');
-  const { headerRowNumber, lastColumn } = configureHandOverWorksheet(sheet, input, report, 'KUMARI ENTERPRISE', 'Alpha Company');
-  sheet.autoFilter = { from: { row: headerRowNumber, column: 1 }, to: { row: headerRowNumber + report.rows.length, column: lastColumn } };
-  report.rows.forEach((row, index) => addHandOverDataRow(sheet, row, report.items, index));
-  addHandOverTotalRow(sheet, report);
-  const bytes = await workbook.xlsx.writeBuffer();
+  const chunks: Buffer[] = [];
+  const output = new PassThrough();
+  output.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const outputDone = finished(output);
+  await writeHandOverWorkbook(output, input, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await outputDone;
+  const bytes = Buffer.concat(chunks);
   const readBack = new ExcelJS.Workbook();
   await readBack.xlsx.load(bytes);
   const result = readBack.getWorksheet('Hand Over Items')!;
@@ -136,18 +160,18 @@ test('Excel workbook readback verifies layout, text IDs, amounts, blank money to
   assert.equal(result.getCell('A1').value, 'KUMARI ENTERPRISE');
   assert.equal(result.getCell('A2').value, 'HAND OVER ITEMS');
   assert.equal(result.getCell('A3').value, 'Company: Alpha Company');
-  assert.deepEqual(result.getRow(5).values.slice(1), ['Student Number', 'Barcode', 'Amount with Packing', 'Pencil', '80 Page Book']);
+  assert.deepEqual(result.getRow(5).values.slice(1), ['Student Number', 'Barcode', 'Amount with Packing', '80 Page Book', 'Pencil']);
   assert.equal(result.getCell('A6').value, '1');
   assert.equal(result.getCell('A6').type, ExcelJS.ValueType.String);
   assert.equal(result.getCell('B7').value, '—');
   assert.equal(result.getCell('C6').value, 850);
-  assert.equal(result.getCell('D6').value, 0);
-  assert.equal(result.getCell('D6').numFmt, '#,##0;[Red](#,##0);"—"');
+  assert.equal(result.getCell('E6').value, 0);
+  assert.equal(result.getCell('E6').numFmt, '#,##0;[Red](#,##0);"—"');
   assert.equal(result.getCell('A9').value, 'TOTAL');
   assert.equal(result.getCell('B9').value, '3 Students');
   assert.equal(result.getCell('C9').value, null);
-  assert.equal(result.getCell('D9').value, 5);
-  assert.equal(result.getCell('E9').value, 7);
+  assert.equal(result.getCell('D9').value, 7);
+  assert.equal(result.getCell('E9').value, 5);
   assert.equal(result.getCell('A9').fill.fgColor?.argb, 'FFCCE3D5');
   assert.equal(result.getCell('A5').fill.fgColor?.argb, 'FF285749');
   assert.equal(result.getCell('A6').fill.fgColor?.argb, 'FFFFFFFF');
@@ -159,14 +183,107 @@ test('Excel workbook readback verifies layout, text IDs, amounts, blank money to
 
 test('Sinhala workbook header is Unicode and falls back to English for missing names', async () => {
   const report = fixture();
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Hand Over Items');
   const sinhalaInput = HandOverInputSchema.parse({ ...input, language: 'si' });
-  configureHandOverWorksheet(sheet, sinhalaInput, report, 'KUMARI ENTERPRISE', 'Alpha Company');
-  const bytes = await workbook.xlsx.writeBuffer();
+  const chunks: Buffer[] = [];
+  const output = new PassThrough();
+  output.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const outputDone = finished(output);
+  await writeHandOverWorkbook(output, sinhalaInput, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await outputDone;
+  const bytes = Buffer.concat(chunks);
   const readBack = new ExcelJS.Workbook();
   await readBack.xlsx.load(bytes);
-  assert.equal(readBack.getWorksheet('Hand Over Items')!.getCell('D5').value, 'පැන්සල');
-  assert.equal(readBack.getWorksheet('Hand Over Items')!.getCell('E5').value, '80 Page Book');
+  assert.equal(readBack.getWorksheet('Hand Over Items')!.getCell('D5').value, '80 Page Book');
+  assert.equal(readBack.getWorksheet('Hand Over Items')!.getCell('E5').value, 'පැන්සල');
+});
+
+async function serveHandOverDownload(
+  writeWorkbook?: typeof writeHandOverWorkbook,
+  captureError?: (error: Error & { diagnosticStage?: string; diagnosticRequestId?: string }) => void,
+) {
+  const app = express();
+  app.use(express.json());
+  app.post(
+    '/api/exports/hand-over-items/download',
+    (req, _res, next) => { (req as express.Request & { user?: unknown }).user = { id: 'test-admin', role: 'admin' }; next(); },
+    validate(HandOverInputSchema),
+    createHandOverDownloadHandler({
+      loadCompanyContext: async (_req, requestedCompanyId) => {
+        assert.equal(requestedCompanyId, companyId);
+        return { company: { id: companyId, code: 'ALPHA', name: 'Alpha Company' }, canViewFinance: true };
+      },
+      loadSnapshot: async (requestedInput) => {
+        assert.equal(requestedInput.companyId, companyId);
+        return { report: fixture(), businessName: 'KUMARI ENTERPRISE' };
+      },
+      ...(writeWorkbook ? { writeWorkbook } : {}),
+    }),
+  );
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error instanceof Error) captureError?.(error as Error & { diagnosticStage?: string; diagnosticRequestId?: string });
+    res.status(500).json({ error: 'Internal server error' });
+  });
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port');
+  return {
+    url: `http://127.0.0.1:${address.port}/api/exports/hand-over-items/download`,
+    close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+  };
+}
+
+test('HTTP download endpoint streams a valid Excel file with expected headers and canonical columns', async () => {
+  const server = await serveHandOverDownload();
+  try {
+    const response = await fetch(server.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ companyId, selectedItemIds: [penId, bookId], language: 'en' }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.match(response.headers.get('content-disposition') || '', /Hand_Over_Items_Alpha_Company_\d{4}-\d{2}-\d{2}\.xlsx/);
+    assert.equal(response.headers.get('cache-control'), 'no-store, private');
+    assert.match(response.headers.get('x-request-id') || '', /^[\da-f-]{36}$/i);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    const sheet = workbook.getWorksheet('Hand Over Items')!;
+    assert.equal(workbook.worksheets.length, 1);
+    assert.deepEqual(sheet.getRow(5).values.slice(1), ['Student Number', 'Barcode', 'Amount with Packing', '80 Page Book', 'Pencil']);
+    assert.equal(sheet.getCell('B7').value, '—');
+    assert.equal(sheet.getCell('D9').value, 7);
+    assert.equal(sheet.getCell('E9').value, 5);
+    assert.equal(sheet.getCell('C9').value, null);
+    assert.equal(sheet.views[0].xSplit, 3);
+  } finally {
+    await server.close();
+  }
+});
+
+test('HTTP download hides workbook-generation errors and forwards safe diagnostic context', async () => {
+  let failure: (Error & { diagnosticStage?: string; diagnosticRequestId?: string }) | undefined;
+  const server = await serveHandOverDownload(
+    async () => { throw new Error('workbook writer failed for "private-student-value"'); },
+    (error) => { failure = error; },
+  );
+  try {
+    const response = await fetch(server.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ companyId, selectedItemIds: [penId], language: 'en' }),
+    });
+    const body = await response.json();
+    assert.equal(response.status, 500);
+    assert.deepEqual(body, { error: 'Internal server error' });
+    assert.equal(String(body.error).includes('private-student-value'), false);
+    assert.ok(failure);
+    assert.equal(failure.diagnosticStage, 'workbook generation');
+    assert.equal(failure.diagnosticRequestId, response.headers.get('x-request-id'));
+    assert.equal(JSON.stringify(body).includes('private-student-value'), false);
+  } finally {
+    await server.close();
+  }
 });
 

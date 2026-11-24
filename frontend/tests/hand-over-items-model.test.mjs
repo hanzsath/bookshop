@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayHandOverQuantity, handOverHeaders, handOverItemName } from '../src/pages/hand-over-items-model.ts';
+import { displayHandOverQuantity, filterHandOverItems, handOverHeaders, handOverItemName, sortHandOverItemsBySku } from '../src/pages/hand-over-items-model.ts';
 
 test('hand over fixed columns remain first and selected item names follow them', () => {
   assert.deepEqual(handOverHeaders([
@@ -19,4 +19,47 @@ test('preview displays zero quantities and missing quantities as a dash without 
   assert.equal(displayHandOverQuantity(0), '—');
   assert.equal(displayHandOverQuantity(undefined), '—');
   assert.equal(displayHandOverQuantity(4), 4);
+});
+
+test('item selector sorts natural numeric and alphanumeric SKUs with leading zeros preserved', () => {
+  const items = [
+    { id: '100', sku: '100', nameEn: 'Hundred', nameSi: null },
+    { id: 'a10', sku: 'A10', nameEn: 'Alpha ten', nameSi: null },
+    { id: '09', sku: '09', nameEn: 'Nine', nameSi: null },
+    { id: 'a2', sku: 'A2', nameEn: 'Alpha two', nameSi: null },
+    { id: '01', sku: '01', nameEn: 'One', nameSi: null },
+    { id: '11', sku: '11', nameEn: 'Eleven', nameSi: null },
+    { id: 'a1', sku: 'A1', nameEn: 'Alpha one', nameSi: null },
+    { id: '02', sku: '02', nameEn: 'Two', nameSi: null },
+    { id: '10', sku: '10', nameEn: 'Ten', nameSi: null },
+    { id: '03', sku: '03', nameEn: 'Three', nameSi: null },
+    { id: '20', sku: '20', nameEn: 'Twenty', nameSi: null },
+  ];
+  const sorted = sortHandOverItemsBySku(items);
+  assert.deepEqual(sorted.slice(0, 8).map(({ sku }) => sku), ['01', '02', '03', '09', '10', '11', '20', '100']);
+  assert.deepEqual(sorted.slice(8).map(({ sku }) => sku), ['A1', 'A2', 'A10']);
+});
+
+test('SKU/name searches preserve canonical order and do not depend on selected language', () => {
+  const items = [
+    { id: '10', sku: '10', nameEn: 'Blue Pen', nameSi: 'නිල් පෑන' },
+    { id: '02', sku: '02', nameEn: 'Red Pen', nameSi: 'රතු පෑන' },
+    { id: '01', sku: '01', nameEn: 'Green Pen', nameSi: 'කොළ පෑන' },
+  ];
+  assert.deepEqual(filterHandOverItems(items, 'pen').map(({ sku }) => sku), ['01', '02', '10']);
+  assert.deepEqual(filterHandOverItems(items, 'රතු').map(({ sku }) => sku), ['02']);
+  assert.deepEqual(filterHandOverItems(items, '10').map(({ sku }) => sku), ['10']);
+  assert.deepEqual(sortHandOverItemsBySku(items).map(({ id }) => id), ['01', '02', '10']);
+  assert.equal(handOverItemName(sortHandOverItemsBySku(items)[0], 'en'), 'Green Pen');
+  assert.equal(handOverItemName(sortHandOverItemsBySku(items)[0], 'si'), 'කොළ පෑන');
+});
+
+test('duplicate and missing SKUs use deterministic item name and ID tie-breakers', () => {
+  const items = [
+    { id: 'missing-z', sku: '', nameEn: 'Zed' },
+    { id: 'same-z', sku: '02', nameEn: 'Zed' },
+    { id: 'same-b', sku: '02', nameEn: 'Book' },
+    { id: 'missing-a', sku: '', nameEn: 'Apple' },
+  ];
+  assert.deepEqual(sortHandOverItemsBySku(items).map(({ id }) => id), ['same-b', 'same-z', 'missing-a', 'missing-z']);
 });

@@ -7,6 +7,31 @@ export interface HandOverItemOption {
 
 export type HandOverLanguage = 'en' | 'si';
 
+const handOverSkuCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+export function compareHandOverItemSku(left: HandOverItemOption, right: HandOverItemOption): number {
+  const leftSku = left.sku?.trim() ?? '';
+  const rightSku = right.sku?.trim() ?? '';
+  if (!leftSku && rightSku) return 1;
+  if (leftSku && !rightSku) return -1;
+  const natural = handOverSkuCollator.compare(leftSku, rightSku);
+  if (natural !== 0) return natural;
+  const exact = leftSku < rightSku ? -1 : leftSku > rightSku ? 1 : 0;
+  return exact || left.nameEn.localeCompare(right.nameEn) || left.id.localeCompare(right.id);
+}
+
+export function sortHandOverItemsBySku(items: readonly HandOverItemOption[]): HandOverItemOption[] {
+  return [...items].sort(compareHandOverItemSku);
+}
+
+export function filterHandOverItems(items: readonly HandOverItemOption[], query: string): HandOverItemOption[] {
+  const search = query.trim().toLocaleLowerCase();
+  const sorted = sortHandOverItemsBySku(items);
+  if (!search) return sorted;
+  return sorted.filter((item) => [item.sku ?? '', item.nameEn, item.nameSi || '']
+    .some((value) => value.toLocaleLowerCase().includes(search)));
+}
+
 export function handOverItemName(item: HandOverItemOption, language: HandOverLanguage): string {
   return language === 'si' ? item.nameSi?.trim() || item.nameEn : item.nameEn;
 }

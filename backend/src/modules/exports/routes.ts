@@ -52,20 +52,17 @@ import {
   assertHandOverFinancialAccess,
   buildHandOverReport,
   HandOverInputSchema,
-  handOverFilename,
   handOverQuantityQuery,
   handOverSalesCountQuery,
   handOverStudentQuery,
+  sortHandOverItemsBySku,
   HAND_OVER_MAX_ITEMS,
   HAND_OVER_MAX_SALES,
   HAND_OVER_MAX_STUDENTS,
   HAND_OVER_PREVIEW_ROWS,
 } from './hand-over-items.js';
-import {
-  addHandOverDataRow,
-  addHandOverTotalRow,
-  configureHandOverWorksheet,
-} from './hand-over-items-workbook.js';
+import { writeHandOverWorkbook } from './hand-over-items-workbook.js';
+import { createHandOverDownloadHandler } from './hand-over-items-download.js';
 
 const router = Router();
 
@@ -387,9 +384,8 @@ router.get(
     const items = await prisma.item.findMany({
       where: { isActive: true },
       select: { id: true, sku: true, nameEn: true, nameSi: true },
-      orderBy: [{ nameEn: 'asc' }, { sku: 'asc' }, { id: 'asc' }],
     });
-    res.json({ company: context.company, canViewFinance: context.canViewFinance, maxSelectedItems: HAND_OVER_MAX_ITEMS, items });
+    res.json({ company: context.company, canViewFinance: context.canViewFinance, maxSelectedItems: HAND_OVER_MAX_ITEMS, items: sortHandOverItemsBySku(items) });
   }),
 );
 
@@ -431,66 +427,16 @@ router.post(
   '/hand-over-items/download',
   reportExportConcurrencyLimit,
   validate(HandOverInputSchema),
-  asyncHandler(async (req: AuthRequest, res) => {
-    const input = req.body as z.infer<typeof HandOverInputSchema>;
-    const context = await loadCompanyContext(req, input.companyId);
-    assertHandOverFinancialAccess(context.canViewFinance);
-    res.setHeader('Cache-Control', 'no-store, private');
-
-    const directory = await mkdtemp(join(tmpdir(), 'bookshop-hand-over-'));
-    const file = join(directory, 'hand-over-items.xlsx');
-    let output: WriteStream | undefined;
-    let outputError: Error | undefined;
-    try {
-      const generatedAt = new Date();
-      await prisma.$transaction(async (tx) => {
-        const report = await loadHandOverReport(tx, input);
-        const business = await tx.appSetting.findUnique({ where: { key: 'business_info' }, select: { value: true } });
-        output = createWriteStream(file, { flags: 'wx', mode: 0o600 });
-        output.on('error', (error) => { outputError = error; });
-        const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
-          stream: output,
-          useStyles: true,
-          useSharedStrings: false,
-        });
-        workbook.creator = 'Bookshop Management';
-        workbook.created = generatedAt;
-        const sheet = workbook.addWorksheet('Hand Over Items', {
-          views: [{ state: 'frozen', ySplit: 5, xSplit: 3 }],
-        });
-        const { headerRowNumber, lastColumn } = configureHandOverWorksheet(
-          sheet as unknown as ExcelJS.Worksheet,
-          input,
-          report,
-          businessNameFromSetting(business?.value),
-          context.company.name,
-        );
-        sheet.autoFilter = {
-          from: { row: headerRowNumber, column: 1 },
-          to: { row: headerRowNumber + Math.max(0, report.rows.length), column: lastColumn },
-        };
-        report.rows.forEach((row, index) => {
-          if (outputError) throw outputError;
-          addHandOverDataRow(sheet as unknown as ExcelJS.Worksheet, row, report.items, index);
-        });
-        addHandOverTotalRow(sheet as unknown as ExcelJS.Worksheet, report);
-        if (outputError) throw outputError;
-        sheet.commit();
-        await workbook.commit();
-        if (outputError) throw outputError;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 });
-
-      const filename = handOverFilename(context.company.name, generatedAt);
-      await new Promise<void>((resolve, reject) => {
-        res.download(file, filename, (error) => error ? reject(error) : resolve());
-      });
-    } finally {
-      if (output) {
-        output.destroy();
-        await finished(output).catch(() => undefined);
-      }
-      await rm(directory, { recursive: true, force: true });
-    }
+  createHandOverDownloadHandler({
+    loadCompanyContext,
+    loadSnapshot: async (input) => prisma.$transaction(async (tx) => {
+      const [report, business] = await Promise.all([
+        loadHandOverReport(tx, input),
+        tx.appSetting.findUnique({ where: { key: 'business_info' }, select: { value: true } }),
+      ]);
+      return { report, businessName: businessNameFromSetting(business?.value) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 120_000 }),
+    writeWorkbook: writeHandOverWorkbook,
   }),
 );
 

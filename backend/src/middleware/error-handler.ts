@@ -28,6 +28,11 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
 export function logRequestError(context: string, error: unknown, status = 500) {
   const details = error as {
     code?: unknown;
+    name?: unknown;
+    message?: unknown;
+    stack?: unknown;
+    diagnosticStage?: unknown;
+    diagnosticRequestId?: unknown;
     meta?: { code?: unknown; message?: unknown } | null;
   } | null;
   const code = details?.code;
@@ -43,9 +48,28 @@ export function logRequestError(context: string, error: unknown, status = 500) {
       .replace(/\s+/g, ' ')
       .slice(0, 300)
     : undefined;
+  const safeMessage = typeof details?.message === 'string'
+    ? details.message
+      .replace(/'(?:''|[^'])*'/g, "'[redacted]'")
+      .replace(/"(?:""|[^"])*"/g, '"[redacted]"')
+      .replace(/\b(password|token|secret|authorization)\b\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+      .replace(/\s+/g, ' ')
+      .slice(0, 400)
+    : undefined;
+  const safeStack = typeof details?.stack === 'string'
+    ? details.stack.split('\n').slice(1, 9).map((line) => line.trim().slice(0, 300)).join('\n').slice(0, 2000)
+    : undefined;
+  const safeRequestId = typeof details?.diagnosticRequestId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(details.diagnosticRequestId)
+    ? details.diagnosticRequestId
+    : undefined;
   console.error('[request error]', {
     context,
     status,
+    errorName: typeof details?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(details.name) ? details.name : undefined,
+    errorMessage: safeMessage,
+    stack: safeStack,
+    stage: typeof details?.diagnosticStage === 'string' ? details.diagnosticStage.slice(0, 80) : undefined,
+    requestId: safeRequestId,
     code: typeof code === 'string' && /^P\d{4}$/.test(code) ? code : undefined,
     databaseCode: typeof metaCode === 'string' && /^[A-Z0-9]+$/.test(metaCode)
       ? metaCode

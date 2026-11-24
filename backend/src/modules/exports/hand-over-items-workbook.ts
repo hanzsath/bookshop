@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import type { Writable } from 'node:stream';
 import { handOverItemLabel, handOverTotalRow, type HandOverInput, type HandOverReport } from './hand-over-items.js';
 
 const BORDER_COLOR = 'FFD7E2DC';
@@ -57,7 +58,6 @@ export function configureHandOverWorksheet(
   headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   headerRow.eachCell({ includeEmpty: true }, (cell) => { cell.border = DATA_BORDER; });
 
-  sheet.views = [{ state: 'frozen', ySplit: headerRowNumber, xSplit: 3 }];
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return { headers, headerRowNumber, lastColumn };
 }
@@ -97,5 +97,46 @@ export function addHandOverTotalRow(sheet: ExcelJS.Worksheet, report: HandOverRe
   total.getCell(3).value = null;
   total.getCell(3).numFmt = '#,##0.00';
   total.commit();
+}
+
+/** Shared streaming writer used by the download route and workbook regression tests. */
+export async function writeHandOverWorkbook(
+  output: Writable,
+  input: HandOverInput,
+  report: HandOverReport,
+  businessName: string,
+  companyName: string,
+  generatedAt = new Date(),
+): Promise<void> {
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: output,
+    useStyles: true,
+    useSharedStrings: false,
+  });
+  workbook.creator = 'Bookshop Management';
+  workbook.created = generatedAt;
+  const sheet = workbook.addWorksheet('Hand Over Items', {
+    views: [{ state: 'frozen', ySplit: 5, xSplit: 3 }],
+  });
+  const configured = configureHandOverWorksheet(
+    sheet as unknown as ExcelJS.Worksheet,
+    input,
+    report,
+    businessName,
+    companyName,
+  );
+  sheet.autoFilter = {
+    from: { row: configured.headerRowNumber, column: 1 },
+    to: {
+      row: configured.headerRowNumber + Math.max(0, report.rows.length),
+      column: configured.lastColumn,
+    },
+  };
+  report.rows.forEach((row, index) => {
+    addHandOverDataRow(sheet as unknown as ExcelJS.Worksheet, row, report.items, index);
+  });
+  addHandOverTotalRow(sheet as unknown as ExcelJS.Worksheet, report);
+  sheet.commit();
+  await workbook.commit();
 }
 
