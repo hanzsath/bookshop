@@ -1,0 +1,39 @@
+.app-header { min-width: 0; }
+.header-company-area { min-width: 0; flex: 0 1 auto; }
+.header-actions { min-width: 0; flex: 0 0 auto; margin-left: auto; }
+.header-company-picker { width: min(100%, 310px); max-width: 310px; }
+.header-search-slot { flex: 1 1 320px; width: min(100%, 620px); max-width: min(620px, 42vw); }
+.header-account { flex: 0 1 auto; }
+.header-account-button { max-width: min(340px, 35vw); min-height: 44px; }
+.header-account-name { max-width: min(280px, 27vw); }
+.header-account-role { max-width: min(280px, 27vw); }
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .app-header { height: auto; min-height: 64px; flex-wrap: wrap; padding-block: 8px; }
+  .header-company-area { flex: 1 1 auto; order: 0; }
+  .header-company-picker { max-width: 205px; }
+  .header-search-slot { flex: 1 0 100%; order: 2; width: 100%; max-width: none; }
+  .header-actions { order: 1; margin-left: auto; }
+  .header-account-button { max-width: 190px; }
+  .header-account-name, .header-account-role { max-width: 135px; }
+}
+
+@media (min-width: 1024px) and (max-width: 1440px) {
+  .header-company-picker { max-width: 245px; }
+  .header-search-slot { flex-basis: 220px; max-width: 360px; }
+  .header-account-button { max-width: 265px; }
+  .header-account-name, .header-account-role { max-width: 210px; }
+}
+
+@media (max-width: 639px) {
+  .header-company-area { width: 100%; }
+  .header-company-picker { width: min(100%, 340px); max-width: none; }
+  .header-actions { width: 100%; }
+  .header-account-button { max-width: 220px; }
+  .header-account-name, .header-account-role { max-width: 130px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header :where(button, a, input), .app-header :where(button, a, input)::before,
+  .app-header :where(button, a, input)::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}

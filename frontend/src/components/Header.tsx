@@ -14,6 +14,7 @@ import {
 } from './icons';
 import GlobalSearch from './GlobalSearch';
 import Calculator from './Calculator';
+import './Header.css';
 
 interface HeaderProps {
   mobileNavigationOpen?: boolean;
@@ -159,13 +160,13 @@ export default function Header({
   return (
     <header
       className="app-header no-print relative z-30 flex h-16 shrink-0
-        items-center justify-between gap-3 border-b px-4
+        items-center gap-3 border-b px-4
         backdrop-blur-xl transition-colors duration-200
         sm:gap-4 sm:px-6 lg:px-8
         max-sm:h-auto max-sm:min-h-16 max-sm:flex-wrap max-sm:py-2 max-[374px]:px-3"
     >
       {/* Company switcher */}
-      <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:w-full sm:flex-none">
+      <div className="header-company-area flex min-w-0 items-center gap-3 max-sm:w-full">
         {onToggleMobileNavigation && (
           <button
             id="mobile-navigation-toggle"
@@ -195,12 +196,13 @@ export default function Header({
 
         <div
           ref={companyMenuRef}
-          className="relative min-w-0 max-w-[280px]"
+          className="header-company-picker relative min-w-0"
         >
           <button
             ref={companyButtonRef}
             type="button"
             aria-label="Choose active company"
+            title={active ? `${active.name} (${active.code})` : 'Choose a workspace'}
             aria-haspopup="listbox"
             aria-expanded={companyMenuOpen}
             onClick={() => {
@@ -237,7 +239,7 @@ export default function Header({
             </span>
 
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-xs font-semibold text-slate-800 sm:text-sm">
+              <span className="header-company-name truncate text-xs font-semibold text-slate-800 sm:text-sm">
                 {active?.name ?? 'Select company'}
               </span>
               <span className="truncate text-[10px] font-medium text-slate-500">
@@ -353,12 +355,12 @@ export default function Header({
         </div>
       </div>
 
-      {/* Search, calculator, alerts and account */}
-      <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full max-sm:justify-end sm:gap-2.5">
-        <div className="hidden min-w-0 sm:block sm:w-48 lg:w-64 xl:w-72">
-          <GlobalSearch />
-        </div>
+      <div className="header-search-slot hidden min-w-0 sm:block">
+        <GlobalSearch />
+      </div>
 
+      {/* Calculator, alerts and account */}
+      <div className="header-actions flex min-w-0 shrink-0 items-center gap-1.5 max-sm:w-full max-sm:justify-end sm:gap-2.5">
         <button
           ref={mobileSearchButtonRef}
           type="button"
@@ -431,7 +433,7 @@ export default function Header({
         {/* Account menu */}
         <div
           ref={menuRef}
-          className="relative ml-1 border-l border-slate-200/80 pl-2 sm:pl-3"
+          className="header-account relative ml-1 border-l border-slate-200/80 pl-2 sm:pl-3"
         >
           <button
             ref={menuButtonRef}
@@ -444,7 +446,8 @@ export default function Header({
               setCompanyMenuOpen(false);
               setMobileSearchOpen(false);
             }}
-            className={`group flex max-w-[190px] items-center gap-2
+            title={displayName}
+            className={`header-account-button group flex items-center gap-2
               rounded-xl border px-1.5 py-1.5 text-left outline-none
               transition-[background-color,border-color,box-shadow] duration-200 sm:gap-2.5 sm:px-2 ${
                 menuOpen
@@ -463,10 +466,10 @@ export default function Header({
             </span>
 
             <span className="hidden min-w-0 flex-col sm:flex">
-              <span className="max-w-[125px] truncate text-sm font-semibold leading-5 text-slate-800">
+              <span className="header-account-name truncate text-sm font-semibold leading-5 text-slate-800">
                 {displayName}
               </span>
-              <span className="mt-0.5 max-w-[125px] truncate text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+              <span className="header-account-role mt-0.5 truncate text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
                 {role}
               </span>
             </span>
@@ -500,7 +503,7 @@ export default function Header({
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-800">
+                  <p className="truncate text-sm font-semibold text-slate-800" title={displayName}>
                     {displayName}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-slate-500">

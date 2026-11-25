@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { formatDashboardAxisLabel, formatDashboardTooltipDate } from '../src/components/dashboard-formatters.ts';
 
 test('dashboard renders separate operational and superadmin experiences', async () => {
   const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
@@ -27,6 +28,40 @@ test('dashboard filters and charts expose accessible labels and the stylesheet s
   assert.match(components, /aria-label="Dashboard date range"/);
   assert.match(components, /role="img"/);
   assert.match(components, /<title>/);
-  assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(components, /preserveAspectRatio="xMidYMid meet"/);
+  assert.match(components, /ResizeObserver/);
+  assert.match(css, /@media \(max-width: 850px\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /dashboard-chart-grid/);
+});
+
+test('dashboard chart dates are compact on axes and exact in tooltips using Colombo dates', () => {
+  assert.equal(formatDashboardAxisLabel('03:00', ['00:00', '03:00']), '03:00');
+  assert.match(formatDashboardAxisLabel('2026-11-24', ['2026-11-01', '2026-11-24']), /24 Nov/);
+  assert.match(formatDashboardAxisLabel('2025-12-30', ['2025-12-30', '2026-01-02']), /25/);
+  assert.match(formatDashboardTooltipDate('2026-11-24'), /2026/);
+});
+
+test('dashboard presentation preserves global Superadmin and financial response boundaries', async () => {
+  const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /title="Command Center"/);
+  assert.match(page, /Global · all companies/);
+  assert.match(page, /Completed revenue/);
+  assert.match(page, /My sales today/);
+  assert.match(page, /formatDashboardTooltipDate/);
+});
+
+test('header gives full profile names room and retains active company and search behavior', async () => {
+  const header = await readFile(new URL('../src/components/Header.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Header.css', import.meta.url), 'utf8');
+  const search = await readFile(new URL('../src/components/GlobalSearch.tsx', import.meta.url), 'utf8');
+  assert.match(header, /header-account-name[^>]*>[\s\S]*?\{displayName\}/);
+  assert.match(header, /title=\{displayName\}/);
+  assert.match(header, /\{role\}/);
+  assert.match(header, /setActive\(company\.id\)/);
+  assert.match(header, /<GlobalSearch \/>/);
+  assert.match(css, /header-account-name/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(search, /Ctrl K/);
+  assert.match(search, /navigate\(`\/sales\/\$\{hit\.id\}`\)/);
 });
