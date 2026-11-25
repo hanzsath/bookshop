@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import './StockPage.css';
 import { useAuth } from '../lib/auth';
 import { hasPermission } from '../lib/permissions';
-import { isStockHistoryMovement } from '../lib/stock-history';
+import { isStockHistoryMovement, loadStockMovementPages } from '../lib/stock-history';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
@@ -19,7 +19,9 @@ import {
   IconX,
   IconSettings,
   IconReceipt,
+  IconDownload,
 } from '../components/icons';
+import Button from '../components/ui/Button';
 
 interface StockItem {
   id: string;
@@ -145,6 +147,7 @@ export default function StockPage() {
   const [historyPerformer, setHistoryPerformer] = useState('all');
   const [historyFrom, setHistoryFrom] = useState('');
   const [historyTo, setHistoryTo] = useState('');
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const skuCollator = useMemo(
     () => new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }),
@@ -209,9 +212,11 @@ export default function StockPage() {
     setHistoryLoading(true);
 
     try {
-      const rows = await api.get<StockMovement[]>(
-        `/stock/movements?itemId=${encodeURIComponent(item.id)}&limit=500`
-      );
+      const rows = await loadStockMovementPages<StockMovement>((cursor) => {
+        const params = new URLSearchParams({ itemId: item.id, limit: '500' });
+        if (cursor) params.set('cursor', cursor);
+        return api.get<StockMovement[]>(`/stock/movements?${params.toString()}`);
+      });
       rows.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() -
@@ -219,9 +224,38 @@ export default function StockPage() {
       );
       setMovements(rows.filter(isStockHistoryMovement));
     } catch (e: unknown) {
-      setHistoryError(getStockError(e, 'Unable to load movement history. Please try again.'));
+      setHistoryError(e instanceof Error && e.message
+        ? e.message
+        : getStockError(e, 'Unable to load movement history. Please try again.'));
     } finally {
       setHistoryLoading(false);
+    }
+  }
+
+  async function exportStockAdditionsPdf() {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const response = await fetch('/api/stock/additions/report.pdf', { credentials: 'include' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(typeof body.error === 'string' ? body.error : 'Unable to generate the Stock Addition Report.');
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') ?? '';
+      const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? 'Stock_Addition_Report.pdf';
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to generate the Stock Addition Report.');
+    } finally {
+      setExportingPdf(false);
     }
   }
 
@@ -452,6 +486,11 @@ export default function StockPage() {
       <PageHeader
         title="Stock"
         subtitle="Monitor inventory and record stock changes."
+        actions={(
+          <Button type="button" variant="secondary" size="sm" disabled={exportingPdf} onClick={() => void exportStockAdditionsPdf()}>
+            <IconDownload size={15} /> {exportingPdf ? 'Preparing PDF…' : 'Export PDF'}
+          </Button>
+        )}
       />
 
       <section aria-label="Stock overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">

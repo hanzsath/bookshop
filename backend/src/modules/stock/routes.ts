@@ -8,9 +8,16 @@ import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { manualStockDecreaseMutation } from './manual-stock-rules.js';
+import { createStockAdditionPdfHandler } from './stock-addition-report.js';
 
 const router = Router();
 router.use(authenticate);
+
+router.get(
+  '/additions/report.pdf',
+  authorizeAnyCompany('students:view'),
+  createStockAdditionPdfHandler(),
+);
 
 // ---- GET /api/stock  — inventory with item info ----
 const StockListQuerySchema = z.object({
@@ -214,6 +221,7 @@ router.patch(
 // ---- GET /api/stock/movements?itemId=... — movement history ----
 const MovementQuerySchema = z.object({
   itemId: z.string().uuid().optional(),
+  cursor: z.string().uuid().optional(),
   limit: z.coerce.number().int().positive().safe()
     .transform((limit) => Math.min(limit, 500))
     .default(100),
@@ -221,11 +229,12 @@ const MovementQuerySchema = z.object({
 
 router.get('/movements', authorizeAnyCompany('students:view'),
   validate(MovementQuerySchema, 'query'), asyncHandler(async (req, res) => {
-  const { itemId, limit } = req.query as unknown as z.infer<typeof MovementQuerySchema>;
+  const { itemId, cursor, limit } = req.query as unknown as z.infer<typeof MovementQuerySchema>;
 
   const movements = await prisma.stockMovement.findMany({
     where: itemId ? { itemId } : undefined,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take: limit,
     include: {
       item: { select: { id: true, sku: true, nameEn: true, nameSi: true } },
@@ -233,6 +242,8 @@ router.get('/movements', authorizeAnyCompany('students:view'),
     },
   });
 
+  // Keep the established array response; callers can request the next cursor
+  // page when a full page is returned.
   res.json(movements);
 }));
 
