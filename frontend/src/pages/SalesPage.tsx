@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
+import { useAuth } from '../lib/auth';
+import { canShowCompletedSalesValue } from './sales-summary-visibility';
 import { initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
 import PageHeader from '../components/ui/PageHeader';
@@ -62,7 +64,9 @@ const DEFAULT_PAGE_SIZE = 50;
 
 export default function SalesPage() {
   const { active, loading } = useCompany();
+  const { user } = useAuth();
   const toast = useToast();
+  const showCompletedSalesValue = canShowCompletedSalesValue(user);
 
   const [sales, setSales] = useState<SaleListItem[]>([]);
   const [fetching, setFetching] = useState(true);
@@ -144,14 +148,14 @@ export default function SalesPage() {
             : filter === 'void' ? responseTotal : null,
         });
         const serverCompletedValue = isLegacyResponse ? undefined : response.completedValue;
-        setCompletedValue(serverCompletedValue ?? (
+        setCompletedValue(showCompletedSalesValue ? (serverCompletedValue ?? (
           isLegacyResponse
             ? allRows
                 .filter((sale) => sale.status === 'completed')
                 .reduce((sum, sale) => sum + Number(sale.grandTotal || 0), 0)
                 .toFixed(2)
             : null
-        ));
+        )) : null);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -169,7 +173,7 @@ export default function SalesPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.id, filter, offset, pageSize, reloadKey]);
+  }, [active?.id, filter, offset, pageSize, reloadKey, showCompletedSalesValue]);
 
   function openVoid(sale: SaleListItem) {
     setVoidTarget(sale);
@@ -274,7 +278,7 @@ export default function SalesPage() {
       />
 
       {/* Overview */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="sales-overview-grid">
         <div className="card sales-overview-card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
@@ -309,7 +313,7 @@ export default function SalesPage() {
           </p>
         </div>
 
-        <div className="card sales-overview-card p-4">
+        {showCompletedSalesValue && <div className="card sales-overview-card p-4">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm font-medium text-slate-500">
               Completed sales value
@@ -327,7 +331,7 @@ export default function SalesPage() {
           <p className="mt-1 text-xs text-slate-500">
             Excludes voided sales
           </p>
-        </div>
+        </div>}
       </div>
 
       {/* Filters */}

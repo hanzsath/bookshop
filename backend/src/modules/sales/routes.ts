@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
+import { checkGlobalPermission } from '../../middleware/authorize.js';
 import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
@@ -29,6 +30,7 @@ import {
 import { saleRecordOrderQuery } from './sale-record-order.js';
 import { findStudentNumberConflict } from '../students/student-identity.js';
 import { SaleStudentSchema } from './sale-student-schema.js';
+import { buildSalesListResponse, mayIncludeCompletedSalesValue } from './sales-list-response.js';
 
 const router = Router();
 router.use(authenticate);
@@ -482,6 +484,12 @@ router.get(
       ...(status === 'all' ? {} : { status }),
     };
 
+    const includeCompletedValue = req.user!.role !== 'user'
+      && mayIncludeCompletedSalesValue(
+        req.user!.role,
+        (await checkGlobalPermission(req.user!.id, req.user!.role, 'finance:view')).allowed,
+      );
+
     const [orderedIds, total, statusGroups] = await Promise.all([
       prisma.$queryRaw<Array<{ id: string }>>(saleRecordOrderQuery({
         companyId,
@@ -498,7 +506,6 @@ router.get(
           ...(studentId ? { studentId } : {}),
         },
         _count: { _all: true },
-        _sum: { grandTotal: true },
       }),
     ]);
 
@@ -520,8 +527,16 @@ router.get(
       completed: statusGroups.find((group) => group.status === 'completed')?._count._all ?? 0,
       void: statusGroups.find((group) => group.status === 'void')?._count._all ?? 0,
     };
-    const completedValue =
-      statusGroups.find((group) => group.status === 'completed')?._sum.grandTotal?.toString() ?? '0.00';
+    const completedValue = includeCompletedValue
+      ? (await prisma.sale.aggregate({
+          where: {
+            companyId,
+            status: 'completed',
+            ...(studentId ? { studentId } : {}),
+          },
+          _sum: { grandTotal: true },
+        }))._sum.grandTotal?.toString() ?? '0.00'
+      : null;
 
     const canEdit = await hasCompanyPermission({
       userId: req.user!.id,
@@ -530,14 +545,13 @@ router.get(
       permission: 'sales:edit',
     });
 
-    res.json({
+    res.json(buildSalesListResponse({
       items: sales.map((sale) => ({ ...sale, canEdit })),
       total,
       limit,
       offset,
       counts,
-      completedValue,
-    });
+    }, completedValue));
   }),
 );
 

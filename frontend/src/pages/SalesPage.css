@@ -2,6 +2,12 @@
   min-width: 0;
 }
 
+.sales-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+
 .sales-page .btn-primary {
   min-height: var(--height-control);
   border-radius: var(--radius-control);
