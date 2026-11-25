@@ -364,6 +364,43 @@ test('PDF branding preserves logo aspect ratio and larger header content paginat
   assert.ok(pageTexts.some((text) => text.includes('Grand total')));
 });
 
+test('PDF applies the requested typography sizes and keeps signature labels in the reserved block', async () => {
+  const pdf = await renderOtherInvoicePdf(documentData({
+    businessName: 'KUMARI ENTERPRISE',
+    businessAddress: 'Main Road, Colombo',
+    customerName: 'Customer Name',
+    outletAddress: 'Customer Address',
+    customerPhone: '0712345678',
+    items: [{
+      skuSnapshot: '001',
+      nameEnSnapshot: 'Long item description that wraps safely inside its table column',
+      nameSiSnapshot: 'දිගු සිංහල භාණ්ඩ නාමය',
+      quantity: 1,
+      unitSellingPrice: '100.00',
+      lineTotal: '100.00',
+      marketPriceSnapshot: null,
+    }],
+  }), false);
+  const pages = getPdfPageText(pdf);
+  const streams = getPdfPageContentStreams(pdf).join('\n');
+  const raw = pdf.toString('latin1');
+
+  assert.equal(pages.length, 1);
+  assert.match(raw, /\/BaseFont \/Helvetica-Bold/, 'Latin business branding uses a proper bold face');
+  assert.match(streams, /\/F\d+ 21\.5 Tf/, 'business name uses the requested size');
+  assert.match(streams, /\/F\d+ 11\.2 Tf/, 'business address and item description use the requested size');
+  assert.match(streams, /\/F\d+ 11 Tf/, 'customer name is one point larger');
+  assert.match(streams, /\/F\d+ 10\.2 Tf/, 'customer details and subtotal use the requested size');
+  assert.match(streams, /\/F\d+ 10\.3 Tf/, 'invoice details are one point larger');
+  assert.match(streams, /\/F\d+ 13\.5 Tf/, 'grand total is 13.5 pt');
+  assert.match(streams, /\/F\d+ 12 Tf/, 'signature labels are 12 pt');
+  assert.match(streams, /\/F\d+ 9\.2 Tf/, 'discount typography remains unchanged');
+  assert.match(streams, /\/F\d+ 9\.5 Tf/, 'bank typography remains unchanged');
+  assert.ok(pages[0].includes('Signature'));
+  assert.ok(pages[0].includes('Company Seal'));
+  assert.ok(pages[0].includes('Page 1 of 1'));
+});
+
 test('PDF embeds the licensed Sinhala font and Fontkit shapes Sinhala clusters', async () => {
   const fontPath = fileURLToPath(new URL(
     '../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',

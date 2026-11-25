@@ -11,6 +11,15 @@ import {
 const PAGE_MARGIN = 38;
 const FOOTER_SPACE = 32;
 const FONT_NAME = 'InvoiceUnicode';
+const BUSINESS_NAME_FONT_SIZE = 21.5;
+const BUSINESS_ADDRESS_FONT_SIZE = 11.2;
+const CUSTOMER_PRIMARY_FONT_SIZE = 11;
+const CUSTOMER_DETAIL_FONT_SIZE = 10.2;
+const INVOICE_DETAIL_FONT_SIZE = 10.3;
+const ITEM_NAME_FONT_SIZE = 11.2;
+const SIGNATURE_LABEL_FONT_SIZE = 12;
+const SIGNATURE_TOP_GAP = 18;
+const SIGNATURES_HEIGHT = 74;
 const FONT_PATH = fileURLToPath(new URL(
   '../../../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',
   import.meta.url,
@@ -119,21 +128,36 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
     });
   }
 
-  const businessNameHeight = drawUnicodeText(
+  // Use a real bold face for Latin business names. Keep the embedded Unicode
+  // font for names it cannot encode so non-Latin branding remains intact.
+  const businessNameUsesBoldFace = /^[\u0020-\u00ff]*$/.test(invoice.businessName);
+  const businessNameFont = businessNameUsesBoldFace ? 'Helvetica-Bold' : FONT_NAME;
+  const businessNameHeight = textHeight(
     doc,
     invoice.businessName,
-    businessX,
-    businessY,
+    businessNameFont,
+    BUSINESS_NAME_FONT_SIZE,
     businessWidth,
-    20.5,
-    '#000000',
   );
+  doc.font(businessNameFont).fontSize(BUSINESS_NAME_FONT_SIZE).fillColor('#000000')
+    .text(invoice.businessName, businessX, businessY, { width: businessWidth, lineGap: 1 });
   businessY += businessNameHeight + 3;
 
-  const businessLines = [invoice.businessAddress, invoice.businessPhone, invoice.businessEmail]
-    .filter((value): value is string => Boolean(value?.trim()));
+  const businessLines = [
+    { value: invoice.businessAddress, fontSize: BUSINESS_ADDRESS_FONT_SIZE },
+    { value: invoice.businessPhone, fontSize: 9.2 },
+    { value: invoice.businessEmail, fontSize: 9.2 },
+  ].filter((line): line is { value: string; fontSize: number } => Boolean(line.value?.trim()));
   for (const line of businessLines) {
-    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 9.2, '#52627a') + 2;
+    businessY += drawUnicodeText(
+      doc,
+      line.value,
+      businessX,
+      businessY,
+      businessWidth,
+      line.fontSize,
+      '#52627a',
+    ) + 2;
   }
 
   const titleX = PAGE_MARGIN + pageWidth - 140;
@@ -167,11 +191,17 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   ];
   const customerHeight = customerRows.reduce(
     (height, line, index) => height
-      + textHeight(doc, line, FONT_NAME, index === 0 ? 10 : 9.2, innerWidth) + 4,
+      + textHeight(
+        doc,
+        line,
+        FONT_NAME,
+        index === 0 ? CUSTOMER_PRIMARY_FONT_SIZE : CUSTOMER_DETAIL_FONT_SIZE,
+        innerWidth,
+      ) + 4,
     30,
   );
   const invoiceHeight = invoiceRows.reduce(
-    (height, line) => height + textHeight(doc, line, FONT_NAME, 9.3, innerWidth) + 4,
+    (height, line) => height + textHeight(doc, line, FONT_NAME, INVOICE_DETAIL_FONT_SIZE, innerWidth) + 4,
     30,
   );
   const panelHeight = Math.max(74, customerHeight, invoiceHeight);
@@ -180,9 +210,9 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
     .fillAndStroke('#f5f8ff', '#dce3ef');
   doc.roundedRect(rightX, panelY, panelWidth, panelHeight, 6)
     .fillAndStroke('#f5f8ff', '#dce3ef');
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#52627a')
+  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#52627a')
     .text('CUSTOMER / OUTLET', PAGE_MARGIN + 10, panelY + 9, { characterSpacing: 0.5 });
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#52627a')
+  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#52627a')
     .text('INVOICE DETAILS', rightX + 10, panelY + 9, { characterSpacing: 0.5 });
 
   let rowY = panelY + 25;
@@ -193,13 +223,21 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
       PAGE_MARGIN + 10,
       rowY,
       innerWidth,
-      index === 0 ? 10 : 9.2,
+      index === 0 ? CUSTOMER_PRIMARY_FONT_SIZE : CUSTOMER_DETAIL_FONT_SIZE,
       index === 0 ? '#172b4d' : '#52627a',
     ) + 4;
   });
   rowY = panelY + 25;
   invoiceRows.forEach((line) => {
-    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 9.3, '#334155') + 4;
+    rowY += drawUnicodeText(
+      doc,
+      line,
+      rightX + 10,
+      rowY,
+      innerWidth,
+      INVOICE_DETAIL_FONT_SIZE,
+      '#334155',
+    ) + 4;
   });
 
   const tableY = panelY + panelHeight + 17;
@@ -253,7 +291,14 @@ function itemRowHeight(
   line: OtherInvoiceDocumentData['invoice']['items'][number],
   descriptionWidth: number,
 ): number {
-  const englishHeight = textHeight(doc, line.nameEnSnapshot, FONT_NAME, 8.2, descriptionWidth - 10, 1);
+  const englishHeight = textHeight(
+    doc,
+    line.nameEnSnapshot,
+    FONT_NAME,
+    ITEM_NAME_FONT_SIZE,
+    descriptionWidth - 10,
+    1,
+  );
   return Math.max(24, englishHeight + 12);
 }
 
@@ -306,7 +351,7 @@ function drawItemRow(
   const description = columns.find((column) => column.key === 'description')!;
   const textX = description.x + paddingX;
   const textWidth = description.width - paddingX * 2;
-  drawUnicodeText(doc, line.nameEnSnapshot, textX, top, textWidth, 8.2, '#172b4d');
+  drawUnicodeText(doc, line.nameEnSnapshot, textX, top, textWidth, ITEM_NAME_FONT_SIZE, '#172b4d');
 }
 
 function totalsBlockHeight(
@@ -363,14 +408,14 @@ function drawTotals(
     }
     const color = row.prominent ? '#172b4d' : '#52627a';
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 12.5 : 9.2).fillColor(color)
+      .fontSize(row.prominent ? 13.5 : row.label === 'Subtotal' ? 10.2 : 9.2).fillColor(color)
       .text(row.label, left + 9, y + (row.prominent ? 7 : 5), {
         width: width * 0.58,
         lineBreak: false,
         ellipsis: true,
       });
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 12.5 : 9.2).fillColor(color)
+      .fontSize(row.prominent ? 13.5 : row.label === 'Subtotal' ? 10.2 : 9.2).fillColor(color)
       .text(row.value, left + width * 0.58, y + (row.prominent ? 7 : 5), {
         width: width * 0.42 - 9,
         align: 'right',
@@ -453,18 +498,16 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
   return y + cardHeight + 8;
 }
 
-const SIGNATURES_HEIGHT = 70;
-
 function drawSignatures(doc: PDFKit.PDFDocument, y: number): void {
   const width = doc.page.width - PAGE_MARGIN * 2;
   const gap = 34;
   const half = (width - gap) / 2;
-  const lineY = y + 49;
+  const lineY = y + 52;
   doc.moveTo(PAGE_MARGIN, lineY).lineTo(PAGE_MARGIN + half, lineY)
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
   doc.moveTo(PAGE_MARGIN + half + gap, lineY).lineTo(PAGE_MARGIN + width, lineY)
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
-  doc.font('Helvetica').fontSize(9).fillColor('#52627a')
+  doc.font('Helvetica').fontSize(SIGNATURE_LABEL_FONT_SIZE).fillColor('#52627a')
     .text('Signature', PAGE_MARGIN, lineY + 6, { width: half, align: 'center' })
     .text('Company Seal', PAGE_MARGIN + half + gap, lineY + 6, {
       width: half,
@@ -528,13 +571,17 @@ export async function renderOtherInvoicePdf(
   }
 
   y = drawTotals(doc, data, includeMarketPrice, y + totalsGap);
-  const lowerSectionsHeight = bankDetailsHeight(doc, data) + 2 + SIGNATURES_HEIGHT;
-  if (y + lowerSectionsHeight > bottomLimit) {
+  const bankHeight = bankDetailsHeight(doc, data);
+  const minimumLowerSectionsHeight = bankHeight + 2 + SIGNATURES_HEIGHT;
+  if (y + minimumLowerSectionsHeight > bottomLimit) {
     doc.addPage();
     y = PAGE_MARGIN;
   }
+  const signatureGap = y + minimumLowerSectionsHeight + SIGNATURE_TOP_GAP <= bottomLimit
+    ? SIGNATURE_TOP_GAP
+    : 0;
   y = drawBankDetails(doc, data, y);
-  drawSignatures(doc, y + 2);
+  drawSignatures(doc, y + 2 + signatureGap);
 
   const pages = doc.bufferedPageRange();
   for (let pageIndex = 0; pageIndex < pages.count; pageIndex += 1) {
