@@ -4,7 +4,12 @@ export const ItemSalesSummaryQuerySchema = z.object({
   preset: z.enum(['all_time', 'today', 'this_month', 'custom']).default('all_time'),
   from: z.string().optional(),
   to: z.string().optional(),
-  companySearch: z.string().trim().max(100).default(''),
+  companyIds: z.preprocess((value) => {
+    if (value === undefined) return undefined;
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string') return value === '' ? [] : value.split(',');
+    return value;
+  }, z.array(z.string().uuid()).max(500).optional()),
   itemSearch: z.string().trim().max(100).default(''),
 }).strict().superRefine((value, context) => {
   const hasFrom = Boolean(value.from);

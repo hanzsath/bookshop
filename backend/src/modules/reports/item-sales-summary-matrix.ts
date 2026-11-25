@@ -1,7 +1,8 @@
 import { assertMatrixWithinLimits } from './item-sales-summary-rules.js';
+import { sortHandOverItemsBySku } from '../exports/hand-over-items.js';
 
 export interface SummaryCompany { id: string; name: string; code: string }
-export interface SummaryItem { id: string; sku: string; nameEn: string; nameSi: string }
+export interface SummaryItem { id: string; sku: string | null; nameEn: string | null; nameSi?: string | null }
 export interface SummaryAggregate { companyId: string; itemId: string; quantity: bigint | number }
 
 function safeQuantity(value: bigint | number): number {
@@ -18,7 +19,8 @@ export function buildItemSalesSummaryMatrix(input: {
   aggregates: SummaryAggregate[];
   generatedAt: string;
 }) {
-  const { companies, items } = input;
+  const companies = [...input.companies].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const items = sortHandOverItemsBySku(input.items);
   assertMatrixWithinLimits(companies.length, items.length);
   const companyIds = new Set(companies.map(({ id }) => id));
   const itemIds = new Set(items.map(({ id }) => id));
@@ -28,32 +30,28 @@ export function buildItemSalesSummaryMatrix(input: {
     byCell.set(`${row.companyId}:${row.itemId}`, safeQuantity(row.quantity));
   }
 
-  const itemTotals = items.map((item) => ({ ...item, quantity: 0 }));
-  const itemIndex = new Map(itemTotals.map((item, index) => [item.id, index]));
+  const companyTotals = companies.map((company) => ({ ...company, quantity: 0 }));
+  const companyIndex = new Map(companyTotals.map((company, index) => [company.id, index]));
   let grandTotal = 0;
-  const rows = companies.map((company) => {
+  const rows = items.map((item) => {
     const quantities: Record<string, number> = {};
     let total = 0;
-    for (const item of items) {
+    for (const company of companies) {
       const quantity = byCell.get(`${company.id}:${item.id}`) ?? 0;
-      quantities[item.id] = quantity;
+      quantities[company.id] = quantity;
       total += quantity;
-      itemTotals[itemIndex.get(item.id)!].quantity += quantity;
+      companyTotals[companyIndex.get(company.id)!].quantity += quantity;
     }
-    if (!Number.isSafeInteger(total)) {
-      throw Object.assign(new Error('Company quantity total exceeds the supported reporting range.'), { status: 413 });
-    }
+    if (!Number.isSafeInteger(total)) throw Object.assign(new Error('Item quantity total exceeds the supported reporting range.'), { status: 413 });
     grandTotal += total;
-    return { companyId: company.id, companyName: company.name, companyCode: company.code, quantities, total };
+    return { id: item.id, sku: item.sku, nameEn: item.nameEn?.trim() || null, quantities, total };
   });
-  if (!Number.isSafeInteger(grandTotal) || itemTotals.some(({ quantity }) => !Number.isSafeInteger(quantity))) {
+  if (!Number.isSafeInteger(grandTotal) || companyTotals.some(({ quantity }) => !Number.isSafeInteger(quantity))) {
     throw Object.assign(new Error('Report total exceeds the supported reporting range.'), { status: 413 });
   }
-
   return {
-    companies: companies.map(({ id, name, code }) => ({ id, name, code })),
-    items: itemTotals,
-    rows,
+    companies: companyTotals,
+    items: rows,
     totals: { companyCount: companies.length, itemCount: items.length, grandTotal },
     generatedAt: input.generatedAt,
   };

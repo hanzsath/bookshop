@@ -20,7 +20,7 @@ import {
   validateDateRange,
 } from './overview-rules.js';
 import { getInventoryStockStatus } from './stock-rules.js';
-import { inactiveCompanyHistoryAllowed, requireItemSalesSummaryRole } from './item-sales-summary-access.js';
+import { inactiveCompanyHistoryAllowed, requireItemSalesSummaryRole, resolveItemSummaryCompanySelection } from './item-sales-summary-access.js';
 import { ItemSalesSummaryQuerySchema, type ItemSalesSummaryQuery } from './item-sales-summary-rules.js';
 import { getItemSalesSummary } from './item-sales-summary-service.js';
 import { renderItemSalesSummaryExcel } from './item-sales-summary-excel.js';
@@ -169,6 +169,11 @@ function summaryQuery(req: AuthRequest): ItemSalesSummaryQuery {
   return req.query as unknown as ItemSalesSummaryQuery;
 }
 
+async function getSelectedSummaryCompanyIds(req: AuthRequest, query: ItemSalesSummaryQuery): Promise<string[] | undefined> {
+  const accessible = await getItemSummaryCompanyIds(req);
+  return resolveItemSummaryCompanySelection(query.companyIds, accessible);
+}
+
 function setSummaryDownloadHeaders(res: import('express').Response, extension: 'xlsx' | 'pdf') {
   const filename = itemSummaryFilename(extension);
   res.setHeader('Content-Type', extension === 'xlsx'
@@ -183,13 +188,13 @@ function setSummaryDownloadHeaders(res: import('express').Response, extension: '
 // This report is intentionally restricted by the authenticated role, not by
 // reports:view: permission grants must not expand access to users or viewers.
 router.get('/item-sales-summary', requireItemSalesSummaryRole, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
-  const companyIds = await getItemSummaryCompanyIds(req);
+  const companyIds = await getSelectedSummaryCompanyIds(req, summaryQuery(req));
   res.json(await getItemSalesSummary(summaryQuery(req), companyIds));
 }));
 
 router.get('/item-sales-summary/export.xlsx', requireItemSalesSummaryRole, reportExportConcurrencyLimit, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
   const query = summaryQuery(req);
-  const companyIds = await getItemSummaryCompanyIds(req);
+  const companyIds = await getSelectedSummaryCompanyIds(req, query);
   const [data, business] = await Promise.all([getItemSalesSummary(query, companyIds), getSummaryBusinessInfo()]);
   const buffer = await renderItemSalesSummaryExcel(data, business);
   setSummaryDownloadHeaders(res, 'xlsx');
@@ -198,7 +203,7 @@ router.get('/item-sales-summary/export.xlsx', requireItemSalesSummaryRole, repor
 
 router.get('/item-sales-summary/export.pdf', requireItemSalesSummaryRole, reportExportConcurrencyLimit, validate(ItemSalesSummaryQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
   const query = summaryQuery(req);
-  const companyIds = await getItemSummaryCompanyIds(req);
+  const companyIds = await getSelectedSummaryCompanyIds(req, query);
   const [data, business, logo] = await Promise.all([
     getItemSalesSummary(query, companyIds),
     getSummaryBusinessInfo(),

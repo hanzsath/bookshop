@@ -18,6 +18,14 @@ export function inactiveCompanyHistoryAllowed(input: {
     : input.legacyRoleAllowed;
 }
 
+export function resolveItemSummaryCompanySelection(requested: string[] | undefined, accessible: string[] | undefined): string[] | undefined {
+  if (requested === undefined) return accessible;
+  if (accessible && requested.some((id) => !accessible.includes(id))) {
+    throw Object.assign(new Error('You do not have access to one or more selected companies.'), { status: 403 });
+  }
+  return requested;
+}
+
 export function requireItemSalesSummaryRole(
   req: AuthRequest,
   res: Response,

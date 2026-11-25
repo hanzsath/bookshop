@@ -4,7 +4,6 @@ import { ITEM_SALES_SUMMARY_MAX_CELLS } from './item-sales-summary-rules.js';
 export function buildCompletedSaleItemAggregationQuery(input: {
   startInclusive: Date | null;
   endExclusive: Date | null;
-  companySearch: string;
   itemSearch: string;
   companyIds?: string[];
 }) {
@@ -24,10 +23,8 @@ export function buildCompletedSaleItemAggregationQuery(input: {
       AND s.completed_at IS NOT NULL
       AND (${input.startInclusive}::timestamptz IS NULL OR s.completed_at >= ${input.startInclusive})
       AND (${input.endExclusive}::timestamptz IS NULL OR s.completed_at < ${input.endExclusive})
-      AND (${input.companySearch}::text = '' OR c.name ILIKE '%' || ${input.companySearch} || '%')
       AND (${input.itemSearch}::text = '' OR i.sku ILIKE '%' || ${input.itemSearch} || '%'
-        OR i.name_en ILIKE '%' || ${input.itemSearch} || '%'
-        OR i.name_si ILIKE '%' || ${input.itemSearch} || '%')
+        OR i.name_en ILIKE '%' || ${input.itemSearch} || '%')
       ${companyScope}
     GROUP BY s.company_id, si.item_id
     LIMIT ${ITEM_SALES_SUMMARY_MAX_CELLS + 1}
