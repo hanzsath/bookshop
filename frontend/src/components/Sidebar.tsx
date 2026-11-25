@@ -1,11 +1,13 @@
 import { useCompany } from '../lib/company';
 import { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Logo from './Logo';
 import { useAuth } from '../lib/auth';
 import { hasPermission } from '../lib/permissions';
 import { ITEM_SALES_SUMMARY_ROLES, roleAllowed } from '../lib/item-sales-summary-access';
+import { filterSidebarItemsForRole, resolveActiveSidebarRoute } from './sidebar-navigation';
+import './Sidebar.css';
 import type { Permission } from '../lib/permissions';
 import {
   IconDashboard,
@@ -56,6 +58,7 @@ const SALES: NavItem[] = [
     label: 'New Sale',
     icon: <IconPlus size={19} />,
     featured: true,
+    end: true,
   },
   {
     to: '/sales',
@@ -103,12 +106,14 @@ const INSIGHTS: NavItem[] = [
     to: '/reports/item-sales-summary',
     label: 'Item Sales Summary',
     icon: <IconBox size={19} />,
+    end: true,
     roles: [...ITEM_SALES_SUMMARY_ROLES],
   },
   {
     to: '/exports',
     label: 'Hand Over Items',
     icon: <IconDownload size={19} />,
+    end: true,
     permission: 'exports:create',
   },
 ];
@@ -135,7 +140,7 @@ export default function Sidebar({
   const canManagePermissions = user?.role === 'superadmin' || user?.role === 'admin';
 
   const filterItems = (items: NavItem[]) =>
-    items.filter(
+    filterSidebarItemsForRole(items, user?.role).filter(
       (item) =>
         (!item.permission || hasPermission(user, item.permission)) &&
         roleAllowed(user?.role, item.roles),
@@ -198,6 +203,7 @@ export default function Sidebar({
         ]
       : []),
   ];
+  const visibleSettingsItems = filterSidebarItemsForRole(settingsItems, user?.role);
 
   const groups: NavGroup[] = [
     { title: 'Workspace', items: filterItems(WORKSPACE) },
@@ -208,6 +214,9 @@ export default function Sidebar({
     { title: 'Insights', items: filterItems(INSIGHTS) },
     { title: 'Administration', items: filterItems(administration) },
   ];
+
+  const visibleItems = [...groups.flatMap((group) => group.items), ...visibleSettingsItems];
+  const activeRoute = resolveActiveSidebarRoute(location.pathname, visibleItems);
 
   const expanded = open || mobileOpen;
 
@@ -310,17 +319,29 @@ export default function Sidebar({
             title={group.title}
             open={expanded}
             items={group.items}
+            activeRoute={activeRoute}
             onNavigate={isMobile ? onCloseMobile : undefined}
           />
         ))}
 
         {/* Settings group */}
-        {settingsItems.length > 0 && (
-          <SettingsSection
-            items={settingsItems}
-            open={expanded}
-            onNavigate={isMobile ? onCloseMobile : undefined}
-          />
+        {visibleSettingsItems.length > 0 && (
+          user?.role === 'user' ? (
+            <NavSection
+              title="More"
+              items={visibleSettingsItems}
+              open={expanded}
+              activeRoute={activeRoute}
+              onNavigate={isMobile ? onCloseMobile : undefined}
+            />
+          ) : (
+            <SettingsSection
+              items={visibleSettingsItems}
+              open={expanded}
+              activeRoute={activeRoute}
+              onNavigate={isMobile ? onCloseMobile : undefined}
+            />
+          )
         )}
       </nav>
     </aside>
@@ -331,11 +352,13 @@ function NavSection({
   title,
   open,
   items,
+  activeRoute,
   onNavigate,
 }: {
   title: string;
   open: boolean;
   items: NavItem[];
+  activeRoute: string | null;
   onNavigate?: () => void;
 }) {
   if (items.length === 0) return null;
@@ -357,6 +380,7 @@ function NavSection({
         <NavItem
           key={item.to}
           item={item}
+          active={activeRoute === item.to}
           open={open}
           onNavigate={onNavigate}
         />
@@ -368,19 +392,17 @@ function NavSection({
 function SettingsSection({
   items,
   open,
+  activeRoute,
   onNavigate,
 }: {
   items: NavItem[];
   open: boolean;
+  activeRoute: string | null;
   onNavigate?: () => void;
 }) {
   const location = useLocation();
 
-  const isSettingsRoute = items.some(
-    (item) =>
-      location.pathname === item.to ||
-      location.pathname.startsWith(`${item.to}/`),
-  );
+  const isSettingsRoute = Boolean(resolveActiveSidebarRoute(location.pathname, items));
 
   const [expanded, setExpanded] = useState(isSettingsRoute);
 
@@ -401,6 +423,7 @@ function SettingsSection({
         <div className="mx-auto mb-2 h-px w-8 bg-slate-400/40" />
         <NavItem
           item={settingsItem}
+          active={activeRoute === settingsItem.to}
           open={false}
           onNavigate={onNavigate}
         />
@@ -417,23 +440,15 @@ function SettingsSection({
         aria-controls="sidebar-settings-items"
         className={`group flex min-h-11 w-full items-center gap-2.5
           rounded-xl px-2.5 text-left text-[13px] font-semibold
-          outline-none transition-colors duration-200
+          outline-none transition-colors duration-150
           hover:bg-white/65 focus-visible:ring-2
           focus-visible:ring-brand-500/50
-          ${
-            isSettingsRoute
-              ? 'text-brand-800'
-              : 'text-slate-600 hover:text-slate-950'
-          }`}
+          text-slate-600 hover:text-slate-950`}
       >
         <span
           className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg
             transition-colors
-            ${
-              isSettingsRoute
-                ? 'bg-brand-50 text-brand-700'
-                : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800'
-            }`}
+            text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800`}
         >
           <IconSettings size={19} />
         </span>
@@ -458,6 +473,7 @@ function SettingsSection({
             <NavItem
               key={item.to}
               item={item}
+              active={activeRoute === item.to}
               open={true}
               onNavigate={onNavigate}
             />
@@ -470,49 +486,38 @@ function SettingsSection({
 
 function NavItem({
   item,
+  active,
   open,
   onNavigate,
 }: {
   item: NavItem;
+  active: boolean;
   open: boolean;
   onNavigate?: () => void;
 }) {
+  const base = `group relative flex min-h-11 items-center
+    rounded-xl text-[13px] outline-none
+    transition-[background-color,color,box-shadow]
+    duration-150 ease-out focus-visible:ring-2
+    focus-visible:ring-brand-500/50
+    ${open ? 'gap-2.5 px-2.5' : 'justify-center px-0'}`;
+  const className = item.featured
+    ? `${base} sidebar-nav-link-featured ${active ? 'is-active' : 'is-inactive'}`
+    : `${base} ${active
+      ? 'bg-white/90 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04] ring-1 ring-slate-300/50'
+      : 'text-slate-700 hover:bg-white/65 hover:text-slate-950'}`;
+
   return (
-    <NavLink
+    <Link
       to={item.to}
-      end={item.end}
       onClick={onNavigate}
-      title={!open ? item.label : undefined}
+      title={item.label}
       aria-label={!open ? item.label : undefined}
-      className={({ isActive }) => {
-        const base = `group relative flex min-h-11 items-center
-          rounded-xl text-[13px] outline-none
-          transition-[background-color,color,box-shadow,transform]
-          duration-200 ease-out focus-visible:ring-2
-          focus-visible:ring-brand-500/50 active:scale-[0.985]
-          ${open ? 'gap-2.5 px-2.5' : 'justify-center px-0'}`;
-
-        if (item.featured) {
-          return [
-            base,
-            'my-1',
-            isActive
-              ? 'bg-brand-100 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04]'
-              : 'font-medium text-brand-800 hover:bg-brand-100/80',
-          ].join(' ');
-        }
-
-        return [
-          base,
-          isActive
-            ? 'bg-white/90 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04] ring-1 ring-slate-300/50'
-            : 'text-slate-700 hover:bg-white/65 hover:text-slate-950',
-        ].join(' ');
-      }}
+      aria-current={active ? 'page' : undefined}
+      className={className}
     >
-      {({ isActive }) => (
-        <>
-          {isActive && !item.featured && (
+      <>
+          {active && !item.featured && (
             <span
               aria-hidden="true"
               className="sidebar-active-indicator absolute bottom-2 left-0
@@ -520,26 +525,24 @@ function NavItem({
             />
           )}
 
-          {item.featured && (
+          {item.featured && active && (
             <span
               aria-hidden="true"
-              className={`sidebar-active-indicator absolute bottom-2 left-0
-                top-2 w-[3px] rounded-r-full ${
-                  isActive ? 'bg-brand-700' : 'bg-brand-500'
-                }`}
+              className="sidebar-active-indicator absolute bottom-2 left-0
+                top-2 w-[3px] rounded-r-full bg-brand-700"
             />
           )}
 
           <span
             className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg
               transition-[background-color,color,box-shadow,transform]
-              duration-200 group-hover:scale-[1.03]
+              duration-150
               ${
                 item.featured
-                  ? isActive
+                  ? active
                     ? 'bg-brand-200/80 text-brand-800'
-                    : 'bg-brand-100/80 text-brand-800 group-hover:bg-brand-200/70'
-                  : isActive
+                    : 'bg-brand-50 text-brand-700 group-hover:bg-brand-100'
+                  : active
                     ? 'bg-brand-50 text-brand-700'
                     : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800'
               }`}
@@ -553,7 +556,7 @@ function NavItem({
                 {item.label}
               </span>
 
-              {isActive && (
+              {active && (
                 <span
                   aria-hidden="true"
                   className="mr-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-700"
@@ -561,8 +564,7 @@ function NavItem({
               )}
             </>
           )}
-        </>
-      )}
-    </NavLink>
+      </>
+    </Link>
   );
 }
