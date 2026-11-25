@@ -118,6 +118,24 @@ function getPdfPageText(pdf: Buffer): string[] {
   });
 }
 
+function getPdfPageContentStreams(pdf: Buffer): string[] {
+  const source = pdf.toString('latin1');
+  const pages = [...source.matchAll(
+    /\/Type \/Page\r?\n\/Parent \d+ 0 R\r?\n\/MediaBox \[[^\]]+\]\r?\n\/Contents(?:\s+\[([^\]]+)\]|\s+(\d+) 0 R)/g,
+  )];
+  return pages.flatMap((page) => {
+    const ids = (page[1]?.match(/\d+ 0 R/g) ?? [page[2] ? `${page[2]} 0 R` : ''])
+      .map((reference) => Number.parseInt(reference, 10));
+    return ids.map((id) => {
+      const objectOffset = source.indexOf(`${id} 0 obj`);
+      const streamOffset = source.indexOf('stream\n', objectOffset);
+      const endOffset = source.indexOf('endstream', streamOffset);
+      assert.ok(objectOffset >= 0 && streamOffset >= 0 && endOffset >= 0);
+      return inflateSync(pdf.subarray(streamOffset + 'stream\n'.length, endOffset)).toString('latin1');
+    });
+  });
+}
+
 function getPdfToUnicodeMaps(pdf: Buffer): string[] {
   const source = pdf.toString('latin1');
   const maps: string[] = [];
@@ -298,6 +316,52 @@ test('PDF export supports optional market prices, stored totals, logo, and multi
   assert.match(withoutMarket.toString('latin1'), /\/Subtype\s*\/Image/);
   assert.notDeepEqual(withMarket, withoutMarket);
   assert.equal(data.invoice.grandTotal, '95.00');
+});
+
+test('PDF branding preserves logo aspect ratio and larger header content paginates with one footer per page', async () => {
+  const logoBuffer = await sharp(Buffer.from(
+    '<svg width="48" height="32" xmlns="http://www.w3.org/2000/svg"><rect width="48" height="32" fill="#164e8a"/></svg>',
+  )).png().toBuffer();
+  const lines = Array.from({ length: 34 }, (_, index) => ({
+    skuSnapshot: `SKU-${String(index + 1).padStart(3, '0')}`,
+    nameEnSnapshot: `Long English invoice item ${index + 1} with a full description that wraps to multiple lines`,
+    nameSiSnapshot: `දිගු සිංහල භාණ්ඩ නාමය ${index + 1}`,
+    quantity: 2,
+    unitSellingPrice: '999999.99',
+    lineTotal: '1999999.98',
+    marketPriceSnapshot: null,
+  }));
+  const data = documentData({
+    businessName: 'KUMARI ENTERPRISE',
+    businessAddress: `ව්‍යාපාරික ලිපිනය ${'Main Road Colombo '.repeat(12)}`,
+    businessPhone: '0111234567',
+    businessEmail: 'business@example.com',
+    customerName: `Customer outlet ${'Long customer details '.repeat(5)}`,
+    outletAddress: `Delivery address ${'Main Road '.repeat(10)}`,
+    customerPhone: '0712345678',
+    subtotal: '67999999.66',
+    discountPercent: '10.00',
+    discountAmount: '6799999.97',
+    packingCharge: '500.00',
+    grandTotal: '61200500.00',
+    items: lines,
+  });
+  data.logo = { buffer: logoBuffer, mimeType: 'image/png' };
+  const pdf = await renderOtherInvoicePdf(data, false);
+  const pageTexts = getPdfPageText(pdf);
+  const content = getPdfPageContentStreams(pdf).join('\n');
+  const imageMatrix = content.match(/([\d.]+) 0 0 -([\d.]+) [\d.-]+ [\d.-]+ cm\s*\/(?:Im|I)\w*\s+Do/);
+
+  assert.ok(imageMatrix, 'the logo should be placed with a bounded fit transform');
+  const renderedAspect = Number(imageMatrix[1]) / Number(imageMatrix[2]);
+  assert.ok(Math.abs(renderedAspect - (48 / 32)) < 0.002, 'the logo keeps its source aspect ratio');
+  assert.ok(pageTexts.length > 1, 'long header and item text should paginate safely');
+  pageTexts.forEach((text, index) => {
+    assert.ok(text.trim().length > 0, `page ${index + 1} contains report content`);
+    assert.ok(text.includes(`Page ${index + 1} of ${pageTexts.length}`));
+  });
+  assert.ok(pageTexts[0].includes('CUSTOMER / OUTLET'));
+  assert.ok(pageTexts.some((text) => text.includes('Grand total')));
 });
 
 test('PDF embeds the licensed Sinhala font and Fontkit shapes Sinhala clusters', async () => {

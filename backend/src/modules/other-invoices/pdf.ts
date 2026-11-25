@@ -104,14 +104,16 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   const { invoice } = data;
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
   const logoX = PAGE_MARGIN;
-  const logoY = 37;
-  const businessX = PAGE_MARGIN + 86;
-  const businessWidth = pageWidth - 86 - 145;
-  let businessY = 38;
+  const logoY = 34;
+  const logoFitWidth = 88;
+  const logoFitHeight = 72;
+  const businessX = PAGE_MARGIN + 102;
+  const businessWidth = pageWidth - 102 - 145;
+  let businessY = 36;
 
   if (data.logo) {
     doc.image(data.logo.buffer, logoX, logoY, {
-      fit: [72, 60],
+      fit: [logoFitWidth, logoFitHeight],
       align: 'center',
       valign: 'center',
     });
@@ -123,7 +125,7 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
     businessX,
     businessY,
     businessWidth,
-    18.5,
+    20.5,
     '#000000',
   );
   businessY += businessNameHeight + 3;
@@ -131,19 +133,19 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   const businessLines = [invoice.businessAddress, invoice.businessPhone, invoice.businessEmail]
     .filter((value): value is string => Boolean(value?.trim()));
   for (const line of businessLines) {
-    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 8.2, '#52627a') + 2;
+    businessY += drawUnicodeText(doc, line, businessX, businessY, businessWidth, 9.2, '#52627a') + 2;
   }
 
   const titleX = PAGE_MARGIN + pageWidth - 140;
-  doc.font('Helvetica-Bold').fontSize(17).fillColor('#4f6bed')
-    .text('INVOICE', titleX, 39, { width: 140, align: 'right', lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(19).fillColor('#4f6bed')
+    .text('INVOICE', titleX, 37, { width: 140, align: 'right', lineBreak: false });
   if (invoice.status.toLowerCase() === 'void') {
     doc.roundedRect(titleX + 71, 65, 69, 20, 4).fill('#fef2f2');
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#b91c1c')
+    doc.font('Helvetica-Bold').fontSize(9).fillColor('#b91c1c')
       .text('VOID', titleX + 71, 71, { width: 69, align: 'center', lineBreak: false });
   }
 
-  const headerBottom = Math.max(logoY + 52, businessY, 91);
+  const headerBottom = Math.max(logoY + logoFitHeight, businessY, 100);
   doc.moveTo(PAGE_MARGIN, headerBottom + 9)
     .lineTo(PAGE_MARGIN + pageWidth, headerBottom + 9)
     .strokeColor('#4f6bed').lineWidth(1.5).stroke();
@@ -165,11 +167,11 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   ];
   const customerHeight = customerRows.reduce(
     (height, line, index) => height
-      + textHeight(doc, line, FONT_NAME, index === 0 ? 9 : 8.2, innerWidth) + 4,
+      + textHeight(doc, line, FONT_NAME, index === 0 ? 10 : 9.2, innerWidth) + 4,
     30,
   );
   const invoiceHeight = invoiceRows.reduce(
-    (height, line) => height + textHeight(doc, line, FONT_NAME, 8.3, innerWidth) + 4,
+    (height, line) => height + textHeight(doc, line, FONT_NAME, 9.3, innerWidth) + 4,
     30,
   );
   const panelHeight = Math.max(74, customerHeight, invoiceHeight);
@@ -178,9 +180,9 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
     .fillAndStroke('#f5f8ff', '#dce3ef');
   doc.roundedRect(rightX, panelY, panelWidth, panelHeight, 6)
     .fillAndStroke('#f5f8ff', '#dce3ef');
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#52627a')
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#52627a')
     .text('CUSTOMER / OUTLET', PAGE_MARGIN + 10, panelY + 9, { characterSpacing: 0.5 });
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#52627a')
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#52627a')
     .text('INVOICE DETAILS', rightX + 10, panelY + 9, { characterSpacing: 0.5 });
 
   let rowY = panelY + 25;
@@ -191,13 +193,13 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
       PAGE_MARGIN + 10,
       rowY,
       innerWidth,
-      index === 0 ? 9 : 8.2,
+      index === 0 ? 10 : 9.2,
       index === 0 ? '#172b4d' : '#52627a',
     ) + 4;
   });
   rowY = panelY + 25;
   invoiceRows.forEach((line) => {
-    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 8.3, '#334155') + 4;
+    rowY += drawUnicodeText(doc, line, rightX + 10, rowY, innerWidth, 9.3, '#334155') + 4;
   });
 
   const tableY = panelY + panelHeight + 17;
@@ -214,7 +216,7 @@ function drawContinuationHeader(
   left: number,
   width: number,
 ): number {
-  doc.font('Helvetica-Bold').fontSize(9).fillColor('#172b4d')
+  doc.font('Helvetica-Bold').fontSize(10).fillColor('#172b4d')
     .text(`INVOICE ${invoiceNumber} — CONTINUED`, left, PAGE_MARGIN, {
       width,
       lineBreak: false,
@@ -232,11 +234,11 @@ function drawTableHeader(
   left: number,
   width: number,
 ): number {
-  const height = 27;
+  const height = 29;
   doc.roundedRect(left, y, width, height, 4).fill('#284b77');
   columns.forEach((column) => {
-    doc.font('Helvetica-Bold').fontSize(7.2).fillColor('#ffffff')
-      .text(column.label, column.x + 4, y + 8, {
+    doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
+      .text(column.label, column.x + 4, y + 9, {
         width: column.width - 8,
         align: column.align,
         lineBreak: false,
@@ -319,7 +321,7 @@ function totalsBlockHeight(
     + Number(includeMarketPrice && Boolean(marketPriceDifference(data)));
   const disclaimer = includeMarketPrice && marketPriceDifference(data) ? 17 : 0;
   const ordinaryRowsHeight = regularRows * 21;
-  const grandTotalHeight = 28;
+  const grandTotalHeight = 31;
   return 10 + ordinaryRowsHeight + grandTotalHeight + disclaimer + 8;
 }
 
@@ -355,21 +357,21 @@ function drawTotals(
   rows.push({ label: 'Grand total', value: money(invoice.grandTotal), prominent: true });
 
   rows.forEach((row) => {
-    const height = row.prominent ? 25 : 18;
+    const height = row.prominent ? 28 : 21;
     if (row.prominent) {
       doc.roundedRect(left, y, width, height, 4).fill('#eaf0ff');
     }
     const color = row.prominent ? '#172b4d' : '#52627a';
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 10.5 : 8.2).fillColor(color)
-      .text(row.label, left + 9, y + (row.prominent ? 7 : 4), {
+      .fontSize(row.prominent ? 12.5 : 9.2).fillColor(color)
+      .text(row.label, left + 9, y + (row.prominent ? 7 : 5), {
         width: width * 0.58,
         lineBreak: false,
         ellipsis: true,
       });
     doc.font(row.prominent ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(row.prominent ? 10.5 : 8.2).fillColor(color)
-      .text(row.value, left + width * 0.58, y + (row.prominent ? 7 : 4), {
+      .fontSize(row.prominent ? 12.5 : 9.2).fillColor(color)
+      .text(row.value, left + width * 0.58, y + (row.prominent ? 7 : 5), {
         width: width * 0.42 - 9,
         align: 'right',
         lineBreak: false,
@@ -378,7 +380,7 @@ function drawTotals(
   });
 
   if (marketDifference) {
-    doc.font('Helvetica-Oblique').fontSize(7).fillColor('#64748b')
+    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#64748b')
       .text('Market-price comparison only; not accounting profit.', left, y, {
         width,
         align: 'right',
@@ -399,7 +401,7 @@ function bankFields(data: OtherInvoiceDocumentData): Array<[string, string]> {
 }
 
 function bankLabelWidth(doc: PDFKit.PDFDocument, label: string): number {
-  doc.font('Helvetica-Bold').fontSize(8.2);
+  doc.font('Helvetica-Bold').fontSize(9.2);
   return Math.max(76, doc.widthOfString(`${label}:`) + 8);
 }
 
@@ -408,7 +410,7 @@ function bankDetailsHeight(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentDa
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
   const rowsHeight = bankFields(data).reduce((height, [label, value]) => {
     const valueWidth = pageWidth - 24 - bankLabelWidth(doc, label);
-    return height + Math.max(12, textHeight(doc, value, FONT_NAME, 8.5, valueWidth)) + 3;
+    return height + Math.max(14, textHeight(doc, value, FONT_NAME, 9.5, valueWidth)) + 3;
   }, 0);
   return 29 + rowsHeight + 8 + 8;
 }
@@ -419,14 +421,14 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
   const fields = bankFields(data);
   const fieldWidths = fields.map(([label]) => bankLabelWidth(doc, label));
   const rowHeights = fields.map(([, value], index) => Math.max(
-    12,
-    textHeight(doc, value, FONT_NAME, 8.5, pageWidth - 24 - fieldWidths[index]),
+    14,
+    textHeight(doc, value, FONT_NAME, 9.5, pageWidth - 24 - fieldWidths[index]),
   ));
   const cardHeight = 29 + rowHeights.reduce((height, rowHeight) => height + rowHeight + 3, 0) + 8;
   doc.roundedRect(PAGE_MARGIN, y, pageWidth, cardHeight, 5)
     .fillAndStroke('#f8fafc', '#dce3ef');
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#284b77')
-    .text('BANK DETAILS', PAGE_MARGIN + 12, y + 9, { characterSpacing: 0.5 });
+  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#284b77')
+    .text('BANK DETAILS', PAGE_MARGIN + 12, y + 8, { characterSpacing: 0.5 });
   doc.moveTo(PAGE_MARGIN + 12, y + 23)
     .lineTo(PAGE_MARGIN + pageWidth - 12, y + 23)
     .strokeColor('#e2e8f0').lineWidth(0.6).stroke();
@@ -435,7 +437,7 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
   fields.forEach(([label, value], index) => {
     const labelX = PAGE_MARGIN + 12;
     const valueX = labelX + fieldWidths[index];
-    doc.font('Helvetica-Bold').fontSize(8.2).fillColor('#475569')
+    doc.font('Helvetica-Bold').fontSize(9.2).fillColor('#475569')
       .text(`${label}:`, labelX, rowY, { lineBreak: false });
     drawUnicodeText(
       doc,
@@ -443,7 +445,7 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
       valueX,
       rowY,
       pageWidth - 24 - fieldWidths[index],
-      8.5,
+      9.5,
       '#1e293b',
     );
     rowY += rowHeights[index] + 3;
@@ -451,7 +453,7 @@ function drawBankDetails(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData
   return y + cardHeight + 8;
 }
 
-const SIGNATURES_HEIGHT = 65;
+const SIGNATURES_HEIGHT = 70;
 
 function drawSignatures(doc: PDFKit.PDFDocument, y: number): void {
   const width = doc.page.width - PAGE_MARGIN * 2;
@@ -462,7 +464,7 @@ function drawSignatures(doc: PDFKit.PDFDocument, y: number): void {
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
   doc.moveTo(PAGE_MARGIN + half + gap, lineY).lineTo(PAGE_MARGIN + width, lineY)
     .strokeColor('#94a3b8').lineWidth(0.7).stroke();
-  doc.font('Helvetica').fontSize(8).fillColor('#52627a')
+  doc.font('Helvetica').fontSize(9).fillColor('#52627a')
     .text('Signature', PAGE_MARGIN, lineY + 6, { width: half, align: 'center' })
     .text('Company Seal', PAGE_MARGIN + half + gap, lineY + 6, {
       width: half,
@@ -538,7 +540,7 @@ export async function renderOtherInvoicePdf(
   for (let pageIndex = 0; pageIndex < pages.count; pageIndex += 1) {
     doc.switchToPage(pages.start + pageIndex);
     const footerY = doc.page.height - PAGE_MARGIN - FOOTER_SPACE - 10;
-    doc.font('Helvetica').fontSize(7).fillColor('#8290a5')
+    doc.font('Helvetica').fontSize(7.8).fillColor('#8290a5')
       .text(
         `Page ${pageIndex + 1} of ${pages.count}`,
         PAGE_MARGIN,
