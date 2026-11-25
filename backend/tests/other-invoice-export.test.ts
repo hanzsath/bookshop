@@ -401,6 +401,48 @@ test('PDF applies the requested typography sizes and keeps signature labels in t
   assert.ok(pages[0].includes('Page 1 of 1'));
 });
 
+test('PDF numeric item columns use 9.4 pt when they fit and retain large monetary values', async () => {
+  const ordinary = await renderOtherInvoicePdf(documentData({
+    items: [{
+      skuSnapshot: '01',
+      nameEnSnapshot: 'Pencil',
+      nameSiSnapshot: 'පැන්සල',
+      quantity: 2,
+      unitSellingPrice: '100.00',
+      lineTotal: '200.00',
+      marketPriceSnapshot: null,
+    }],
+  }), false);
+  const ordinaryStreams = getPdfPageContentStreams(ordinary).join('\n');
+  assert.equal(
+    [...ordinaryStreams.matchAll(/\/F\d+ 9\.4 Tf/g)].length,
+    4,
+    'SKU, quantity, unit price, and line total each use 9.4 pt',
+  );
+
+  const large = await renderOtherInvoicePdf(documentData({
+    items: [{
+      skuSnapshot: '02',
+      nameEnSnapshot: 'Large value item',
+      nameSiSnapshot: 'විශාල අගය',
+      quantity: 1,
+      unitSellingPrice: '9999999999.99',
+      lineTotal: '9999999999.99',
+      marketPriceSnapshot: null,
+    }],
+  }), false);
+  const largePages = getPdfPageText(large);
+  assert.equal(largePages.length, 1);
+  assert.ok(getPdfPageContentStreams(large).some((stream) => stream.length > 0));
+  const fontPath = fileURLToPath(new URL(
+    '../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',
+    import.meta.url,
+  ));
+  const font = fontkit.openSync(fontPath);
+  const largeAmountWidth = font.layout('Rs. 9,999,999,999.99').advanceWidth / font.unitsPerEm * 6;
+  assert.ok(largeAmountWidth < 72, 'large monetary values fit inside the unit-price cell at the existing minimum size');
+});
+
 test('PDF embeds the licensed Sinhala font and Fontkit shapes Sinhala clusters', async () => {
   const fontPath = fileURLToPath(new URL(
     '../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf',

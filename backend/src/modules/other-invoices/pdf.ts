@@ -329,10 +329,10 @@ function drawItemRow(
     if (column.key === 'description') continue;
     const value = values[column.key] ?? '';
     const availableWidth = column.width - paddingX * 2;
-    let valueFontSize = 7.9;
+    let valueFontSize = 9.4;
     doc.font(FONT_NAME);
     while (valueFontSize > 6 && doc.fontSize(valueFontSize).widthOfString(value) > availableWidth) {
-      valueFontSize -= 0.2;
+      valueFontSize = Math.max(6, valueFontSize - 0.1);
     }
     drawUnicodeText(
       doc,
