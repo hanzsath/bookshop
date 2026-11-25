@@ -59,6 +59,29 @@ export function snapshotBankDetails(
   };
 }
 
+export function invoiceBankDetailsSnapshot(
+  settings: Record<string, unknown>,
+  includeBankDetails: boolean,
+): OtherInvoiceDocumentData['bank'] {
+  if (!includeBankDetails) {
+    return {
+      bankName: null,
+      accountHolderName: null,
+      accountNumber: null,
+      branch: null,
+    };
+  }
+  return snapshotBankDetails(settings);
+}
+
+export function hasRequiredBankDetails(bank: OtherInvoiceDocumentData['bank']): boolean {
+  return Boolean(
+    bank.bankName?.trim()
+      && bank.accountHolderName?.trim()
+      && bank.accountNumber?.trim(),
+  );
+}
+
 export function hasDiscount(data: OtherInvoiceDocumentData): boolean {
   return decimal(data.invoice.discountPercent).gt(0)
     || decimal(data.invoice.discountAmount).gt(0);

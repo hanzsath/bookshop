@@ -42,6 +42,84 @@
 .other-invoice-detail-page .invoice-total,
 .other-invoice-form-page .invoice-total { font-variant-numeric: tabular-nums; }
 
+.other-invoice-view-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 9px;
+  background: var(--color-surface-muted, #f8fafc);
+}
+
+.other-invoice-view-toggle button {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--color-text-muted, #64748b);
+  font-size: 12px;
+  font-weight: 600;
+  transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.other-invoice-view-toggle button[aria-pressed="true"] {
+  background: var(--color-surface, #fff);
+  color: var(--color-brand-700, #4338ca);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+
+.other-invoice-view-toggle button:focus-visible,
+.other-invoice-item-card button:focus-visible {
+  outline: 2px solid var(--color-brand-500, #6366f1);
+  outline-offset: 2px;
+}
+
+.other-invoice-search-row { display: flex; align-items: end; gap: 8px; }
+
+.other-invoice-catalogue-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+
+.other-invoice-catalogue-grid.is-list { grid-template-columns: minmax(0, 1fr); }
+
+.other-invoice-item-card {
+  display: flex;
+  min-width: 0;
+  min-height: 124px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 10px;
+  background: var(--color-surface, #fff);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.other-invoice-item-card:hover { border-color: var(--color-brand-300, #a5b4fc); }
+.other-invoice-item-card.is-low-stock:not(.border-brand-300) { background: #fffbeb; border-color: #fcd34d; }
+.other-invoice-item-card.is-unavailable { background: #f8fafc; }
+.other-invoice-item-card.is-unavailable.border-brand-300 { background: var(--color-brand-50, #eef2ff); border-color: var(--color-brand-300, #a5b4fc); }
+.other-invoice-item-card.is-list { min-height: 76px; }
+.other-invoice-item-card.is-list > div { display: grid; grid-template-columns: minmax(95px, 0.25fr) minmax(160px, 1fr) auto; align-items: center; gap: 4px 14px; }
+.other-invoice-item-card.is-list > div > p:nth-child(2) { grid-column: 2; grid-row: 1; }
+.other-invoice-item-card.is-list > div > p:nth-child(3) { grid-column: 2; grid-row: 2; }
+.other-invoice-item-card.is-list > div > div { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+
+.other-invoice-bank-preview {
+  display: grid;
+  gap: 7px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 8px;
+  background: var(--color-surface-muted, #f8fafc);
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.other-invoice-bank-preview div { display: flex; justify-content: space-between; gap: 12px; }
+.other-invoice-bank-preview dt { color: var(--color-text-muted, #64748b); }
+.other-invoice-bank-preview dd { min-width: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; }
+
 .other-invoices-page [class*="bg-red-"],
 .other-invoice-form-page [class*="bg-red-"],
 .other-invoice-detail-page [class*="bg-red-"] { background-color: var(--color-danger-soft); }
@@ -61,9 +139,17 @@
 @media (max-width: 640px) {
   .other-invoice-detail-page .invoice-actions,
   .other-invoice-form-page .invoice-actions { width: 100%; }
+  .other-invoice-catalogue-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+  .other-invoice-item-card { min-height: 112px; }
+  .other-invoice-item-card.is-list > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .other-invoice-item-card.is-list > div > p:nth-child(2),
+  .other-invoice-item-card.is-list > div > p:nth-child(3) { grid-column: 1; }
+  .other-invoice-item-card.is-list > div > div { grid-column: 1; grid-row: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .other-invoices-page .table-base tbody tr,
-  .other-invoice-detail-page .table-base tbody tr { transition: none; }
+  .other-invoice-detail-page .table-base tbody tr,
+  .other-invoice-view-toggle button,
+  .other-invoice-item-card { transition: none; }
 }

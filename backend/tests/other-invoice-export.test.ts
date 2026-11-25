@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import {
   hasBankDetails,
+  hasRequiredBankDetails,
+  invoiceBankDetailsSnapshot,
   hasDiscount,
   invoiceTableHeaders,
   marketPriceDifference,
@@ -28,6 +30,7 @@ import {
   normalizeOtherInvoiceSettings,
   OtherInvoiceSettingsSchema,
 } from '../src/modules/settings/routes.js';
+import { CreateOtherInvoiceSchema } from '../src/modules/other-invoices/routes.js';
 
 function documentData(
   overrides: Partial<OtherInvoiceDocumentData['invoice']> = {},
@@ -202,6 +205,34 @@ test('bank snapshots normalize missing values and historical bank details stay i
   historicalInvoice.bank = snapshotBankDetails({});
   assert.equal(hasBankDetails(historicalInvoice), false);
   assert.equal(hasBankDetails(documentData()), true);
+});
+
+test('new Other Invoice bank choice defaults off, validates booleans, and snapshots only when selected', () => {
+  const request = {
+    invoiceDate: '2026-11-25',
+    items: [{ itemId: 'a31a5e5e-2eb7-4b8f-8bcb-0bd75b664ab8', quantity: 1 }],
+  };
+  assert.equal(CreateOtherInvoiceSchema.parse(request).includeBankDetails, false);
+  assert.equal(CreateOtherInvoiceSchema.parse({ ...request, includeBankDetails: false }).includeBankDetails, false);
+  assert.equal(CreateOtherInvoiceSchema.parse({ ...request, includeBankDetails: true }).includeBankDetails, true);
+  assert.equal(CreateOtherInvoiceSchema.safeParse({ ...request, includeBankDetails: 'true' }).success, false);
+
+  const settings = {
+    bankName: 'People’s Bank',
+    bankAccountHolderName: 'Bookshop Ltd',
+    bankAccountNumber: '0012345',
+    bankBranch: 'Colombo',
+  };
+  const omitted = invoiceBankDetailsSnapshot(settings, false);
+  assert.deepEqual(omitted, { bankName: null, accountHolderName: null, accountNumber: null, branch: null });
+  assert.equal(hasBankDetails({ ...documentData(), bank: omitted }), false);
+
+  const included = invoiceBankDetailsSnapshot(settings, true);
+  assert.equal(hasRequiredBankDetails(included), true);
+  assert.equal(included.accountNumber, '0012345');
+  assert.equal(hasBankDetails({ ...documentData(), bank: included }), true);
+  assert.equal(hasRequiredBankDetails(invoiceBankDetailsSnapshot({ bankName: 'Bank' }, true)), false);
+  assert.equal(hasBankDetails(documentData()), true, 'legacy invoices with saved bank fields remain printable');
 });
 
 test('export calculations respect discount, packing, and only calculate available market differences', () => {

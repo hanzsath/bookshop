@@ -6,16 +6,21 @@ export interface OtherInvoiceConfig {
   salesPersonName: string | null;
   businessEmail: string | null;
   businessPhone: string | null;
+  bankName: string | null;
+  bankAccountHolderName: string | null;
+  bankAccountNumber: string | null;
+  bankBranch: string | null;
 }
 
 export interface OtherInvoiceItemOption {
   id: string;
   sku: string;
   nameEn: string;
-  nameSi: string;
+  nameSi: string | null;
   sellingPrice: Money;
   marketPrice: Money | null;
   stockQuantity: number | null;
+  lowStockThreshold?: number | null;
 }
 
 export interface OtherInvoiceCreateRequest {
@@ -25,6 +30,7 @@ export interface OtherInvoiceCreateRequest {
   invoiceDate: string;
   discountPercent: number;
   packingCharge: number;
+  includeBankDetails?: boolean;
   items: Array<{
     itemId: string;
     quantity: number;

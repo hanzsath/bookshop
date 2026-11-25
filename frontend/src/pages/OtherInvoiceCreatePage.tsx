@@ -23,6 +23,7 @@ import type {
   OtherInvoiceEditData,
   OtherInvoiceItemOption,
 } from '../types/otherInvoice';
+import { compareHandOverItemSku } from './hand-over-items-model';
 
 const MAX_AMOUNT_CENTS = 999999999999n;
 const currency = new Intl.NumberFormat('en-LK', {
@@ -66,6 +67,16 @@ function localDateValue(): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function initialCatalogueView(): 'grid' | 'list' {
+  try {
+    return window.localStorage.getItem('other-invoice-catalogue-view') === 'list'
+      ? 'list'
+      : 'grid';
+  } catch {
+    return 'grid';
+  }
 }
 
 function apiErrorMessage(error: unknown, fallback: string): string {
@@ -125,6 +136,8 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   const originalUnitPricesRef = useRef<Record<string, string>>({});
 
   const [itemQuery, setItemQuery] = useState('');
+  const [catalogueView, setCatalogueView] = useState<'grid' | 'list'>(initialCatalogueView);
+  const [includeBankDetails, setIncludeBankDetails] = useState(false);
   const [items, setItems] = useState<OtherInvoiceItemOption[]>([]);
   const [itemsLoading, setItemsLoading] = useState(true);
   const [itemsError, setItemsError] = useState<string | null>(null);
@@ -352,6 +365,18 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   const grandTotalCents = subtotalCents - discountAmountCents + safePackingCents;
 
   const selectedLines = Object.values(cart);
+  const orderedItems = useMemo(() => [...items].sort(compareHandOverItemSku), [items]);
+  const bankDetailsConfigured = Boolean(
+    config?.bankName?.trim() && config.bankAccountHolderName?.trim() && config.bankAccountNumber?.trim(),
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('other-invoice-catalogue-view', catalogueView);
+    } catch {
+      // View preference is optional and contains no invoice data.
+    }
+  }, [catalogueView]);
   const totalQuantity = selectedLines.reduce((total, line) => {
     const quantity = Number(line.quantity);
     return total + (Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0);
@@ -443,6 +468,11 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
       return;
     }
 
+    if (!isEditing && includeBankDetails && !bankDetailsConfigured) {
+      setSubmitError('Bank details are incomplete. Ask an administrator to configure them, or disable bank details to continue.');
+      return;
+    }
+
     if (!invoiceDate) {
       setSubmitError('Select an invoice date.');
       return;
@@ -486,6 +516,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
       invoiceDate,
       discountPercent: Number(discountBasisPoints) / 100,
       packingCharge: Number(packingCents) / 100,
+      ...(!isEditing ? { includeBankDetails } : {}),
       items: selectedLines.map((line) => ({
         itemId: line.item.id,
         quantity: Number(line.quantity),
@@ -541,6 +572,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     !stockRefreshError &&
     !configLoading &&
     (!isEditing || Boolean(editRevision)) &&
+    (isEditing || !includeBankDetails || bankDetailsConfigured) &&
     Boolean(isEditing || config?.salesPersonName) &&
     selectedLines.length > 0 &&
     selectedLines.every((line) => !quantityError(line));
@@ -644,11 +676,18 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                   <h2 className="section-title">Item catalogue</h2>
                   <p className="mt-1 text-sm text-slate-500">Only active items are available.</p>
                 </div>
-                <Badge tone="brand">{items.length} shown</Badge>
+                <div className="flex items-center gap-3">
+                  <Badge tone="brand">{items.length} items</Badge>
+                  <div className="other-invoice-view-toggle" role="group" aria-label="Catalogue view">
+                    <button type="button" aria-pressed={catalogueView === 'grid'} onClick={() => setCatalogueView('grid')}>Grid</button>
+                    <button type="button" aria-pressed={catalogueView === 'list'} onClick={() => setCatalogueView('list')}>List</button>
+                  </div>
+                </div>
               </div>
 
               <div className="p-4 sm:p-5">
-                <div className="relative">
+                <div className="other-invoice-search-row">
+                  <div className="relative min-w-0 flex-1">
                   <IconSearch
                     size={16}
                     aria-hidden="true"
@@ -663,11 +702,13 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                     className="pl-9"
                     placeholder="Search by English/Sinhala name or SKU"
                   />
+                  </div>
+                  {itemQuery && <Button type="button" variant="ghost" size="sm" aria-label="Clear item search" onClick={() => setItemQuery('')}>Clear</Button>}
                 </div>
 
                 <div className="mt-4" aria-live="polite">
                   {itemsLoading ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className={`other-invoice-catalogue-grid ${catalogueView === 'list' ? 'is-list' : ''}`}>
                       {[0, 1, 2, 3].map((row) => (
                         <div key={row} className="h-24 animate-pulse rounded-lg bg-slate-100" />
                       ))}
@@ -686,27 +727,31 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                       description="Try another item name or SKU."
                     />
                   ) : (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {items.map((item) => {
+                    <div className={`other-invoice-catalogue-grid ${catalogueView === 'list' ? 'is-list' : ''}`}>
+                      {orderedItems.map((item) => {
                         const selected = cart[item.id];
                         const unavailable = item.stockQuantity === null || item.stockQuantity < 1;
+                        const lowStock = !unavailable && item.lowStockThreshold != null && item.stockQuantity! <= item.lowStockThreshold;
                         const maximumQuantity = Math.min(item.stockQuantity ?? 0, 1000000);
                         const atLimit = Boolean(
                           selected && Number(selected.quantity) >= maximumQuantity,
                         );
 
                         return (
-                          <article key={item.id} className={`flex min-w-0 items-center justify-between gap-3 rounded-lg border p-3 transition-colors ${
+                          <article key={item.id} className={`other-invoice-item-card ${catalogueView === 'list' ? 'is-list' : ''} ${unavailable ? 'is-unavailable' : lowStock ? 'is-low-stock' : ''} ${
                             selected
                               ? 'border-brand-300 bg-brand-50/40'
                               : 'border-slate-200 hover:border-slate-300'
                           }`}>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-slate-900">{item.nameEn}</p>
-                              {item.nameSi && <p className="sinhala mt-0.5 truncate text-xs text-slate-600">{item.nameSi}</p>}
+                              <p className="font-mono text-[11px] text-slate-500">SKU {item.sku}</p>
+                              <p className="mt-0.5 break-words text-sm font-semibold text-slate-900">{item.nameEn}</p>
+                              {item.nameSi && <p className="sinhala mt-0.5 break-words text-xs text-slate-600">{item.nameSi}</p>}
                               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                                <span className="font-mono text-slate-500">{item.sku}</span>
                                 <span className="font-semibold tabular-nums text-slate-800">{formatMoney(item.sellingPrice)}</span>
+                                <span className={`font-medium ${unavailable ? 'text-red-700' : lowStock ? 'text-amber-800' : 'text-emerald-700'}`}>
+                                  {unavailable ? 'Out of stock' : lowStock ? `Low stock · ${item.stockQuantity} available` : `${item.stockQuantity} available`}
+                                </span>
                               </div>
                             </div>
                             <Button
@@ -756,11 +801,11 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                       : 0n;
 
                     return (
-                      <div key={line.item.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_120px_140px_40px]">
+                      <div key={line.item.id} className="other-invoice-cart-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_120px_140px_40px]">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900">{line.item.nameEn}</p>
-                          {line.item.nameSi && <p className="sinhala mt-0.5 truncate text-xs text-slate-600">{line.item.nameSi}</p>}
-                          <p className="mt-1 font-mono text-xs text-slate-500">{line.item.sku} · {formatMoney(line.snapshotUnitPrice ?? line.item.sellingPrice)} each</p>
+                          <p className="break-words text-sm font-semibold text-slate-900">{line.item.nameEn}</p>
+                          {line.item.nameSi && <p className="sinhala mt-0.5 break-words text-xs text-slate-600">{line.item.nameSi}</p>}
+                          <p className="mt-1 break-words font-mono text-xs text-slate-500">SKU {line.item.sku} · {formatMoney(line.snapshotUnitPrice ?? line.item.sellingPrice)} each</p>
                         </div>
                         <div className="w-24 sm:w-auto">
                           <label className="sr-only" htmlFor={`quantity-${line.item.id}`}>Quantity for {line.item.nameEn}</label>
@@ -882,6 +927,31 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                     </dl>
                   ) : null}
                 </div>}
+
+                {!isEditing && <section className="other-invoice-options border-t border-slate-100 pt-4" aria-labelledby="invoice-options-title">
+                  <h3 id="invoice-options-title" className="text-sm font-semibold text-slate-900">Invoice options</h3>
+                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+                    <input type="checkbox" checked={includeBankDetails} onChange={(event) => setIncludeBankDetails(event.target.checked)} />
+                    <span>Include bank details on invoice</span>
+                  </label>
+                  {includeBankDetails && (configLoading ? (
+                    <p className="mt-2 text-xs text-slate-500" role="status">Loading configured bank details…</p>
+                  ) : configError ? (
+                    <div className="mt-2 text-xs text-red-700" role="alert">
+                      <p>{configError}</p>
+                      <Button type="button" variant="secondary" size="sm" className="mt-2" onClick={() => setConfigReloadKey((key) => key + 1)}>Retry configuration</Button>
+                    </div>
+                  ) : bankDetailsConfigured ? (
+                    <dl className="other-invoice-bank-preview mt-3">
+                      <div><dt>Bank</dt><dd>{config?.bankName}</dd></div>
+                      <div><dt>Account holder</dt><dd>{config?.bankAccountHolderName}</dd></div>
+                      <div><dt>Account number</dt><dd>{config?.bankAccountNumber}</dd></div>
+                      {config?.bankBranch && <div><dt>Branch</dt><dd>{config.bankBranch}</dd></div>}
+                    </dl>
+                  ) : (
+                    <p className="mt-2 text-xs text-amber-800" role="alert">Bank details are not fully configured. Ask an authorized administrator to configure the bank name, account holder, and account number, or disable this option.</p>
+                  ))}
+                </section>}
 
                 <Button type="submit" className="w-full justify-center" disabled={!canSubmit}>
                   {submitting

@@ -32,7 +32,8 @@ import {
 } from './export-rules.js';
 import { writeOtherInvoiceBulkWorkbook } from './bulk-excel.js';
 import type { BulkInvoiceLine, BulkInvoiceSummary } from './bulk-excel.js';
-import { snapshotBankDetails } from './document-data.js';
+import { hasRequiredBankDetails, invoiceBankDetailsSnapshot } from './document-data.js';
+import { sortHandOverItemsBySku } from '../exports/hand-over-items.js';
 
 const router = Router();
 
@@ -104,7 +105,7 @@ function mergeInvoiceQuantities(
   return quantities;
 }
 
-const CreateOtherInvoiceSchema = z.object({
+export const CreateOtherInvoiceSchema = z.object({
   customerName: optionalText(200),
   outletAddress: optionalText(1000),
   customerPhone: optionalText(30),
@@ -134,6 +135,8 @@ const CreateOtherInvoiceSchema = z.object({
       message: 'Packing charge supports up to two decimal places',
     })
     .default(0),
+
+  includeBankDetails: z.boolean().default(false),
 
   items: z.array(
     z.object({
@@ -545,7 +548,13 @@ async function createInvoiceTransaction(
       const invoiceDate = new Date(
         `${input.invoiceDate}T00:00:00.000Z`,
       );
-      const bankSnapshot = snapshotBankDetails(invoiceConfig);
+      const bankSnapshot = invoiceBankDetailsSnapshot(invoiceConfig, input.includeBankDetails);
+      if (input.includeBankDetails && !hasRequiredBankDetails(bankSnapshot)) {
+        throw new InvoiceError(
+          'Bank details are not fully configured. Ask an administrator to configure them or disable bank details.',
+          422,
+        );
+      }
 
       const invoice = await tx.otherInvoice.create({
         data: {
@@ -978,6 +987,10 @@ router.get(
       salesPersonName: settingText(invoiceConfig, 'salesPersonName'),
       businessEmail: settingText(invoiceConfig, 'businessEmail'),
       businessPhone: settingText(invoiceConfig, 'businessPhone'),
+      bankName: settingText(invoiceConfig, 'bankName'),
+      bankAccountHolderName: settingText(invoiceConfig, 'bankAccountHolderName'),
+      bankAccountNumber: settingText(invoiceConfig, 'bankAccountNumber'),
+      bankBranch: settingText(invoiceConfig, 'bankBranch'),
     });
   }),
 );
@@ -1019,17 +1032,14 @@ router.get(
           inventory: {
             select: {
               quantity: true,
+              lowStockThreshold: true,
             },
           },
         },
-        orderBy: {
-          nameSi: 'asc',
-        },
-        take: 500,
       });
 
       res.json(
-        items.map((item) => ({
+        sortHandOverItemsBySku(items).map((item) => ({
           id: item.id,
           sku: item.sku,
           nameEn: item.nameEn,
@@ -1037,6 +1047,7 @@ router.get(
           sellingPrice: item.sellingPrice,
           marketPrice: item.marketPrice,
           stockQuantity: item.inventory?.quantity ?? null,
+          lowStockThreshold: item.inventory?.lowStockThreshold ?? null,
         })),
       );
     } catch (error) {
