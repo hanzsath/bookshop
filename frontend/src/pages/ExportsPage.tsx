@@ -7,7 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
 import { IconCheck, IconDownload, IconSearch } from '../components/icons';
-import { displayHandOverQuantity, filterHandOverItems, handOverItemName, type HandOverItemOption, type HandOverLanguage } from './hand-over-items-model';
+import { displayHandOverQuantity, filterHandOverItems, handOverItemName, toggleHandOverItemSelection, type HandOverItemOption, type HandOverLanguage } from './hand-over-items-model';
 import '../styles/ExportsPage.css';
 
 interface ExportOptions {
@@ -187,9 +187,7 @@ export default function ExportsPage() {
       toast.error(`Select no more than ${maxSelectedItems} items for one report.`);
       return;
     }
-    setSelectedItemIds((current) => checked
-      ? current.includes(id) ? current : [...current, id]
-      : current.filter((selected) => selected !== id));
+    setSelectedItemIds((current) => toggleHandOverItemSelection(current, id, checked));
   }
 
   const visiblePreview = preview && previewKey === criteriaKey ? preview : null;
@@ -259,11 +257,17 @@ export default function ExportsPage() {
           <div className="exports-item-list hand-over-item-list" role="group" aria-label="Available items">
             {filteredItems.map((item) => {
               const checked = selectedItemIds.includes(item.id);
-              return <label className={`exports-item-option ${checked ? 'is-selected' : ''}`} key={item.id}>
-                <input type="checkbox" checked={checked} onChange={(event) => toggleItem(item.id, event.target.checked)} />
-                <span className="exports-checkbox-mark">{checked && <IconCheck size={13} />}</span>
-                <span className="exports-item-copy"><strong>{handOverItemName(item, language)}</strong><span>SKU {item.sku}</span></span>
-              </label>;
+              const itemName = handOverItemName(item, language);
+              return (
+                <label className={`exports-item-option ${checked ? 'is-selected' : ''}`} key={item.id}>
+                  <input type="checkbox" checked={checked} onChange={(event) => toggleItem(item.id, event.target.checked)} />
+                  <span className="exports-checkbox-mark">{checked && <IconCheck size={13} />}</span>
+                  <span className="exports-item-copy">
+                    <strong title={itemName}>{itemName}</strong>
+                    <span title={`SKU ${item.sku}`}>SKU {item.sku}</span>
+                  </span>
+                </label>
+              );
             })}
           </div>
         )}

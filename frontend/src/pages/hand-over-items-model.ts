@@ -24,6 +24,17 @@ export function sortHandOverItemsBySku(items: readonly HandOverItemOption[]): Ha
   return [...items].sort(compareHandOverItemSku);
 }
 
+export function toggleHandOverItemSelection(
+  selectedItemIds: string[],
+  itemId: string,
+  checked: boolean,
+): string[] {
+  const alreadySelected = selectedItemIds.includes(itemId);
+  if (checked) return alreadySelected ? selectedItemIds : [...selectedItemIds, itemId];
+  if (!alreadySelected) return selectedItemIds;
+  return selectedItemIds.filter((selectedId) => selectedId !== itemId);
+}
+
 export function filterHandOverItems(items: readonly HandOverItemOption[], query: string): HandOverItemOption[] {
   const search = query.trim().toLocaleLowerCase();
   const sorted = sortHandOverItemsBySku(items);

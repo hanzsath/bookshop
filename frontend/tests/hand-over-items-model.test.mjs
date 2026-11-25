@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayHandOverQuantity, filterHandOverItems, handOverHeaders, handOverItemName, sortHandOverItemsBySku } from '../src/pages/hand-over-items-model.ts';
+import { displayHandOverQuantity, filterHandOverItems, handOverHeaders, handOverItemName, sortHandOverItemsBySku, toggleHandOverItemSelection } from '../src/pages/hand-over-items-model.ts';
 
 test('hand over fixed columns remain first and selected item names follow them', () => {
   assert.deepEqual(handOverHeaders([
@@ -62,4 +62,31 @@ test('duplicate and missing SKUs use deterministic item name and ID tie-breakers
     { id: 'missing-a', sku: '', nameEn: 'Apple' },
   ];
   assert.deepEqual(sortHandOverItemsBySku(items).map(({ id }) => id), ['same-b', 'same-z', 'missing-a', 'missing-z']);
+});
+
+test('selection changes do not affect canonical item order, including the last item and repeated toggles', () => {
+  const items = [
+    { id: 'last', sku: '47', nameEn: 'Last item', nameSi: null },
+    { id: 'first', sku: '01', nameEn: 'First item', nameSi: null },
+    { id: 'middle', sku: '10', nameEn: 'Middle item', nameSi: null },
+  ];
+  let selected = [];
+  selected = toggleHandOverItemSelection(selected, 'last', true);
+  selected = toggleHandOverItemSelection(selected, 'first', true);
+  const repeatedSelection = toggleHandOverItemSelection(selected, 'last', true);
+  assert.strictEqual(repeatedSelection, selected, 'repeated checked state is a no-op');
+  assert.deepEqual(selected, ['last', 'first']);
+  assert.deepEqual(filterHandOverItems(items, '').map(({ id }) => id), ['first', 'middle', 'last']);
+  selected = toggleHandOverItemSelection(selected, 'last', false);
+  assert.deepEqual(selected, ['first']);
+});
+
+test('selection helper supports Select All and Clear All without moving selected cards', () => {
+  const visibleItems = [
+    { id: '10', sku: '10', nameEn: 'Ten', nameSi: null },
+    { id: '02', sku: '02', nameEn: 'Two', nameSi: null },
+  ];
+  const selected = visibleItems.reduce((current, item) => toggleHandOverItemSelection(current, item.id, true), []);
+  assert.deepEqual(filterHandOverItems(visibleItems, '').map(({ id }) => id), ['02', '10']);
+  assert.deepEqual(toggleHandOverItemSelection(selected, '02', false).filter((id) => id !== '10'), []);
 });

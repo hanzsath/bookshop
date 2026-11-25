@@ -43,7 +43,7 @@ export type HandOverReport = {
   totals: { studentCount: number; quantities: Record<string, number> };
 };
 
-type SortableHandOverItem = { id: string; sku?: string | null; nameEn?: string };
+type SortableHandOverItem = { id: string; sku?: string | null; nameEn?: string | null };
 
 /** Natural SKU order, with empty values last and stable textual/name/ID tie-breakers. */
 export function compareHandOverItemSku(left: SortableHandOverItem, right: SortableHandOverItem): number {
