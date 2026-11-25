@@ -114,11 +114,19 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
   const pageWidth = doc.page.width - PAGE_MARGIN * 2;
   const logoX = PAGE_MARGIN;
   const logoY = 34;
-  const logoFitWidth = 88;
-  const logoFitHeight = 72;
-  const businessX = PAGE_MARGIN + 102;
-  const businessWidth = pageWidth - 102 - 145;
+  const logoFitWidth = 110;
+  const logoFitHeight = 90;
+  const businessX = PAGE_MARGIN + 122;
+  const businessWidth = pageWidth - 122 - 145;
   let businessY = 36;
+  const logoImage = data.logo
+    ? (doc as unknown as {
+      openImage: (source: Buffer) => { width: number; height: number };
+    }).openImage(data.logo.buffer)
+    : null;
+  const logoRenderedHeight = logoImage
+    ? Math.min(logoFitHeight, logoFitWidth * logoImage.height / logoImage.width)
+    : 0;
 
   if (data.logo) {
     doc.image(data.logo.buffer, logoX, logoY, {
@@ -169,7 +177,7 @@ function drawPageHeader(doc: PDFKit.PDFDocument, data: OtherInvoiceDocumentData)
       .text('VOID', titleX + 71, 71, { width: 69, align: 'center', lineBreak: false });
   }
 
-  const headerBottom = Math.max(logoY + logoFitHeight, businessY, 100);
+  const headerBottom = Math.max(logoY + logoRenderedHeight, businessY, 100);
   doc.moveTo(PAGE_MARGIN, headerBottom + 9)
     .lineTo(PAGE_MARGIN + pageWidth, headerBottom + 9)
     .strokeColor('#4f6bed').lineWidth(1.5).stroke();
@@ -275,7 +283,7 @@ function drawTableHeader(
   const height = 29;
   doc.roundedRect(left, y, width, height, 4).fill('#284b77');
   columns.forEach((column) => {
-    doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
+    doc.font('Helvetica-Bold').fontSize(10).fillColor('#ffffff')
       .text(column.label, column.x + 4, y + 9, {
         width: column.width - 8,
         align: column.align,

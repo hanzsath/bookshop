@@ -355,10 +355,17 @@ test('PDF branding preserves logo aspect ratio and larger header content paginat
   assert.ok(imageMatrix, 'the logo should be placed with a bounded fit transform');
   const renderedAspect = Number(imageMatrix[1]) / Number(imageMatrix[2]);
   assert.ok(Math.abs(renderedAspect - (48 / 32)) < 0.002, 'the logo keeps its source aspect ratio');
+  assert.ok(Math.abs(Number(imageMatrix[1]) - 110) < 0.02, 'the logo uses the enlarged 110 pt width bound');
+  assert.ok(Number(imageMatrix[2]) <= 90, 'the logo remains within the 90 pt height bound');
   assert.ok(pageTexts.length > 1, 'long header and item text should paginate safely');
   pageTexts.forEach((text, index) => {
     assert.ok(text.trim().length > 0, `page ${index + 1} contains report content`);
     assert.ok(text.includes(`Page ${index + 1} of ${pageTexts.length}`));
+  });
+  pageTexts.slice(1).forEach((text, index) => {
+    assert.ok(text.includes('SKU'), `continuation page ${index + 2} repeats the table headings`);
+    assert.ok(text.includes('Item Name'));
+    assert.ok(text.includes('Line total'));
   });
   assert.ok(pageTexts[0].includes('CUSTOMER / OUTLET'));
   assert.ok(pageTexts.some((text) => text.includes('Grand total')));
@@ -388,6 +395,11 @@ test('PDF applies the requested typography sizes and keeps signature labels in t
   assert.equal(pages.length, 1);
   assert.match(raw, /\/BaseFont \/Helvetica-Bold/, 'Latin business branding uses a proper bold face');
   assert.match(streams, /\/F\d+ 21\.5 Tf/, 'business name uses the requested size');
+  assert.equal(
+    [...streams.matchAll(/\/F\d+ 10 Tf/g)].length,
+    5,
+    'all five table headings use 10 pt',
+  );
   assert.match(streams, /\/F\d+ 11\.2 Tf/, 'business address and item description use the requested size');
   assert.match(streams, /\/F\d+ 11 Tf/, 'customer name is one point larger');
   assert.match(streams, /\/F\d+ 10\.2 Tf/, 'customer details and subtotal use the requested size');
