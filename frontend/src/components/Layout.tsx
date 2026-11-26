@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import RouteContent from './RouteContent';
 
 export default function Layout() {
   const [open, setOpen] = useState(true);
@@ -93,7 +94,9 @@ export default function Layout() {
 
         <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5 sm:py-6 lg:px-6 max-[374px]:px-3">
           <div className="mx-auto w-full max-w-[1600px]">
-            <Outlet />
+            <RouteContent routeKey={pathname}>
+              <Outlet />
+            </RouteContent>
           </div>
         </main>
       </div>

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { CompanyProvider, useCompany } from './lib/company';
@@ -8,28 +8,28 @@ import type { Permission } from './lib/permissions';
 import { ToastProvider } from './components/ui/Toast';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import AlertsPage from './pages/AlertsPage';
-import CompaniesPage from './pages/CompaniesPage';
-import StudentsPage from './pages/StudentsPage';
-import StudentCreatePage from './pages/StudentCreatePage';
-import StudentDetailPage from './pages/StudentDetailPage';
-import ItemsPage from './pages/ItemsPage';
-import StockPage from './pages/StockPage';
-import SalesPage from './pages/SalesPage';
-import NewSalePage from './pages/NewSalePage';
-import SaleEditPage from './pages/SaleEditPage';
-import BillPage from './pages/BillPage';
-import UsersPage from './pages/UsersPage';
-import PermissionsPage from './pages/PermissionsPage';
-import EmployeesPage from './pages/EmployeesPage';
-import ReportsPage from './pages/ReportsPage';
-import AuditPage from './pages/AuditPage';
-import SettingsPage from './pages/SettingsPage';
-import SalariesPage from './pages/SalariesPage';
-import AttendancePage from './pages/AttendancePage';
 import MaintenanceBoundary from './components/MaintenanceBoundary';
 
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const AlertsPage = lazy(() => import('./pages/AlertsPage'));
+const CompaniesPage = lazy(() => import('./pages/CompaniesPage'));
+const StudentsPage = lazy(() => import('./pages/StudentsPage'));
+const StudentCreatePage = lazy(() => import('./pages/StudentCreatePage'));
+const StudentDetailPage = lazy(() => import('./pages/StudentDetailPage'));
+const ItemsPage = lazy(() => import('./pages/ItemsPage'));
+const StockPage = lazy(() => import('./pages/StockPage'));
+const SalesPage = lazy(() => import('./pages/SalesPage'));
+const NewSalePage = lazy(() => import('./pages/NewSalePage'));
+const SaleEditPage = lazy(() => import('./pages/SaleEditPage'));
+const BillPage = lazy(() => import('./pages/BillPage'));
+const UsersPage = lazy(() => import('./pages/UsersPage'));
+const PermissionsPage = lazy(() => import('./pages/PermissionsPage'));
+const EmployeesPage = lazy(() => import('./pages/EmployeesPage'));
+const ReportsPage = lazy(() => import('./pages/ReportsPage'));
+const AuditPage = lazy(() => import('./pages/AuditPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const SalariesPage = lazy(() => import('./pages/SalariesPage'));
+const AttendancePage = lazy(() => import('./pages/AttendancePage'));
 const OtherInvoicesPage = lazy(() => import('./pages/OtherInvoicesPage'));
 const OtherInvoiceCreatePage = lazy(() => import('./pages/OtherInvoiceCreatePage'));
 const OtherInvoiceDetailPage = lazy(() => import('./pages/OtherInvoiceDetailPage'));
@@ -111,9 +111,7 @@ export default function App() {
               path="/other-invoices"
               element={
                 <PermissionOnly permission="other-invoices:view">
-                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoices...</div>}>
-                    <OtherInvoicesPage />
-                  </Suspense>
+                  <OtherInvoicesPage />
                 </PermissionOnly>
               }
             />
@@ -121,9 +119,7 @@ export default function App() {
               path="/other-invoices/new"
               element={
                 <PermissionOnly permission="other-invoices:create">
-                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice editor...</div>}>
-                    <OtherInvoiceCreatePage />
-                  </Suspense>
+                  <OtherInvoiceCreatePage />
                 </PermissionOnly>
               }
             />
@@ -131,9 +127,7 @@ export default function App() {
               path="/other-invoices/:id/edit"
               element={
                 <PermissionOnly permission="other-invoices:create">
-                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice editor...</div>}>
-                    <OtherInvoiceCreatePage />
-                  </Suspense>
+                  <OtherInvoiceCreatePage />
                 </PermissionOnly>
               }
             />
@@ -141,9 +135,7 @@ export default function App() {
               path="/other-invoices/:id"
               element={
                 <PermissionOnly permission="other-invoices:view">
-                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading invoice...</div>}>
-                    <OtherInvoiceDetailPage />
-                  </Suspense>
+                  <OtherInvoiceDetailPage />
                 </PermissionOnly>
               }
             />
@@ -159,9 +151,7 @@ export default function App() {
               path="/reports/item-sales-summary"
               element={
                 <AdminOnly>
-                  <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading item summary...</div>}>
-                    <ItemSalesSummaryPage />
-                  </Suspense>
+                  <ItemSalesSummaryPage />
                 </AdminOnly>
               }
             />
@@ -169,9 +159,7 @@ export default function App() {
               path="/exports"
               element={
                 <PermissionOnly permission="exports:create">
-                <Suspense fallback={<div className="p-8 text-sm text-slate-500">Loading exports...</div>}>
                   <ExportsPage />
-                </Suspense>
                 </PermissionOnly>
               }
             />

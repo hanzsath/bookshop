@@ -1,0 +1,128 @@
+.route-loading {
+  min-height: clamp(22rem, calc(100dvh - 8.5rem), 46rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.route-loading-heading {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.15rem 0 0.35rem;
+}
+
+.route-loading-bar,
+.route-loading-card,
+.route-loading-panel {
+  display: block;
+  border: 1px solid var(--color-border);
+  background: linear-gradient(100deg, var(--color-surface-muted) 20%, var(--color-surface) 42%, var(--color-surface-muted) 64%);
+  background-size: 220% 100%;
+  animation: route-loading-shimmer 1.4s ease-in-out infinite;
+}
+
+.route-loading-bar {
+  height: 0.7rem;
+  border: 0;
+  border-radius: 999px;
+}
+
+.route-loading-title {
+  width: min(17rem, 58vw);
+  height: 1.45rem;
+}
+
+.route-loading-description {
+  width: min(25rem, 76vw);
+}
+
+.route-loading-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.route-loading-card {
+  min-height: 6.25rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.route-loading-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  flex: 1;
+}
+
+.route-loading-panel {
+  min-height: 12rem;
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.route-load-error {
+  min-height: min(28rem, calc(100dvh - 9rem));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text-primary);
+}
+
+.route-load-error-icon {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  font-weight: 700;
+}
+
+.route-load-error h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.route-load-error p {
+  max-width: 42rem;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+@keyframes route-loading-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+
+@media (max-width: 767px) {
+  .route-loading-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .route-loading-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .route-loading-panel:nth-child(2) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-loading-bar,
+  .route-loading-card,
+  .route-loading-panel {
+    animation: none;
+  }
+}
