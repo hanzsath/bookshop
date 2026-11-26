@@ -9,6 +9,18 @@ export interface MaintenanceState {
   updatedAt: string;
 }
 
+export interface MaintenanceSettingReader {
+  appSetting: {
+    findUnique(args: { where: { key: string } }): Promise<{ value: unknown } | null>;
+  };
+}
+
+/** Read the setting through the supplied client; callers may pass a transaction client. */
+export async function readMaintenanceState(reader: MaintenanceSettingReader): Promise<MaintenanceState> {
+  const setting = await reader.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
+  return parseMaintenanceState(setting?.value);
+}
+
 export function parseMaintenanceState(value: unknown): MaintenanceState {
   if (value === undefined) {
     return {

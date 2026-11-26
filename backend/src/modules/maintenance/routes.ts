@@ -12,6 +12,7 @@ import {
   maintenancePublicStatus,
   maintenanceAuditChange,
   parseMaintenanceState,
+  readMaintenanceState,
 } from './maintenance-state.js';
 
 const router = Router();
@@ -25,8 +26,7 @@ export const MaintenanceUpdateSchema = z.object({
 });
 
 async function readState() {
-  const setting = await prisma.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
-  return parseMaintenanceState(setting?.value);
+  return readMaintenanceState(prisma);
 }
 
 // Safe public response: no actor IDs, timestamps, or settings metadata.
