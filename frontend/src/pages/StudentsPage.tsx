@@ -41,6 +41,8 @@ export default function StudentsPage() {
     if (previousCompanyId.current !== undefined && previousCompanyId.current !== active?.id) {
       setQ('');
       setOffset(0);
+      setStudents([]);
+      setTotal(0);
     }
 
     previousCompanyId.current = active?.id;
@@ -48,6 +50,7 @@ export default function StudentsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     if (!active) {
       setStudents([]);
@@ -74,7 +77,7 @@ export default function StudentsPage() {
           total: number;
           limit: number;
           offset: number;
-        }>(`/students?${params.toString()}`);
+        }>(`/students?${params.toString()}`, { signal: controller.signal });
 
         if (cancelled) return;
         const lastOffset = response.total === 0
@@ -87,7 +90,7 @@ export default function StudentsPage() {
         setStudents(response.items);
         setTotal(response.total);
       } catch (error: unknown) {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         setStudents([]);
         setTotal(0);
         toast.error(error instanceof Error ? error.message : 'Failed to load students');
@@ -99,6 +102,7 @@ export default function StudentsPage() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [q, active?.id, offset, pageSize]);
 

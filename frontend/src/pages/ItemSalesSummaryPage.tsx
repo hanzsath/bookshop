@@ -68,6 +68,7 @@ export default function ItemSalesSummaryPage() {
 
   useEffect(() => {
     const id = ++requestId.current;
+    const controller = new AbortController();
     if (!query) {
       setReport(null); setLoading(false);
       setError(preset === 'custom' ? 'Choose a valid start and end date.' : null);
@@ -75,18 +76,22 @@ export default function ItemSalesSummaryPage() {
     }
     const timer = window.setTimeout(() => {
       setLoading(true); setError(null);
-      api.get<SummaryResponse>(`/reports/item-sales-summary?${query}`)
+      api.get<SummaryResponse>(`/reports/item-sales-summary?${query}`, { signal: controller.signal })
         .then((result) => {
-          if (id !== requestId.current) return;
+          if (controller.signal.aborted || id !== requestId.current) return;
           setReport(result);
           if (companyIds === null) setCompanyOptions(result.companies);
         })
         .catch((failure: unknown) => {
+          if (controller.signal.aborted) return;
           if (id === requestId.current) { setReport(null); setError(failure instanceof Error ? failure.message : 'Unable to load the report.'); }
         })
-        .finally(() => { if (id === requestId.current) setLoading(false); });
+        .finally(() => { if (!controller.signal.aborted && id === requestId.current) setLoading(false); });
     }, 220);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, preset, refreshTick, companyIds]);
 
   async function exportFormat(format: 'xlsx' | 'pdf') {

@@ -113,6 +113,9 @@ export default function NewSalePage() {
   const [itemQuery, setItemQuery] = useState('');
   const itemSearchRequest = useRef(0);
   const itemPageRequest = useRef(false);
+  const itemPageAbort = useRef<AbortController | null>(null);
+  const studentSearchRequest = useRef(0);
+  const studentPageAbort = useRef<AbortController | null>(null);
 
   const [itemView, setItemView] = useState<'grid' | 'list'>('grid');
   const [itemsPerRow, setItemsPerRow] = useState<2 | 4 | 6 | 8>(4);
@@ -189,6 +192,7 @@ export default function NewSalePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const requestId = ++itemSearchRequest.current;
     const query = itemQuery.trim();
     const initialLoad = items.length === 0 && itemsTotal === 0;
@@ -201,8 +205,8 @@ export default function NewSalePage() {
       setItemsErrorMessage('');
       try {
         const path = buildItemCataloguePagePath(query, 0);
-        const result = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path);
-        if (!cancelled && requestId === itemSearchRequest.current) {
+        const result = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url, { signal: controller.signal }), path);
+        if (!cancelled && !controller.signal.aborted && requestId === itemSearchRequest.current) {
           setItems(result.items);
           setItemsTotal(result.total);
         }
@@ -224,6 +228,8 @@ export default function NewSalePage() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
+      itemPageAbort.current?.abort();
     };
   }, [itemQuery, catalogueReloadKey]);
 
@@ -233,13 +239,14 @@ export default function NewSalePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     async function loadPreferences() {
       try {
         const preferences = await api.get<{
           itemView: 'grid' | 'list';
           itemsPerRow: 2 | 4 | 6 | 8;
-        }>('/settings/preferences');
+        }>('/settings/preferences', { signal: controller.signal });
 
         if (!cancelled) {
           setItemView(preferences.itemView);
@@ -258,6 +265,7 @@ export default function NewSalePage() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -329,13 +337,16 @@ export default function NewSalePage() {
   // --------------------------------------------------
 
   useEffect(() => {
+    const requestId = ++studentSearchRequest.current;
+    const controller = new AbortController();
     const query = existingSearch.trim();
 
     if (mode !== 'existing' || !active || query.length === 0) {
       setExistingResults([]);
       setExistingResultTotal(0);
       setStudentSearchLoading(false);
-      return;
+      studentPageAbort.current?.abort();
+      return () => controller.abort();
     }
 
     let cancelled = false;
@@ -346,19 +357,20 @@ export default function NewSalePage() {
       try {
         const result = await api.get<{ items: Student[]; total: number }>(
           `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(query)}&limit=100&offset=0`,
+          { signal: controller.signal },
         );
 
-        if (!cancelled) {
+        if (!cancelled && requestId === studentSearchRequest.current) {
           setExistingResults(result.items);
           setExistingResultTotal(result.total);
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !controller.signal.aborted && requestId === studentSearchRequest.current) {
           setExistingResults([]);
           setExistingResultTotal(0);
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && requestId === studentSearchRequest.current) {
           setStudentSearchLoading(false);
         }
       }
@@ -367,25 +379,37 @@ export default function NewSalePage() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
+      studentPageAbort.current?.abort();
     };
   }, [existingSearch, mode, active?.id]);
 
   async function loadMoreStudents() {
     if (!active || studentSearchLoading || existingResults.length >= existingResultTotal) return;
     const searchAtRequest = existingSearch.trim();
+    const requestId = studentSearchRequest.current;
+    const controller = new AbortController();
+    studentPageAbort.current?.abort();
+    studentPageAbort.current = controller;
     setStudentSearchLoading(true);
     try {
       const result = await api.get<{ items: Student[]; total: number }>(
         `/students?companyId=${encodeURIComponent(active.id)}&q=${encodeURIComponent(searchAtRequest)}&limit=100&offset=${existingResults.length}`,
+        { signal: controller.signal },
       );
-      if (existingSearch.trim() === searchAtRequest) {
+      if (!controller.signal.aborted && requestId === studentSearchRequest.current && active.id && existingSearch.trim() === searchAtRequest) {
         setExistingResults((current) => [...current, ...result.items]);
         setExistingResultTotal(result.total);
       }
     } catch {
-      setErr('Unable to load more matching students. Try the search again.');
+      if (!controller.signal.aborted && requestId === studentSearchRequest.current) {
+        setErr('Unable to load more matching students. Try the search again.');
+      }
     } finally {
-      setStudentSearchLoading(false);
+      if (studentPageAbort.current === controller) {
+        studentPageAbort.current = null;
+        if (requestId === studentSearchRequest.current) setStudentSearchLoading(false);
+      }
     }
   }
 
@@ -419,20 +443,29 @@ export default function NewSalePage() {
   async function loadMoreItems() {
     if (itemPageRequest.current || items.length >= itemsTotal) return;
     itemPageRequest.current = true;
+    const requestId = itemSearchRequest.current;
+    const controller = new AbortController();
+    itemPageAbort.current?.abort();
+    itemPageAbort.current = controller;
     setItemsLoadingMore(true);
     try {
       const query = itemQuery.trim();
       const path = buildItemCataloguePagePath(query, items.length);
-      const page = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url), path);
-      if (query === itemQuery.trim()) {
+      const page = await requestItemCataloguePage<Item>((url) => api.get<unknown>(url, { signal: controller.signal }), path);
+      if (!controller.signal.aborted && requestId === itemSearchRequest.current && query === itemQuery.trim()) {
         setItems((current) => appendUniqueCatalogueItems(current, page.items));
         setItemsTotal(page.total);
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to load more catalogue items. Try again.');
+      if (!controller.signal.aborted && requestId === itemSearchRequest.current) {
+        toast.error(error instanceof Error ? error.message : 'Unable to load more catalogue items. Try again.');
+      }
     } finally {
-      itemPageRequest.current = false;
-      setItemsLoadingMore(false);
+      if (itemPageAbort.current === controller) {
+        itemPageAbort.current = null;
+        itemPageRequest.current = false;
+        setItemsLoadingMore(false);
+      }
     }
   }
 

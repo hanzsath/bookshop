@@ -1,5 +1,5 @@
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import './StockPage.css';
 import { useAuth } from '../lib/auth';
@@ -148,33 +148,43 @@ export default function StockPage() {
   const [historyFrom, setHistoryFrom] = useState('');
   const [historyTo, setHistoryTo] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
 
   const skuCollator = useMemo(
     () => new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }),
     [],
   );
 
-  async function load(): Promise<StockItem[] | null> {
+  async function load(signal?: AbortSignal): Promise<StockItem[] | null> {
     setLoadError(null);
     try {
-      const rows = await api.get<StockItem[]>('/stock');
+      const rows = await api.get<StockItem[]>('/stock', { signal });
+      if (signal?.aborted) return null;
       setItems(rows);
       setHistoryItem((current) =>
         current ? rows.find((item) => item.id === current.id) ?? current : null,
       );
       return rows;
     } catch (e: unknown) {
-      setLoadError(getStockError(e, 'Unable to load stock. Please try again.'));
+      if (!signal?.aborted) setLoadError(getStockError(e, 'Unable to load stock. Please try again.'));
       return null;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    load();
+    load(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => () => {
+    const controller = historyRequest.current;
+    historyRequest.current = null;
+    controller?.abort();
   }, []);
 
   // Filter locally so summary counts remain based on the full inventory.
@@ -205,6 +215,9 @@ export default function StockPage() {
 
   // Open history for one SKU
   async function openHistory(item: StockItem, resetFilters = true) {
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
     setHistoryItem(item);
     setMovements([]);
     setHistoryError(null);
@@ -215,8 +228,9 @@ export default function StockPage() {
       const rows = await loadStockMovementPages<StockMovement>((cursor) => {
         const params = new URLSearchParams({ itemId: item.id, limit: '500' });
         if (cursor) params.set('cursor', cursor);
-        return api.get<StockMovement[]>(`/stock/movements?${params.toString()}`);
+        return api.get<StockMovement[]>(`/stock/movements?${params.toString()}`, { signal: controller.signal });
       });
+      if (controller.signal.aborted) return;
       rows.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() -
@@ -224,11 +238,15 @@ export default function StockPage() {
       );
       setMovements(rows.filter(isStockHistoryMovement));
     } catch (e: unknown) {
+      if (controller.signal.aborted) return;
       setHistoryError(e instanceof Error && e.message
         ? e.message
         : getStockError(e, 'Unable to load movement history. Please try again.'));
     } finally {
-      setHistoryLoading(false);
+      if (historyRequest.current === controller) {
+        historyRequest.current = null;
+        setHistoryLoading(false);
+      }
     }
   }
 

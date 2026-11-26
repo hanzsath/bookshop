@@ -429,12 +429,13 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     const params = new URLSearchParams({ from, to, grouping });
     if (companyId) params.set('companyId', companyId);
 
     setLoading(true);
     setError(null);
-    api.get<OverviewResponse>(`/reports/overview?${params}`)
+    api.get<OverviewResponse>(`/reports/overview?${params}`, { signal: controller.signal })
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -449,11 +450,13 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [from, to, grouping, companyId, retryKey]);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     if (!detail) {
       setDetailData(null);
       setDetailLoading(false);
@@ -473,7 +476,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
 
     setDetailLoading(true);
     setDetailError(null);
-    api.get<OverviewDetailResponse>(`/reports/overview/drilldown?${params}`)
+    api.get<OverviewDetailResponse>(`/reports/overview/drilldown?${params}`, { signal: controller.signal })
       .then((result) => {
         if (!cancelled) setDetailData(result);
       })
@@ -488,6 +491,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [detail, companyId]);
 

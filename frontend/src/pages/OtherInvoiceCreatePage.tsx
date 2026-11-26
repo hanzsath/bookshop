@@ -156,6 +156,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     async function loadConfig() {
       if (isEditing) {
@@ -167,7 +168,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
       setConfigError(null);
 
       try {
-        const result = await api.get<OtherInvoiceConfig>('/other-invoices/config');
+        const result = await api.get<OtherInvoiceConfig>('/other-invoices/config', { signal: controller.signal });
         if (!cancelled) setConfig(result);
       } catch (reason: unknown) {
         if (!cancelled) {
@@ -184,11 +185,13 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     void loadConfig();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [configReloadKey, isEditing]);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     if (!id) {
       setEditLoading(false);
@@ -204,7 +207,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
 
     setEditLoading(true);
     setEditLoadError(null);
-    api.get<OtherInvoiceEditData>(`/other-invoices/${encodeURIComponent(id)}/edit`)
+    api.get<OtherInvoiceEditData>(`/other-invoices/${encodeURIComponent(id)}/edit`, { signal: controller.signal })
       .then((invoice) => {
         if (cancelled) return;
         setCustomerName(invoice.customerName ?? '');
@@ -251,11 +254,13 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [id]);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setItemsLoading(true);
     setItemsError(null);
 
@@ -266,6 +271,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
       try {
         const result = await api.get<OtherInvoiceItemOption[]>(
           `/other-invoices/items${suffix}`,
+          { signal: controller.signal },
         );
         if (!cancelled) {
           const reconcileMissingItems = refreshCartInventoryRef.current;
@@ -339,6 +345,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [itemQuery, itemsReloadKey, isEditing]);
 

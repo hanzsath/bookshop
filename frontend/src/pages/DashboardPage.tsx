@@ -116,20 +116,24 @@ function useDashboardRequest<T>(path: string, enabled: boolean, refresh: number)
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     if (!enabled) {
       setLoading(false);
       return () => { cancelled = true; };
     }
     setLoading(true);
     setError(false);
-    api.get<T>(path).then((value) => {
+    api.get<T>(path, { signal: controller.signal }).then((value) => {
       if (!cancelled) { setData(value); setLastUpdated(new Date()); }
     }).catch(() => {
       if (!cancelled) setError(true);
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [path, enabled, refresh]);
 
   return { data, loading, error, lastUpdated };

@@ -111,6 +111,7 @@ export default function OtherInvoicesPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     if (invalidDateRange) {
       setInvoices([]);
@@ -140,6 +141,7 @@ export default function OtherInvoicesPage() {
       try {
         const response = await api.get<OtherInvoiceListResponse>(
           `/other-invoices?${params.toString()}`,
+          { signal: controller.signal },
         );
 
         if (!cancelled) {
@@ -167,6 +169,7 @@ export default function OtherInvoicesPage() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [query, status, from, to, offset, pageSize, invalidDateRange, reloadKey]);
 

@@ -322,22 +322,24 @@ export default function ItemsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Item | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  async function loadItems() {
+  async function loadItems(signal?: AbortSignal) {
     setLoading(true);
     setLoadError(null);
 
     try {
-      const result = await api.get<Item[]>('/items?includeInactive=true');
-      setItems(Array.isArray(result) ? result : []);
+      const result = await api.get<Item[]>('/items?includeInactive=true', { signal });
+      if (!signal?.aborted) setItems(Array.isArray(result) ? result : []);
     } catch (error: unknown) {
-      setLoadError(errorMessage(error, 'Unable to load items.'));
+      if (!signal?.aborted) setLoadError(errorMessage(error, 'Unable to load items.'));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadItems();
+    const controller = new AbortController();
+    void loadItems(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

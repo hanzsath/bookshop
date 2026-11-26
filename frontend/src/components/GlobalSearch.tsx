@@ -126,6 +126,8 @@ export default function GlobalSearch() {
     setLoading(true);
     setSearchError(false);
 
+    const controller = new AbortController();
+
     if (!active?.id) {
       setResults({ sales: [] });
       setLoading(false);
@@ -142,20 +144,21 @@ export default function GlobalSearch() {
         params.set('companyId', active.id);
 
         const data = await api.get<SearchResults>(
-          `/search?${params.toString()}`
+          `/search?${params.toString()}`,
+          { signal: controller.signal },
         );
 
-        if (requestId !== requestIdRef.current) return;
+        if (controller.signal.aborted || requestId !== requestIdRef.current) return;
 
         setResults(data);
         setHighlight(0);
       } catch {
-        if (requestId !== requestIdRef.current) return;
+        if (controller.signal.aborted || requestId !== requestIdRef.current) return;
 
         setResults({ sales: [] });
         setSearchError(true);
       } finally {
-        if (requestId === requestIdRef.current) {
+        if (!controller.signal.aborted && requestId === requestIdRef.current) {
           setLoading(false);
         }
       }
@@ -163,6 +166,7 @@ export default function GlobalSearch() {
 
     return () => {
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [q, active?.id]);
 

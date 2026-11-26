@@ -306,10 +306,11 @@ export default function AuditPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
 
     async function loadUsers() {
       try {
-        const data = await api.get<AuditUser[]>('/audit/users');
+        const data = await api.get<AuditUser[]>('/audit/users', { signal: controller.signal });
 
         if (!cancelled) {
           setUsers(data);
@@ -324,6 +325,7 @@ export default function AuditPage() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -336,6 +338,7 @@ export default function AuditPage() {
     }
 
     let cancelled = false;
+    const controller = new AbortController();
 
     const timer = setTimeout(
       async () => {
@@ -354,7 +357,8 @@ export default function AuditPage() {
           params.set('offset', String(page * PAGE_SIZE));
 
           const response = await api.get<AuditResponse>(
-            `/audit?${params.toString()}`
+            `/audit?${params.toString()}`,
+            { signal: controller.signal },
           );
 
           if (!cancelled) {
@@ -377,6 +381,7 @@ export default function AuditPage() {
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [q, entityType, from, to, userId, page]);
 

@@ -13,28 +13,41 @@ export function useAlertsCount() {
   useEffect(() => {
     let cancelled = false;
     let serviceAvailability: ServiceAvailability = 'unknown';
+    let requestController: AbortController | null = null;
+
+    function cancelRequest() {
+      const controller = requestController;
+      requestController = null;
+      controller?.abort();
+    }
 
     function pauseForMaintenance() {
       serviceAvailability = 'maintenance';
       if (user?.role === 'superadmin') {
         void fetchCount();
       } else if (!cancelled) {
+        cancelRequest();
         setCount(0);
+        setLoading(false);
       }
     }
 
     async function fetchCount() {
-      if (serviceAvailability !== 'available' && user?.role !== 'superadmin') return;
+      if ((serviceAvailability !== 'available' && user?.role !== 'superadmin') || requestController) return;
+      const controller = new AbortController();
+      requestController = controller;
       try {
         const res = await api.get<{ items: unknown[]; count: number }>(
           '/alerts/low-stock',
+          { signal: controller.signal },
         );
-        if (!cancelled) setCount(res.count);
+        if (!cancelled && !controller.signal.aborted) setCount(res.count);
       } catch {
         // Silent fail — do not spam the console or block UI
-        if (!cancelled) setCount(0);
+        if (!cancelled && !controller.signal.aborted) setCount(0);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (requestController === controller) requestController = null;
+        if (!cancelled && !controller.signal.aborted) setLoading(false);
       }
     }
 
@@ -49,6 +62,7 @@ export function useAlertsCount() {
         user?.role === 'superadmin' && previousAvailability !== serviceAvailability) {
         void fetchCount();
       } else if (serviceAvailability !== 'available' && user?.role !== 'superadmin') {
+        cancelRequest();
         if (!cancelled) setCount(0);
         if (!cancelled) setLoading(false);
       }
@@ -72,6 +86,7 @@ export function useAlertsCount() {
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      cancelRequest();
       window.removeEventListener('bookshop:maintenance-status', onAvailability);
       window.removeEventListener('bookshop:maintenance', pauseForMaintenance);
     };

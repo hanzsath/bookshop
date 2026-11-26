@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
@@ -82,11 +82,21 @@ export default function SalesPage() {
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
   const [exportingSaleId, setExportingSaleId] = useState<string | null>(null);
+  const previousCompanyId = useRef<string | undefined>(undefined);
 
   const canVoid = active?.permissions?.includes('sales:void') ?? false;
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+
+    if (previousCompanyId.current !== undefined && previousCompanyId.current !== active?.id) {
+      setSales([]);
+      setTotal(0);
+      setCounts({ all: 0, completed: 0, void: 0 });
+      setCompletedValue(showCompletedSalesValue ? '0.00' : null);
+    }
+    previousCompanyId.current = active?.id;
 
     if (!active) {
       setSales([]);
@@ -107,7 +117,7 @@ export default function SalesPage() {
       offset: String(offset),
     });
 
-    void api.get<SalesListResponse | SaleListItem[]>(`/sales?${params.toString()}`)
+    void api.get<SalesListResponse | SaleListItem[]>(`/sales?${params.toString()}`, { signal: controller.signal })
       .then((response) => {
         if (cancelled) return;
         const isLegacyResponse = Array.isArray(response);
@@ -171,6 +181,7 @@ export default function SalesPage() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id, filter, offset, pageSize, reloadKey, showCompletedSalesValue]);
