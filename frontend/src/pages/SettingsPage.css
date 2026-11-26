@@ -6,6 +6,9 @@
 .settings-page textarea { min-height: 6rem; }
 .settings-page .form-label { font-size: var(--font-size-label); }
 .settings-page .form-hint { font-size: var(--font-size-helper); }
+.maintenance-duration-presets { display: flex; flex-wrap: wrap; gap: .5rem; }
+.maintenance-duration-presets button { min-height: var(--height-control); }
+.maintenance-duration-presets button[aria-pressed="true"] { border-color: var(--color-brand-primary); background: var(--color-brand-primary-soft); color: var(--color-brand-primary-text); }
 .settings-page .btn-primary,
 .settings-page .btn-secondary,
 .settings-page .btn-danger { min-height: var(--height-control); border-radius: var(--radius-control); }

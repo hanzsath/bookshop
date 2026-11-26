@@ -13,11 +13,18 @@ import {
   shouldShowAvailabilityScreen,
   type ServiceAvailability,
 } from '../lib/maintenance';
+import { serverClockOffset } from '../lib/maintenance-ui';
 import { useToast } from './ui/Toast';
 import MaintenancePage from '../pages/MaintenancePage';
 import { MaintenanceAccessContext } from './MaintenanceAccessContext';
 
-interface Status { enabled: boolean; message: string; enabledAt: string | null }
+interface Status {
+  enabled: boolean;
+  message: string;
+  enabledAt: string | null;
+  estimatedEndAt: string | null;
+  serverTime: string | null;
+}
 const DEFAULT_MESSAGE = 'We are carrying out scheduled maintenance. Please try again soon.';
 
 interface ApiFailure extends Error {
@@ -39,7 +46,14 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
   const availabilityRef = useRef<ServiceAvailability>('unknown');
   const toastErrorRef = useRef(toastError);
   const previousIdentityRef = useRef<string | null>(null);
-  const [status, setStatus] = useState<Status>({ enabled: false, message: DEFAULT_MESSAGE, enabledAt: null });
+  const [status, setStatus] = useState<Status>({
+    enabled: false,
+    message: DEFAULT_MESSAGE,
+    enabledAt: null,
+    estimatedEndAt: null,
+    serverTime: null,
+  });
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
   const [availability, setAvailability] = useState<ServiceAvailability>('unknown');
   const [statusLoaded, setStatusLoaded] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -58,12 +72,16 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
     const request = (async () => {
       try {
         const next = await api.get<Status>('/maintenance/status');
+        const clientReceivedAt = Date.now();
         const enabled = next.enabled === true;
         setStatus({
           enabled,
           message: next.message || DEFAULT_MESSAGE,
           enabledAt: typeof next.enabledAt === 'string' ? next.enabledAt : null,
+          estimatedEndAt: typeof next.estimatedEndAt === 'string' ? next.estimatedEndAt : null,
+          serverTime: typeof next.serverTime === 'string' ? next.serverTime : null,
         });
+        setServerClockOffsetMs(serverClockOffset(next.serverTime, clientReceivedAt));
         publishAvailability(enabled ? 'maintenance' : 'available');
         setStatusLoaded(true);
       } catch (error) {
@@ -207,6 +225,9 @@ export default function MaintenanceBoundary({ children }: { children: ReactNode 
         <MaintenancePage
           availability={screenAvailability}
           message={status.message}
+          enabledAt={status.enabledAt}
+          estimatedEndAt={status.estimatedEndAt}
+          serverClockOffsetMs={serverClockOffsetMs}
           onRetry={() => void retryStatus()}
           retrying={retrying}
           onGoToDashboard={user?.role === 'superadmin' ? goToDashboard : undefined}

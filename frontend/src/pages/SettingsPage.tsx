@@ -6,6 +6,10 @@ import PageHeader from '../components/ui/PageHeader';
 import { useToast } from '../components/ui/Toast';
 import { IconCheck } from '../components/icons';
 import Modal from '../components/ui/Modal';
+import {
+  MAINTENANCE_DURATION_PRESETS,
+  validateMaintenanceDurationInput,
+} from '../lib/maintenance-ui';
 import './SettingsPage.css';
 
 interface BusinessInfo {
@@ -39,6 +43,7 @@ interface MaintenanceSettings {
   enabled: boolean;
   message: string;
   enabledAt: string | null;
+  estimatedEndAt: string | null;
   updatedAt: string;
 }
 
@@ -63,6 +68,15 @@ const EMPTY_OTHER_INVOICE_SETTINGS: OtherInvoiceSettings = {
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
+}
+
+function formatMaintenanceDate(value: string | null) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  return new Intl.DateTimeFormat('en-LK', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Asia/Colombo',
+  }).format(new Date(value));
 }
 
 export default function SettingsPage() {
@@ -95,8 +109,11 @@ export default function SettingsPage() {
     enabled: false,
     message: 'We are carrying out scheduled maintenance. Please try again soon.',
     enabledAt: null,
+    estimatedEndAt: null,
     updatedAt: '',
   });
+  const [maintenanceDurationDraft, setMaintenanceDurationDraft] = useState('');
+  const [maintenanceDurationError, setMaintenanceDurationError] = useState('');
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [confirmMaintenanceEnable, setConfirmMaintenanceEnable] = useState(false);
@@ -116,6 +133,12 @@ export default function SettingsPage() {
 
   async function saveMaintenance(enabled: boolean, confirmed = false) {
     if (maintenanceSaving) return;
+    const duration = validateMaintenanceDurationInput(maintenanceDurationDraft);
+    if (!duration.valid) {
+      setMaintenanceDurationError(duration.message);
+      return;
+    }
+    setMaintenanceDurationError('');
     setMaintenanceSaving(true);
     const submittedMessage = maintenance.message.trim();
     try {
@@ -123,8 +146,10 @@ export default function SettingsPage() {
         enabled,
         message: submittedMessage,
         ...(confirmed ? { confirmed: true } : {}),
+        ...(enabled && duration.minutes !== null ? { durationMinutes: duration.minutes } : {}),
       });
       setMaintenance(saved);
+      setMaintenanceDurationDraft('');
       setConfirmMaintenanceEnable(false);
       toast.success(saved.enabled ? 'Maintenance mode enabled' : 'Maintenance mode disabled');
     } catch (error) {
@@ -398,7 +423,14 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{maintenance.enabled ? 'Maintenance is enabled' : 'Maintenance is disabled'}</p>
-                  <p className="mt-1 text-xs text-slate-500">{maintenance.enabledAt ? `Last enabled ${new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Colombo' }).format(new Date(maintenance.enabledAt))}` : 'Not enabled yet'}</p>
+                  <p className="mt-1 text-xs text-slate-500">{formatMaintenanceDate(maintenance.enabledAt) ? `Current period started ${formatMaintenanceDate(maintenance.enabledAt)}` : 'Not enabled yet'}</p>
+                  {maintenance.enabled && (
+                    <p className="mt-1 text-xs text-slate-600">
+                      {formatMaintenanceDate(maintenance.estimatedEndAt)
+                        ? `Estimated completion ${formatMaintenanceDate(maintenance.estimatedEndAt)} (Sri Lanka time)`
+                        : 'No estimated completion time is set'}
+                    </p>
+                  )}
                 </div>
                 <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800">
                   <input
@@ -425,10 +457,54 @@ export default function SettingsPage() {
                   onChange={(event) => setMaintenance((current) => ({ ...current, message: event.target.value }))}
                   placeholder="Tell users why access is temporarily restricted"
                 />
-                <p className="form-hint">Shown to normal users while maintenance is active. Maximum 500 characters.</p>
+                <p className="form-hint">Shown while maintenance is active. Maximum 500 characters.</p>
               </div>
+              <fieldset className="space-y-2">
+                <legend className="form-label">Estimated duration (optional)</legend>
+                <p className="form-hint">When enabling maintenance, leave this blank for no estimate. During active maintenance, a blank value keeps the current estimate.</p>
+                <div className="maintenance-duration-presets" aria-label="Maintenance duration presets">
+                  <button type="button" className="btn-secondary" aria-pressed={maintenanceDurationDraft === ''} onClick={() => { setMaintenanceDurationDraft(''); setMaintenanceDurationError(''); }}>
+                    {maintenance.enabled && maintenance.estimatedEndAt ? 'Keep current estimate' : 'No estimate'}
+                  </button>
+                  {MAINTENANCE_DURATION_PRESETS.map((minutes) => (
+                    <button
+                      key={minutes}
+                      type="button"
+                      className="btn-secondary"
+                      aria-pressed={maintenanceDurationDraft === String(minutes)}
+                      onClick={() => { setMaintenanceDurationDraft(String(minutes)); setMaintenanceDurationError(''); }}
+                    >
+                      {minutes < 60 ? `${minutes} minutes` : `${minutes} minutes (${minutes / 60} hour${minutes === 60 ? '' : 's'})`}
+                    </button>
+                  ))}
+                </div>
+                <div className="max-w-xs">
+                  <label htmlFor="maintenance-custom-duration" className="form-label">Custom duration in minutes</label>
+                  <input
+                    id="maintenance-custom-duration"
+                    className="form-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={5}
+                    max={1440}
+                    step={1}
+                    value={maintenanceDurationDraft}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const validation = validateMaintenanceDurationInput(value);
+                      setMaintenanceDurationDraft(value);
+                      setMaintenanceDurationError(validation.valid ? '' : validation.message);
+                    }}
+                    aria-invalid={Boolean(maintenanceDurationError)}
+                    aria-describedby="maintenance-duration-help maintenance-duration-error"
+                    placeholder="5–1440"
+                  />
+                  <p id="maintenance-duration-help" className="form-hint">Enter a whole number from 5 to 1440 minutes.</p>
+                  {maintenanceDurationError && <p id="maintenance-duration-error" className="mt-1 text-sm text-red-700" role="alert">{maintenanceDurationError}</p>}
+                </div>
+              </fieldset>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                <p className="text-xs text-slate-500">Superadmins retain access to Settings and all authorized system features.</p>
+                <p className="text-xs text-slate-500">Authorized superadmins can inspect permitted records during maintenance. Business changes remain blocked.</p>
                 <button type="button" className="btn-primary justify-center" disabled={maintenanceSaving || !maintenance.message.trim()} onClick={() => void saveMaintenance(maintenance.enabled, maintenance.enabled)}>
                   {maintenanceSaving ? 'Saving…' : 'Save maintenance settings'}
                 </button>
@@ -950,17 +1026,17 @@ export default function SettingsPage() {
       <Modal
         open={confirmMaintenanceEnable}
         onClose={() => setConfirmMaintenanceEnable(false)}
-        title="Enable maintenance mode?"
-        description="All non-superadmin users will lose access to business features until maintenance mode is disabled. Login, logout, health checks, and the existing read-only n8n report will remain available."
+        title="Confirm maintenance activation"
+        description="Before enabling maintenance, confirm that all users have finished their work and no business operations are currently running."
         closeDisabled={maintenanceSaving}
         footer={(
           <>
             <button type="button" className="btn-secondary" disabled={maintenanceSaving} onClick={() => setConfirmMaintenanceEnable(false)}>Cancel</button>
-            <button type="button" className="btn-primary" disabled={maintenanceSaving || !maintenance.message.trim()} onClick={() => void saveMaintenance(true, true)}>{maintenanceSaving ? 'Enabling…' : 'Confirm and enable'}</button>
+            <button type="button" className="btn-primary" disabled={maintenanceSaving || !maintenance.message.trim() || !validateMaintenanceDurationInput(maintenanceDurationDraft).valid} onClick={() => void saveMaintenance(true, true)}>{maintenanceSaving ? 'Enabling…' : 'Confirm and enable'}</button>
           </>
         )}
       >
-        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">You can disable maintenance from this Settings page at any time. Superadmin access remains available for recovery.</p>
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">This is an operational reminder only; it does not detect or stop requests that have already started or external writers.</p>
       </Modal>
     </div>
   );
