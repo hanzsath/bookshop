@@ -156,6 +156,16 @@ test('superadmin warning uses the shared accessible modal and exact warning copy
   assert.match(modal, /previousFocus\.focus\(\)/);
 });
 
+test('maintenance warning modal stacks above the full-screen maintenance boundary', async () => {
+  const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
+  const pageCss = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
+  const modal = await readFile(new URL('../src/components/ui/Modal.tsx', import.meta.url), 'utf8');
+  assert.match(page, /className="maintenance-warning-modal"/);
+  assert.match(page, /onClick=\{\(\) => \{ setAcknowledgementError\(''\); setWarningOpen\(true\); \}\}/);
+  assert.match(modal, /modal-root fixed inset-0 z-50[\s\S]*\$\{className\}/);
+  assert.match(pageCss, /\.modal-root\.maintenance-warning-modal\s*\{\s*z-index:\s*210\s*;\s*\}/);
+});
+
 test('application layout shows a persistent printable-safe maintenance banner with return action', async () => {
   const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
   const banner = await readFile(new URL('../src/components/MaintenanceBanner.tsx', import.meta.url), 'utf8');

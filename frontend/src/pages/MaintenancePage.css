@@ -9,6 +9,8 @@
   background: var(--color-page-background);
 }
 
+.modal-root.maintenance-warning-modal { z-index: 210; }
+
 .maintenance-card {
   width: min(100%, 48rem);
   overflow: hidden;

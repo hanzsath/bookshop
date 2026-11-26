@@ -192,6 +192,7 @@ export default function MaintenancePage({
       <Modal
         open={warningOpen}
         onClose={() => setWarningOpen(false)}
+        className="maintenance-warning-modal"
         title="Maintenance Warning"
         description="The system is currently under maintenance. You may inspect authorized records, but business data changes are temporarily disabled."
         size="sm"

@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { IconX } from '../icons';
 
 export default function Modal({
-  open, onClose, title, description, children, footer, size = 'md', closeDisabled = false,
+  open, onClose, title, description, children, footer, size = 'md', closeDisabled = false, className = '',
 }: {
   open: boolean;
   onClose: () => void;
@@ -12,6 +12,7 @@ export default function Modal({
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   closeDisabled?: boolean;
+  className?: string;
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -126,7 +127,7 @@ export default function Modal({
   const width = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-2xl' : size === 'xl' ? 'max-w-4xl' : 'max-w-md';
 
   return (
-    <div className="modal-root fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div className={`modal-root fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 ${className}`}>
       <div
         className={`modal-backdrop absolute inset-0 ${isClosing ? 'modal-backdrop-closing' : ''}`}
         onClick={() => !closeDisabled && onClose()}
