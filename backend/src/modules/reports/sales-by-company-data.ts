@@ -25,6 +25,36 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export interface CompanySalesAggregate {
+  salesCount: number;
+  itemsRevenue: number;
+  packingRevenue: number;
+  totalRevenue: number;
+  avgSaleValue: number;
+}
+
+export function summarizeCompanySales(
+  sales: Array<{ grandTotal: unknown; packingCharge: unknown; subtotal: unknown }>,
+): CompanySalesAggregate {
+  let itemsRevenue = 0;
+  let packingRevenue = 0;
+  let totalRevenue = 0;
+
+  for (const sale of sales) {
+    itemsRevenue += Number(sale.subtotal);
+    packingRevenue += Number(sale.packingCharge);
+    totalRevenue += Number(sale.grandTotal);
+  }
+
+  return {
+    salesCount: sales.length,
+    itemsRevenue: round2(itemsRevenue),
+    packingRevenue: round2(packingRevenue),
+    totalRevenue: round2(totalRevenue),
+    avgSaleValue: sales.length > 0 ? round2(totalRevenue / sales.length) : 0,
+  };
+}
+
 export async function getSalesByCompanyData(
   fromDate: Date,
   toDate: Date,
@@ -40,7 +70,6 @@ export async function getSalesByCompanyData(
           completedAt: { gte: fromDate, lte: toDate },
         },
         select: {
-          id: true,
           grandTotal: true,
           packingCharge: true,
           subtotal: true,
@@ -50,26 +79,13 @@ export async function getSalesByCompanyData(
   });
 
   const rows = companies.map((company) => {
-    const count = company.sales.length;
-    const revenue = company.sales.reduce(
-      (sum, sale) => sum + Number(sale.grandTotal), 0
-    );
-    const packing = company.sales.reduce(
-      (sum, sale) => sum + Number(sale.packingCharge), 0
-    );
-    const items = company.sales.reduce(
-      (sum, sale) => sum + Number(sale.subtotal), 0
-    );
+    const sales = summarizeCompanySales(company.sales);
 
     return {
       companyId: company.id,
       companyName: company.name,
       companyCode: company.code,
-      salesCount: count,
-      itemsRevenue: round2(items),
-      packingRevenue: round2(packing),
-      totalRevenue: round2(revenue),
-      avgSaleValue: count > 0 ? round2(revenue / count) : 0,
+      ...sales,
     };
   });
 

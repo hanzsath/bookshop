@@ -14,7 +14,7 @@ let companyAccess = true;
 
 const defaults = async () => [];
 const db: Record<string, any> = {};
-for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'auditLog', 'userCompany', 'company', 'otherInvoice', 'student', 'stockMovement']) {
+for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'auditLog', 'userCompany', 'company', 'otherInvoice', 'student', 'stockMovement', 'salaryEntry', 'expense']) {
   db[model] = new Proxy({}, { get: (_target, key: string) => db[`${model}.${String(key)}`] ?? defaults });
 }
 db.$queryRaw = async () => [];
@@ -354,6 +354,113 @@ test('report HTTP responses enforce role plus effective finance access for items
   const stockAllowed = await get('/reports/stock', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
   const stockAllowedBody = await stockAllowed.json() as any;
   assert.equal('stockValueAtCost' in stockAllowedBody.rows[0], true);
+});
+
+test('Profit Report preserves financial output and starts its four independent reads together', async () => {
+  const calls: string[] = [];
+  let saleItemArgs: any;
+  let activeReads = 0;
+  let maxConcurrentReads = 0;
+  const read = async <T>(name: string, execute: () => T): Promise<T> => {
+    calls.push(name);
+    activeReads += 1;
+    maxConcurrentReads = Math.max(maxConcurrentReads, activeReads);
+    try {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 2));
+      return execute();
+    } finally {
+      activeReads -= 1;
+    }
+  };
+  setMethod('saleItem.findMany', async (args: any) => {
+    saleItemArgs = args;
+    return read('saleItem.findMany', () => [
+      { quantity: 2, unitCost: '3.10', lineTotal: '8.00' },
+      { quantity: 1, unitCost: '4.25', lineTotal: '6.50' },
+    ]);
+  });
+  setMethod('sale.aggregate', async (args: any) => {
+    return read('sale.aggregate', () => {
+      assert.equal(args.where.status, 'completed');
+      return { _sum: { packingCharge: '1.75' }, _count: 2 };
+    });
+  });
+  setMethod('salaryEntry.aggregate', async (args: any) => {
+    return read('salaryEntry.aggregate', () => {
+      assert.equal(args.where.status, 'paid');
+      return { _sum: { amount: '2.00' }, _count: 1 };
+    });
+  });
+  setMethod('expense.aggregate', async (args: any) => {
+    return read('expense.aggregate', () => {
+      assert.equal(args.where.status, 'recorded');
+      return { _sum: { amount: '0.50' }, _count: 1 };
+    });
+  });
+
+  const response = await get('/reports/profit?from=2026-01-01&to=2026-01-31', {
+    'x-test-role': 'admin', 'x-test-finance': 'allow',
+  });
+  const body = await response.json() as any;
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(calls, ['saleItem.findMany', 'sale.aggregate', 'salaryEntry.aggregate', 'expense.aggregate']);
+  assert.equal(maxConcurrentReads, 4);
+  assert.deepEqual(saleItemArgs.select, { quantity: true, unitCost: true, lineTotal: true });
+  assert.equal('unitPrice' in saleItemArgs.select, false);
+  assert.equal(body.itemsRevenue, 14.5);
+  assert.equal(body.cogs, 10.45);
+  assert.equal(body.grossProfit, 4.05);
+  assert.equal(body.packingRevenue, 1.75);
+  assert.equal(body.salaryExpense, 2);
+  assert.equal(body.otherExpenses, 0.5);
+  assert.equal(body.operatingProfit, 3.3);
+  assert.equal(body.salesCount, 2);
+});
+
+test('Item Performance selects financial sale-item values only for financially authorized roles', async () => {
+  const saleItemFixture = [
+    { itemId: 'item-a', quantity: 2, lineTotal: '8.00', unitCost: '3.00', item: { id: 'item-a', sku: '01', nameEn: 'Book A', nameSi: 'පොත A' } },
+    { itemId: 'item-a', quantity: 1, lineTotal: '6.00', unitCost: '4.00', item: { id: 'item-a', sku: '01', nameEn: 'Book A', nameSi: 'පොත A' } },
+    { itemId: 'item-b', quantity: 4, lineTotal: '0.00', unitCost: '2.00', item: { id: 'item-b', sku: '02', nameEn: 'Book B', nameSi: 'පොත B' } },
+  ];
+  const selections: any[] = [];
+  setMethod('saleItem.findMany', async (args: any) => {
+    selections.push(args.select);
+    return saleItemFixture.map((row) => args.select.lineTotal
+      ? row
+      : { itemId: row.itemId, quantity: row.quantity, item: row.item });
+  });
+
+  const publicResponse = await get('/reports/items?from=2026-01-01&to=2026-01-31', {
+    'x-test-role': 'user', 'x-test-reports': 'allow', 'x-test-finance': 'allow',
+  });
+  const publicBody = await publicResponse.json() as any;
+  assert.equal(publicResponse.status, 200, JSON.stringify(publicBody));
+  assert.deepEqual(selections[0], {
+    itemId: true,
+    quantity: true,
+    item: { select: { sku: true, nameEn: true, nameSi: true } },
+  });
+  assert.deepEqual(publicBody.rows.map((row: any) => [row.itemId, row.quantity]), [['item-b', 4], ['item-a', 3]]);
+  assert.deepEqual(publicBody.totals, { quantity: 7 });
+  assert.equal('revenue' in publicBody.rows[0], false);
+  assert.equal('cost' in publicBody.rows[0], false);
+
+  const financeResponse = await get('/reports/items?from=2026-01-01&to=2026-01-31', {
+    'x-test-role': 'admin', 'x-test-reports': 'allow', 'x-test-finance': 'allow',
+  });
+  const financeBody = await financeResponse.json() as any;
+  assert.equal(financeResponse.status, 200, JSON.stringify(financeBody));
+  assert.deepEqual(selections[1], {
+    itemId: true,
+    quantity: true,
+    lineTotal: true,
+    unitCost: true,
+    item: { select: { sku: true, nameEn: true, nameSi: true } },
+  });
+  assert.deepEqual(financeBody.totals, { quantity: 7, revenue: 14, cost: 18, profit: -4 });
+  assert.equal(financeBody.rows[0].itemId, 'item-a');
+  assert.equal(financeBody.rows[0].profit, 4);
 });
 
 test.after(async () => {

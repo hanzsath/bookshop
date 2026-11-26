@@ -472,21 +472,47 @@ router.get(
     const companyIds = await getAccessibleCompanyIds(req);
 
     // Revenue & COGS from completed sales in assigned companies
-    const saleItems = await prisma.saleItem.findMany({
-      where: {
-        sale: {
+    const [saleItems, packingResult, salaryResult, expenseResult] = await Promise.all([
+      prisma.saleItem.findMany({
+        where: {
+          sale: {
+            companyId: companyIds ? { in: companyIds } : undefined,
+            status: 'completed',
+            completedAt: { gte: fromDate, lte: toDate },
+          },
+        },
+        select: {
+          quantity: true,
+          unitCost: true,
+          lineTotal: true,
+        },
+      }),
+      prisma.sale.aggregate({
+        where: {
           companyId: companyIds ? { in: companyIds } : undefined,
           status: 'completed',
           completedAt: { gte: fromDate, lte: toDate },
         },
-      },
-      select: {
-        quantity: true,
-        unitCost: true,
-        unitPrice: true,
-        lineTotal: true,
-      },
-    });
+        _sum: { packingCharge: true },
+        _count: true,
+      }),
+      prisma.salaryEntry.aggregate({
+        where: {
+          status: 'paid',
+          salaryPeriod: { gte: monthStart(fromDate), lte: toDate },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      prisma.expense.aggregate({
+        where: {
+          status: 'recorded',
+          expenseDate: { gte: fromDate, lte: toDate },
+        },
+        _sum: { amount: true },
+        _count: true,
+      }),
+    ]);
 
     let itemsRevenue = 0;
     let cogs = 0;
@@ -495,39 +521,11 @@ router.get(
       cogs += Number(si.unitCost) * si.quantity;
     }
 
-    // Packing revenue
-    const packingResult = await prisma.sale.aggregate({
-      where: {
-        companyId: companyIds ? { in: companyIds } : undefined,
-        status: 'completed',
-        completedAt: { gte: fromDate, lte: toDate },
-      },
-      _sum: { packingCharge: true },
-      _count: true,
-    });
     const packingRevenue = Number(packingResult._sum.packingCharge ?? 0);
     const salesCount = packingResult._count;
 
-    // Salary expenses (status = paid, in period by salary_period)
-    const salaryResult = await prisma.salaryEntry.aggregate({
-      where: {
-        status: 'paid',
-        salaryPeriod: { gte: monthStart(fromDate), lte: toDate },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
     const salaryExpense = Number(salaryResult._sum.amount ?? 0);
 
-    // Other expenses
-    const expenseResult = await prisma.expense.aggregate({
-      where: {
-        status: 'recorded',
-        expenseDate: { gte: fromDate, lte: toDate },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
     const otherExpenses = Number(expenseResult._sum.amount ?? 0);
 
     const grossProfit = round2(itemsRevenue - cogs);
@@ -566,6 +564,7 @@ router.get(
   asyncHandler(async (req: AuthRequest, res) => {
     const { fromDate, toDate } = parseRange(req.query.from as string, req.query.to as string);
     const companyIds = await getAccessibleCompanyIds(req);
+    const financeAuthorized = await canViewFinancials(req);
 
     const saleItems = await prisma.saleItem.findMany({
       where: {
@@ -575,10 +574,12 @@ router.get(
           completedAt: { gte: fromDate, lte: toDate },
         },
       },
-      include: {
+      select: {
+        itemId: true,
+        quantity: true,
+        ...(financeAuthorized ? { lineTotal: true, unitCost: true } : {}),
         item: {
           select: {
-            id: true,
             sku: true,
             nameEn: true,
             nameSi: true,
@@ -591,7 +592,8 @@ router.get(
     const map = new Map<
       string,
       {
-        item: { id: string; sku: string; nameEn: string; nameSi: string };
+        itemId: string;
+        item: { sku: string; nameEn: string; nameSi: string };
         quantity: number;
         revenue: number;
         cost: number;
@@ -600,57 +602,55 @@ router.get(
 
     for (const si of saleItems) {
       const existing = map.get(si.itemId);
-      const revenue = Number(si.lineTotal);
-      const cost = Number(si.unitCost) * si.quantity;
       if (existing) {
         existing.quantity += si.quantity;
-        existing.revenue += revenue;
-        existing.cost += cost;
+        if (financeAuthorized) {
+          existing.revenue += Number(si.lineTotal);
+          existing.cost += Number(si.unitCost) * si.quantity;
+        }
       } else {
         map.set(si.itemId, {
+          itemId: si.itemId,
           item: si.item,
           quantity: si.quantity,
-          revenue,
-          cost,
+          revenue: financeAuthorized ? Number(si.lineTotal) : 0,
+          cost: financeAuthorized ? Number(si.unitCost) * si.quantity : 0,
         });
       }
     }
 
-    const financeAuthorized = await canViewFinancials(req);
     const rows = Array.from(map.values())
       .map((r) => ({
-        itemId: r.item.id,
+        itemId: r.itemId,
         sku: r.item.sku,
         nameEn: r.item.nameEn,
         nameSi: r.item.nameSi,
         quantity: r.quantity,
-        revenue: round2(r.revenue),
-        cost: round2(r.cost),
-        profit: round2(r.revenue - r.cost),
-        marginPct: r.revenue > 0 ? round2(((r.revenue - r.cost) / r.revenue) * 100) : 0,
+        ...(financeAuthorized ? {
+          revenue: round2(r.revenue),
+          cost: round2(r.cost),
+          profit: round2(r.revenue - r.cost),
+          marginPct: r.revenue > 0 ? round2(((r.revenue - r.cost) / r.revenue) * 100) : 0,
+        } : {}),
       }))
-      .sort((a, b) => financeAuthorized ? b.revenue - a.revenue : b.quantity - a.quantity);
-
-    const totals = rows.reduce(
-      (acc, r) => ({
-        quantity: acc.quantity + r.quantity,
-        revenue: round2(acc.revenue + r.revenue),
-        cost: round2(acc.cost + r.cost),
-        profit: round2(acc.profit + r.profit),
-      }),
-      { quantity: 0, revenue: 0, cost: 0, profit: 0 }
-    );
-
-    const responseRows = financeAuthorized
-      ? rows
-      : rows.map(({ revenue: _revenue, cost: _cost, profit: _profit, marginPct: _marginPct, ...row }) => row);
+      .sort((a, b) => financeAuthorized
+        ? (b.revenue ?? 0) - (a.revenue ?? 0)
+        : b.quantity - a.quantity);
 
     const responseTotals = financeAuthorized
-      ? totals
-      : { quantity: totals.quantity };
+      ? rows.reduce(
+          (acc, r) => ({
+            quantity: acc.quantity + r.quantity,
+            revenue: round2(acc.revenue + (r.revenue ?? 0)),
+            cost: round2(acc.cost + (r.cost ?? 0)),
+            profit: round2(acc.profit + (r.profit ?? 0)),
+          }),
+          { quantity: 0, revenue: 0, cost: 0, profit: 0 },
+        )
+      : { quantity: rows.reduce((sum, row) => sum + row.quantity, 0) };
 
     res.json({
-      rows: responseRows,
+      rows,
       totals: responseTotals,
       from: req.query.from,
       to: req.query.to,
