@@ -73,7 +73,7 @@ export function serializeOverviewItems(
     nameEn: item.nameEn,
     nameSi: item.nameSi,
     quantity: item.quantity,
-    revenue: round2(item.revenue),
+    ...(canViewFinancials ? { revenue: round2(item.revenue) } : {}),
     ...(canViewFinancials
       ? {
           cost: round2(item.cost),
@@ -246,13 +246,15 @@ export async function getOverviewData(options: OverviewDataOptions) {
   const topItems = serializeOverviewItems(itemAggregates, canViewFinancials);
 
   if (!canViewFinancials) {
+    const publicCompanies = companyRows.map(({ itemsRevenue: _itemsRevenue, packingRevenue: _packingRevenue, totalRevenue: _totalRevenue, ...company }) => company);
+    const publicRevenueTrend = revenueTrend.map(({ itemsRevenue: _itemsRevenue, packingRevenue: _packingRevenue, totalRevenue: _totalRevenue, ...trend }) => trend);
     return {
       grouping,
       selectedCompanyId: selectedCompanyId ?? null,
       canViewFinancials: false,
-      companies: companyRows,
-      totals: { ...totals, itemsSold },
-      revenueTrend,
+      companies: publicCompanies,
+      totals: { salesCount: totals.salesCount, itemsSold },
+      revenueTrend: publicRevenueTrend,
       topItems,
     };
   }

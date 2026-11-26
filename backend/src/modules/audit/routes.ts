@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import { prisma } from '../../config/database.js';
 import { authenticate } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import type { AuthRequest } from '../../middleware/authenticate.js';
+import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
+import { stripFinancialAuditDetails } from '../../lib/financial-response.js';
 import { validate } from '../../middleware/validate.js';
 import { AuditQuerySchema } from './audit-rules.js';
 
@@ -13,7 +15,7 @@ router.get(
   '/',
   authorize('audit:view'),
   validate(AuditQuerySchema, 'query'),
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: AuthRequest, res) => {
     const { q, action, userId, entityType, from, to, limit, offset } = req.query as any;
 
     const where: any = {};
@@ -56,7 +58,15 @@ router.get(
       prisma.auditLog.count({ where }),
     ]);
 
-    res.json({ items, total, limit, offset });
+    const financeAllowed = (await checkGlobalPermission(req.user!.id, req.user!.role, 'finance:view')).allowed
+      && (req.user!.role === 'superadmin' || req.user!.role === 'admin');
+    res.json({
+      items: financeAllowed ? items : items.map((entry) => ({
+        ...entry,
+        details: stripFinancialAuditDetails(entry.details),
+      })),
+      total, limit, offset,
+    });
   })
 );
 

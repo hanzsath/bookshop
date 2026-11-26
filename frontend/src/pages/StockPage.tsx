@@ -28,8 +28,8 @@ interface StockItem {
   sku: string;
   nameEn: string;
   nameSi: string;
-  costPrice: string;
-  sellingPrice: string;
+  costPrice?: string;
+  sellingPrice?: string;
   inventory?: {
     quantity: number;
     lowStockThreshold: number;

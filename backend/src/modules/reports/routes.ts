@@ -26,6 +26,8 @@ import { getItemSalesSummary } from './item-sales-summary-service.js';
 import { renderItemSalesSummaryExcel } from './item-sales-summary-excel.js';
 import { itemSummaryFilename, renderItemSalesSummaryPdf } from './item-sales-summary-pdf.js';
 import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
+import { mayExposeReportFinancials } from '../../lib/financial-response.js';
+import type { NextFunction, Response } from 'express';
 
 const router = Router();
 router.use(authenticate);
@@ -146,7 +148,14 @@ async function canViewFinancials(req: AuthRequest): Promise<boolean> {
     req.user!.role,
     'finance:view',
   );
-  return decision.allowed;
+  return mayExposeReportFinancials(req.user!.role, decision.allowed);
+}
+
+function requireAdministrativeReportRole(req: AuthRequest, res: Response, next: NextFunction) {
+  if (req.user?.role !== 'superadmin' && req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'You do not have permission to access financial reports.' });
+  }
+  return next();
 }
 
 const DRILLDOWN_LIMIT = 250;
@@ -272,7 +281,7 @@ router.get(
 
     const financeAllowed = await canViewFinancials(req);
     if (
-      (query.type === 'salary' ||
+      (query.type === 'revenue' || query.type === 'packing' || query.type === 'salary' ||
         query.type === 'expense' ||
         query.type === 'cogs' ||
         query.type === 'profit') &&
@@ -397,8 +406,7 @@ router.get(
       take: DRILLDOWN_LIMIT + 1,
       select: {
         quantity: true,
-        unitPrice: true,
-        lineTotal: true,
+        ...(financeAllowed ? { unitPrice: true, lineTotal: true } : {}),
         ...(financeAllowed ? { unitCost: true } : {}),
         sale: {
           select: {
@@ -417,6 +425,7 @@ router.get(
       rows: rows.slice(0, DRILLDOWN_LIMIT),
       truncated: rows.length > DRILLDOWN_LIMIT,
       unallocated: false,
+      canViewFinancials: financeAllowed,
     });
   }),
 );
@@ -438,7 +447,15 @@ router.get(
       toDate,
       companyIds
     );
-
+    const financial = await canViewFinancials(req);
+    if (!financial) {
+      return res.json({
+        rows: result.rows.map(({ itemsRevenue: _items, packingRevenue: _packing, totalRevenue: _total, avgSaleValue: _average, ...row }) => row),
+        totals: { salesCount: result.totals.salesCount },
+        from: req.query.from,
+        to: req.query.to,
+      });
+    }
     res.json({ ...result, from: req.query.from, to: req.query.to });
   })
 );
@@ -599,6 +616,7 @@ router.get(
       }
     }
 
+    const financeAuthorized = await canViewFinancials(req);
     const rows = Array.from(map.values())
       .map((r) => ({
         itemId: r.item.id,
@@ -611,7 +629,7 @@ router.get(
         profit: round2(r.revenue - r.cost),
         marginPct: r.revenue > 0 ? round2(((r.revenue - r.cost) / r.revenue) * 100) : 0,
       }))
-      .sort((a, b) => b.revenue - a.revenue);
+      .sort((a, b) => financeAuthorized ? b.revenue - a.revenue : b.quantity - a.quantity);
 
     const totals = rows.reduce(
       (acc, r) => ({
@@ -623,16 +641,13 @@ router.get(
       { quantity: 0, revenue: 0, cost: 0, profit: 0 }
     );
 
-    const canViewFinancials =
-      req.user?.role === 'superadmin' || req.user?.role === 'admin';
-
-    const responseRows = canViewFinancials
+    const responseRows = financeAuthorized
       ? rows
-      : rows.map(({ cost, profit, marginPct, ...row }) => row);
+      : rows.map(({ revenue: _revenue, cost: _cost, profit: _profit, marginPct: _marginPct, ...row }) => row);
 
-    const responseTotals = canViewFinancials
+    const responseTotals = financeAuthorized
       ? totals
-      : { quantity: totals.quantity, revenue: totals.revenue };
+      : { quantity: totals.quantity };
 
     res.json({
       rows: responseRows,
@@ -651,10 +666,15 @@ router.get(
   authorize('reports:view'),
   asyncHandler(async (req, res) => {
     const filter = (req.query.filter as string) || 'all'; // all | low | out | ok
+    const includeFinancials = await canViewFinancials(req);
 
     const items = await prisma.item.findMany({
       where: { isActive: true },
-      include: { inventory: true },
+      select: {
+        id: true, sku: true, nameEn: true, nameSi: true,
+        ...(includeFinancials ? { costPrice: true, sellingPrice: true } : {}),
+        inventory: { select: { quantity: true, lowStockThreshold: true } },
+      },
       orderBy: { nameSi: 'asc' },
     });
 
@@ -668,12 +688,14 @@ router.get(
           sku: it.sku,
           nameEn: it.nameEn,
           nameSi: it.nameSi,
-          costPrice: Number(it.costPrice),
-          sellingPrice: Number(it.sellingPrice),
           quantity: qty,
           lowStockThreshold: threshold,
-          stockValueAtCost: round2(qty * Number(it.costPrice)),
-          stockValueAtSelling: round2(qty * Number(it.sellingPrice)),
+          ...(includeFinancials ? {
+            costPrice: Number(it.costPrice),
+            sellingPrice: Number(it.sellingPrice),
+            stockValueAtCost: round2(qty * Number(it.costPrice)),
+            stockValueAtSelling: round2(qty * Number(it.sellingPrice)),
+          } : {}),
           status,
         };
       })
@@ -683,10 +705,12 @@ router.get(
       (acc, r) => ({
         itemCount: acc.itemCount + 1,
         quantity: acc.quantity + r.quantity,
-        stockValueAtCost: round2(acc.stockValueAtCost + r.stockValueAtCost),
-        stockValueAtSelling: round2(acc.stockValueAtSelling + r.stockValueAtSelling),
+        ...(includeFinancials ? {
+          stockValueAtCost: round2((acc.stockValueAtCost ?? 0) + (r.stockValueAtCost ?? 0)),
+          stockValueAtSelling: round2((acc.stockValueAtSelling ?? 0) + (r.stockValueAtSelling ?? 0)),
+        } : {}),
       }),
-      { itemCount: 0, quantity: 0, stockValueAtCost: 0, stockValueAtSelling: 0 }
+      { itemCount: 0, quantity: 0, ...(includeFinancials ? { stockValueAtCost: 0, stockValueAtSelling: 0 } : {}) }
     );
 
     res.json({ rows, totals, filter });
@@ -760,6 +784,7 @@ router.get(
 // ============================================================
 router.get(
   '/export/items',
+  requireAdministrativeReportRole,
   authorize('finance:view'),
   reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
@@ -795,6 +820,8 @@ router.get(
 router.get(
   '/export/sales/:companyId',
   authorize('reports:view'),
+  requireAdministrativeReportRole,
+  authorize('finance:view'),
   reportExportConcurrencyLimit,
   validate(ExportCompanyParamsSchema, 'params'),
   validate(ExportRangeSchema, 'query'),
@@ -846,6 +873,8 @@ router.get(
 router.get(
   '/export/sales-by-company/pdf',
   authorize('reports:view'),
+  requireAdministrativeReportRole,
+  authorize('finance:view'),
   reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {
@@ -878,6 +907,8 @@ router.get(
 router.get(
   '/export/sales-by-company/excel',
   authorize('reports:view'),
+  requireAdministrativeReportRole,
+  authorize('finance:view'),
   reportExportConcurrencyLimit,
   validate(ExportRangeSchema, 'query'),
   asyncHandler(async (req: AuthRequest, res, next) => {

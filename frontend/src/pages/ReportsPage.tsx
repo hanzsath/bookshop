@@ -33,18 +33,18 @@ interface SalesByCompanyRow {
   companyName: string;
   companyCode: string;
   salesCount: number;
-  itemsRevenue: number;
-  packingRevenue: number;
-  totalRevenue: number;
+  itemsRevenue?: number;
+  packingRevenue?: number;
+  totalRevenue?: number;
 }
 
 interface SalesResponse {
   rows: SalesByCompanyRow[];
   totals: {
     salesCount: number;
-    itemsRevenue: number;
-    packingRevenue: number;
-    totalRevenue: number;
+    itemsRevenue?: number;
+    packingRevenue?: number;
+    totalRevenue?: number;
   };
 }
 
@@ -67,7 +67,7 @@ interface ItemRow {
   nameEn: string;
   nameSi: string;
   quantity: number;
-  revenue: number;
+  revenue?: number;
   cost?: number;
   profit?: number;
 }
@@ -76,7 +76,7 @@ interface ItemsResponse {
   rows: ItemRow[];
   totals: {
     quantity: number;
-    revenue: number;
+    revenue?: number;
     cost?: number;
     profit?: number;
   };
@@ -87,17 +87,17 @@ interface OverviewCompany {
   companyName: string;
   companyCode: string;
   salesCount: number;
-  itemsRevenue: number;
-  packingRevenue: number;
-  totalRevenue: number;
+  itemsRevenue?: number;
+  packingRevenue?: number;
+  totalRevenue?: number;
 }
 
 interface OverviewTrend {
   period: string;
   salesCount?: number;
-  itemsRevenue: number;
-  packingRevenue: number;
-  totalRevenue: number;
+  itemsRevenue?: number;
+  packingRevenue?: number;
+  totalRevenue?: number;
   financialItemsRevenue?: number;
   cogs?: number;
   salaryExpense?: number;
@@ -166,6 +166,7 @@ interface OverviewDetailResponse {
   rows: OverviewDetailRow[];
   truncated: boolean;
   unallocated: boolean;
+  canViewFinancials?: boolean;
   financial?: OverviewResponse['financial'];
 }
 
@@ -256,7 +257,7 @@ async function downloadFile(
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const canViewProfit = hasPermission(user, 'finance:view');
+  const canViewProfit = (user?.role === 'superadmin' || user?.role === 'admin') && hasPermission(user, 'finance:view');
   const [tab, setTab] = useState<Tab>('overview');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
@@ -411,7 +412,7 @@ export default function ReportsPage() {
 function OverviewTab({ from, to }: { from: string; to: string }) {
   const [companyId, setCompanyId] = useState('');
   const [grouping, setGrouping] = useState<OverviewGrouping>('day');
-  const [itemSort, setItemSort] = useState<ItemSort>('revenue');
+  const [itemSort, setItemSort] = useState<ItemSort>('quantity');
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -503,7 +504,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
     return [...data.topItems].sort((a, b) => {
       if (itemSort === 'quantity') return b.quantity - a.quantity;
       if (itemSort === 'profit') return (b.profit ?? Number.NEGATIVE_INFINITY) - (a.profit ?? Number.NEGATIVE_INFINITY);
-      return b.revenue - a.revenue;
+      return (b.revenue ?? 0) - (a.revenue ?? 0);
     }).slice(0, 5);
   }, [data, itemSort]);
 
@@ -515,14 +516,14 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
 
   const selectedCompany = data.companies.find((company) => company.companyId === companyId);
   const financial = data.financial;
-  const itemsRevenue = financial?.itemsRevenue ?? data.totals.itemsRevenue;
+  const itemsRevenue = financial?.itemsRevenue ?? data.totals.itemsRevenue ?? 0;
   const topItemMax = Math.max(
     0,
     ...filteredItems.map((item) =>
-      Math.abs(itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue),
+      Math.abs(itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue ?? 0),
     ),
   );
-  const maxCompanyRevenue = Math.max(0, ...data.companies.map((company) => company.totalRevenue));
+  const maxCompanyRevenue = Math.max(0, ...data.companies.map((company) => company.totalRevenue ?? 0));
   const maxFinancialValue = financial
     ? Math.max(
         1,
@@ -600,8 +601,11 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
       )}
 
       <div className={`reports-summary-grid overview-summary-grid ${financial ? 'has-financials' : ''}`}>
+        <SummaryCard label="Completed sales" value={data.totals.salesCount.toLocaleString()} accent="slate" icon={<IconReceipt size={17} />} />
+        <SummaryCard label="Items sold" value={data.totals.itemsSold.toLocaleString()} accent="indigo" icon={<IconBox size={17} />} />
+        {data.canViewFinancials && <>
         <button type="button" className="overview-metric-button" onClick={() => openDetail('revenue')}>
-          <SummaryCard label="Total revenue" value={money(data.totals.totalRevenue)} accent="green" icon={<IconTrendUp size={17} />} />
+          <SummaryCard label="Total revenue" value={money(data.totals.totalRevenue ?? 0)} accent="green" icon={<IconTrendUp size={17} />} />
         </button>
         {financial && (
           <button
@@ -613,13 +617,10 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
             <SummaryCard label="Operating profit" value={financial.operatingProfit == null ? 'Unallocated' : money(financial.operatingProfit)} accent={financial.operatingProfit == null ? 'slate' : financial.operatingProfit >= 0 ? 'green' : 'red'} icon={<IconTrendUp size={17} />} />
           </button>
         )}
-        <button type="button" className="overview-metric-button" onClick={() => openDetail('revenue')}>
-          <SummaryCard label="Completed sales" value={data.totals.salesCount.toLocaleString()} accent="slate" icon={<IconReceipt size={17} />} />
-        </button>
-        <SummaryCard label="Items sold" value={data.totals.itemsSold.toLocaleString()} accent="indigo" icon={<IconBox size={17} />} />
         <button type="button" className="overview-metric-button" onClick={() => openDetail('packing')}>
-          <SummaryCard label="Packing revenue" value={money(data.totals.packingRevenue)} accent="amber" />
+          <SummaryCard label="Packing revenue" value={money(data.totals.packingRevenue ?? 0)} accent="amber" />
         </button>
+        </>}
         {financial && (
           <SummaryCard
             label={selectedCompany ? 'Unallocated expenses' : 'Total expenses'}
@@ -650,7 +651,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
             {data.companies.map((company) => {
               const isSelected = company.companyId === companyId;
               const width = maxCompanyRevenue > 0
-                ? (company.totalRevenue / maxCompanyRevenue) * 100
+                ? ((company.totalRevenue ?? 0) / maxCompanyRevenue) * 100
                 : 0;
               return (
                 <button
@@ -668,11 +669,11 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
                     <span className="overview-company-bar"><span style={{ width: `${width}%` }} /></span>
                     <span className="overview-company-stats">
                       <span>{company.salesCount.toLocaleString()} sales</span>
-                      <span>Items {money(company.itemsRevenue)}</span>
-                      <span>Packing {money(company.packingRevenue)}</span>
+                      {data.canViewFinancials && <><span>Items {money(company.itemsRevenue ?? 0)}</span>
+                      <span>Packing {money(company.packingRevenue ?? 0)}</span></>}
                     </span>
                   </span>
-                  <strong className="overview-company-total">{money(company.totalRevenue)}</strong>
+                  {data.canViewFinancials && <strong className="overview-company-total">{money(company.totalRevenue ?? 0)}</strong>}
                 </button>
               );
             })}
@@ -681,7 +682,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
       </section>
 
       <div className="overview-chart-grid">
-        <section className="card reports-chart-card" aria-labelledby="overview-revenue-trend-title">
+        {data.canViewFinancials && <section className="card reports-chart-card" aria-labelledby="overview-revenue-trend-title">
           <div className="reports-card-heading">
             <div>
               <h2 id="overview-revenue-trend-title">Revenue trend</h2>
@@ -697,7 +698,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
             formatValue={money}
             onSelect={(range) => openDetail('revenue', range)}
           />
-        </section>
+        </section>}
 
         {financial && (
           <section className="card reports-chart-card overview-financial-chart" aria-labelledby="overview-financial-chart-title">
@@ -770,7 +771,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
             <label className="reports-chart-select">
               <span className="sr-only">Rank items by</span>
               <select value={itemSort} onChange={(event) => setItemSort(event.target.value as ItemSort)}>
-                <option value="revenue">Revenue</option>
+                {data.canViewFinancials && <option value="revenue">Revenue</option>}
                 <option value="quantity">Quantity sold</option>
                 {financial && <option value="profit">Profit</option>}
               </select>
@@ -781,7 +782,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
           ) : (
             <div className="overview-top-item-list">
               {filteredItems.map((item, index) => {
-                const metric = itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue;
+                const metric = itemSort === 'quantity' ? item.quantity : itemSort === 'profit' ? item.profit ?? 0 : item.revenue ?? 0;
                 const width = topItemMax > 0 ? Math.max(Math.abs(metric) / topItemMax * 100, metric ? 2 : 0) : 0;
                 const value = itemSort === 'quantity' ? `${item.quantity.toLocaleString()} units` : money(metric);
                 return (
@@ -797,7 +798,7 @@ function OverviewTab({ from, to }: { from: string; to: string }) {
                       <small>
                         {item.nameEn} · {item.sku}
                         {itemSort === 'revenue' && itemsRevenue > 0
-                          ? ` · ${(item.revenue / itemsRevenue * 100).toFixed(1)}% of item revenue`
+                          ? ` · ${((item.revenue ?? 0) / itemsRevenue * 100).toFixed(1)}% of item revenue`
                           : ''}
                       </small>
                       <span className="overview-item-track"><span style={{ width: `${width}%` }} /></span>
@@ -1073,7 +1074,8 @@ function OverviewDetailContent({ detail }: { detail: OverviewDetailResponse }) {
                 </>
               ) : (
                 <>
-                  <th>Item</th><th>Sale</th><th>Date</th><th>Company</th><th className="table-num">Qty</th><th className="table-num">Revenue</th>
+                  <th>Item</th><th>Sale</th><th>Date</th><th>Company</th><th className="table-num">Qty</th>
+                  {detail.canViewFinancials && <th className="table-num">Revenue</th>}
                   {detail.rows.some((row) => row.unitCost != null) && <th className="table-num">Cost</th>}
                 </>
               )}
@@ -1112,7 +1114,7 @@ function OverviewDetailContent({ detail }: { detail: OverviewDetailResponse }) {
                     <td>{row.completedAt ? new Date(row.completedAt).toLocaleString() : '—'}</td>
                     <td>{row.company?.name}</td>
                     <td className="table-num">{row.quantity?.toLocaleString()}</td>
-                    <td className="table-num">{money(Number(row.lineTotal ?? 0))}</td>
+                    {detail.canViewFinancials && <td className="table-num">{money(Number(row.lineTotal ?? 0))}</td>}
                     {detail.rows.some((entry) => entry.unitCost != null) && <td className="table-num">{row.unitCost == null ? '—' : money(Number(row.unitCost) * (row.quantity ?? 0))}</td>}
                   </>
                 )}
@@ -1131,6 +1133,8 @@ function OverviewDetailContent({ detail }: { detail: OverviewDetailResponse }) {
 // ============================================================
 function SalesTab({ from, to }: { from: string; to: string }) {
   const toast = useToast();
+  const { user } = useAuth();
+  const canViewFinancials = (user?.role === 'superadmin' || user?.role === 'admin') && hasPermission(user, 'finance:view');
   const [data, setData] = useState<SalesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -1184,8 +1188,23 @@ function SalesTab({ from, to }: { from: string; to: string }) {
   if (err) return <ErrorBox message={err} onRetry={() => setRetryKey((key) => key + 1)} />;
   if (!data) return null;
 
-  const revenueRows = [...data.rows].sort((a, b) => b.totalRevenue - a.totalRevenue);
-  const maxRevenue = Math.max(0, ...revenueRows.map((row) => row.totalRevenue));
+  if (!canViewFinancials) {
+    return (
+      <div className="reports-section space-y-4">
+        <div className="reports-summary-grid"><SummaryCard label="Completed sales" value={data.totals.salesCount.toLocaleString()} accent="slate" icon={<IconReceipt size={17} />} /></div>
+        <div className="card reports-table-card overflow-hidden">
+          <div className="reports-table-titlebar"><div><h3>Sales by company</h3><span>{data.rows.length} companies</span></div></div>
+          <div className="overflow-x-auto"><table className="table-base reports-table"><thead><tr><th>Company</th><th className="table-num">Sales</th></tr></thead>
+            <tbody>{data.rows.map((row) => <tr key={row.companyId}><td>{row.companyName}</td><td className="table-num">{row.salesCount.toLocaleString()}</td></tr>)}</tbody>
+            <tfoot><tr className="reports-total-row"><td>Total</td><td className="table-num">{data.totals.salesCount.toLocaleString()}</td></tr></tfoot>
+          </table></div>
+        </div>
+      </div>
+    );
+  }
+
+  const revenueRows = [...data.rows].sort((a, b) => (b.totalRevenue ?? 0) - (a.totalRevenue ?? 0));
+  const maxRevenue = Math.max(0, ...revenueRows.map((row) => row.totalRevenue ?? 0));
 
   return (
     <div className="reports-section space-y-4">
@@ -1198,17 +1217,17 @@ function SalesTab({ from, to }: { from: string; to: string }) {
         />
         <SummaryCard
           label="Items revenue"
-          value={money(data.totals.itemsRevenue)}
+          value={money(data.totals.itemsRevenue ?? 0)}
           accent="blue"
         />
         <SummaryCard
           label="Packing revenue"
-          value={money(data.totals.packingRevenue)}
+          value={money(data.totals.packingRevenue ?? 0)}
           accent="amber"
         />
         <SummaryCard
           label="Total revenue"
-          value={money(data.totals.totalRevenue)}
+          value={money(data.totals.totalRevenue ?? 0)}
           accent="green"
           icon={<IconTrendUp size={17} />}
         />
@@ -1230,12 +1249,13 @@ function SalesTab({ from, to }: { from: string; to: string }) {
             <h2 id="sales-revenue-chart-title">Revenue by company</h2>
             <p>Companies ranked by total revenue in this period.</p>
           </div>
-          <span className="reports-chart-total">{money(data.totals.totalRevenue)}</span>
+          <span className="reports-chart-total">{money(data.totals.totalRevenue ?? 0)}</span>
         </div>
         <div className="company-revenue-chart" role="list" aria-label="Revenue by company, highest first">
           {revenueRows.map((row, index) => {
+            const rowRevenue = row.totalRevenue ?? 0;
             const width = maxRevenue > 0
-              ? Math.max((row.totalRevenue / maxRevenue) * 100, row.totalRevenue > 0 ? 2 : 0)
+              ? Math.max((rowRevenue / maxRevenue) * 100, rowRevenue > 0 ? 2 : 0)
               : 0;
             return (
               <div className="company-revenue-row" role="listitem" key={row.companyId}>
@@ -1249,7 +1269,7 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                 <div className="company-revenue-track" aria-hidden="true">
                   <span style={{ width: `${width}%` }} />
                 </div>
-                <strong className="company-revenue-value">{money(row.totalRevenue)}</strong>
+                <strong className="company-revenue-value">{money(row.totalRevenue ?? 0)}</strong>
               </div>
             );
           })}
@@ -1311,13 +1331,13 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                     {row.salesCount.toLocaleString()}
                   </td>
                   <td className="table-num tabular-nums">
-                    {money(row.itemsRevenue)}
+                    {money(row.itemsRevenue ?? 0)}
                   </td>
                   <td className="table-num tabular-nums text-slate-500">
-                    {money(row.packingRevenue)}
+                    {money(row.packingRevenue ?? 0)}
                   </td>
                   <td className="table-num tabular-nums font-semibold text-slate-900">
-                    {money(row.totalRevenue)}
+                    {money(row.totalRevenue ?? 0)}
                   </td>
                 </tr>
               ))}
@@ -1330,13 +1350,13 @@ function SalesTab({ from, to }: { from: string; to: string }) {
                   {data.totals.salesCount.toLocaleString()}
                 </td>
                 <td className="table-num tabular-nums">
-                  {money(data.totals.itemsRevenue)}
+                  {money(data.totals.itemsRevenue ?? 0)}
                 </td>
                 <td className="table-num tabular-nums">
-                  {money(data.totals.packingRevenue)}
+                  {money(data.totals.packingRevenue ?? 0)}
                 </td>
                 <td className="table-num tabular-nums text-slate-900">
-                  {money(data.totals.totalRevenue)}
+                  {money(data.totals.totalRevenue ?? 0)}
                 </td>
               </tr>
             </tfoot>
@@ -1531,13 +1551,13 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
   const [data, setData] = useState<ItemsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [sort, setSort] = useState<ItemSort>('revenue');
+  const [sort, setSort] = useState<ItemSort>('quantity');
   const [itemQuery, setItemQuery] = useState('');
   const [retryKey, setRetryKey] = useState(0);
   const [exporting, setExporting] = useState(false);
 
   const canViewFinancials =
-    hasPermission(user, 'finance:view');
+    (user?.role === 'superadmin' || user?.role === 'admin') && hasPermission(user, 'finance:view');
 
   const canExport = canViewFinancials;
 
@@ -1580,13 +1600,13 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
         if (b.profit == null) return -1;
         return b.profit - a.profit;
       }
-      return b.revenue - a.revenue;
+      return (b.revenue ?? 0) - (a.revenue ?? 0);
     });
   }, [data, sort, itemQuery]);
 
   const topItems = sorted.slice(0, 5);
   const topMetric = (row: ItemRow) =>
-    sort === 'quantity' ? row.quantity : sort === 'profit' ? row.profit ?? null : row.revenue;
+    sort === 'quantity' ? row.quantity : sort === 'profit' ? row.profit ?? null : row.revenue ?? null;
   const topMax = Math.max(0, ...topItems.map((row) => Math.abs(topMetric(row) ?? 0)));
 
   async function handleExport() {
@@ -1620,11 +1640,11 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
           accent="slate"
           icon={<IconBox size={17} />}
         />
-        <SummaryCard
+        {canViewFinancials && <SummaryCard
           label="Total revenue"
-          value={money(data.totals.revenue)}
+          value={money(data.totals.revenue ?? 0)}
           accent="blue"
-        />
+        />}
         {canViewFinancials && (
           <>
             <SummaryCard
@@ -1654,7 +1674,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
               value={sort}
               onChange={(event) => setSort(event.target.value as ItemSort)}
             >
-              <option value="revenue">Revenue</option>
+              {canViewFinancials && <option value="revenue">Revenue</option>}
               <option value="quantity">Quantity sold</option>
               {canViewFinancials && <option value="profit">Profit</option>}
             </select>
@@ -1726,7 +1746,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
               value={sort}
               onChange={(event) => setSort(event.target.value as ItemSort)}
             >
-              <option value="revenue">Revenue: highest</option>
+              {canViewFinancials && <option value="revenue">Revenue: highest</option>}
               <option value="quantity">Quantity: highest</option>
               {canViewFinancials && <option value="profit">Profit: highest</option>}
             </select>
@@ -1766,7 +1786,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                 <th>English name</th>
                 <th>SKU</th>
                 <th className="table-num">Qty sold</th>
-                <th className="table-num">Revenue</th>
+                {canViewFinancials && <th className="table-num">Revenue</th>}
                 {canViewFinancials && (
                   <>
                     <th className="table-num">Cost</th>
@@ -1789,9 +1809,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                   <td className="table-num tabular-nums">
                     {row.quantity.toLocaleString()}
                   </td>
-                  <td className="table-num tabular-nums">
-                    {money(row.revenue)}
-                  </td>
+                  {canViewFinancials && <td className="table-num tabular-nums">{money(row.revenue ?? 0)}</td>}
                   {canViewFinancials && (
                     <>
                       <td className="table-num tabular-nums text-slate-500">
@@ -1816,9 +1834,7 @@ function ItemsTab({ from, to }: { from: string; to: string }) {
                 <td className="table-num tabular-nums">
                   {data.totals.quantity.toLocaleString()}
                 </td>
-                <td className="table-num tabular-nums">
-                  {money(data.totals.revenue)}
-                </td>
+                {canViewFinancials && <td className="table-num tabular-nums">{money(data.totals.revenue ?? 0)}</td>}
                 {canViewFinancials && (
                   <>
                     <td className="table-num tabular-nums">

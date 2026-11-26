@@ -31,6 +31,7 @@ import { saleRecordOrderQuery } from './sale-record-order.js';
 import { findStudentNumberConflict } from '../students/student-identity.js';
 import { SaleStudentSchema } from './sale-student-schema.js';
 import { buildSalesListResponse, mayIncludeCompletedSalesValue } from './sales-list-response.js';
+import { stripSaleInternalPricingDeep } from '../../lib/financial-response.js';
 
 const router = Router();
 router.use(authenticate);
@@ -352,7 +353,7 @@ router.post(
         userId: req.user!.id,
       }));
 
-      res.status(201).json(sale);
+      res.status(201).json(stripSaleInternalPricingDeep(sale));
     } catch (e: any) {
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
@@ -456,7 +457,7 @@ router.post(
         });
       });
 
-      res.status(201).json(sale);
+      res.status(201).json(stripSaleInternalPricingDeep(sale));
     } catch (e: any) {
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
@@ -545,13 +546,13 @@ router.get(
       permission: 'sales:edit',
     });
 
-    res.json(buildSalesListResponse({
+    res.json(stripSaleInternalPricingDeep(buildSalesListResponse({
       items: sales.map((sale) => ({ ...sale, canEdit })),
       total,
       limit,
       offset,
       counts,
-    }, completedValue));
+    }, completedValue)));
   }),
 );
 
@@ -797,7 +798,7 @@ router.patch(
         });
       });
 
-      res.json(updatedSale);
+      res.json(stripSaleInternalPricingDeep(updatedSale));
     } catch (error: unknown) {
       if (error && typeof error === 'object' && 'status' in error) {
         const status = Number(error.status);
@@ -851,7 +852,10 @@ router.get(
 
     const items = await prisma.item.findMany({
       where: { isActive: true },
-      include: { inventory: true },
+      select: {
+        id: true, sku: true, nameEn: true, nameSi: true, sellingPrice: true,
+        isActive: true, inventory: { select: { quantity: true, lowStockThreshold: true } },
+      },
       orderBy: { nameSi: 'asc' },
       take: 500,
     });
@@ -896,11 +900,11 @@ router.get(
       permission: 'sales:edit',
     });
 
-    res.json({
+    res.json(stripSaleInternalPricingDeep({
       ...sale,
       canEdit,
       editVersion: getSaleEditRevision(sale),
-    });
+    }));
   }),
 );
 

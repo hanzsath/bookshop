@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import test, { mock } from 'node:test';
+import express from 'express';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { getSaleEditRevision } from '../src/modules/sales/sale-edit-rules.ts';
+
+const backend = resolve(import.meta.dirname, '..');
+let requestFinance = false;
+let requestItemEdit = false;
+let requestReports = false;
+let companyAccess = true;
+
+const defaults = async () => [];
+const db: Record<string, any> = {};
+for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'auditLog', 'userCompany', 'company', 'otherInvoice', 'student', 'stockMovement']) {
+  db[model] = new Proxy({}, { get: (_target, key: string) => db[`${model}.${String(key)}`] ?? defaults });
+}
+db.$queryRaw = async () => [];
+db.$transaction = async (callback: (tx: unknown) => Promise<unknown>) => callback(db);
+db.$executeRaw = async () => 1;
+
+const auth = async (req: any, res: any, next: any) => {
+  const role = req.get('x-test-role');
+  if (!role) return res.status(401).json({ error: 'Not authenticated' });
+  requestFinance = req.get('x-test-finance') === 'allow';
+  requestItemEdit = req.get('x-test-item-edit') === 'allow';
+  requestReports = req.get('x-test-reports') === 'allow';
+  companyAccess = req.get('x-test-company') !== 'deny';
+  req.user = { id: 'test-user', role, username: 'tester', displayName: 'Test User' };
+  return next();
+};
+const authModule = pathToFileURL(resolve(backend, 'src/middleware/authenticate.ts')).href;
+const authorizeModule = pathToFileURL(resolve(backend, 'src/middleware/authorize.ts')).href;
+const companyAuthModule = pathToFileURL(resolve(backend, 'src/middleware/authorize-company.ts')).href;
+const roleAuthModule = pathToFileURL(resolve(backend, 'src/middleware/authorize-role.ts')).href;
+const dbModule = pathToFileURL(resolve(backend, 'src/config/database.ts')).href;
+
+mock.module(dbModule, { exports: { prisma: db } });
+mock.module(authModule, { exports: { authenticate: auth, AuthRequest: class {} } });
+mock.module(authorizeModule, { exports: {
+  authorize: (permission: string) => (req: any, res: any, next: any) => {
+    if (permission === 'finance:view' && !((req.user?.role === 'admin' || req.user?.role === 'superadmin') && requestFinance)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (permission === 'reports:view' && !(['admin', 'superadmin'].includes(req.user?.role) || requestReports)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    return next();
+  },
+  authorizeAnyCompany: () => (_req: any, _res: any, next: any) => next(),
+  checkGlobalPermission: async (_id: string, _role: string, permission: string) => ({
+    allowed: permission === 'items:edit' ? requestItemEdit : requestFinance,
+  }),
+  hasRolePermission: () => true,
+} });
+mock.module(companyAuthModule, { exports: { authorizeCompany: () => (_req: any, _res: any, next: any) => next() } });
+mock.module(roleAuthModule, { exports: { authorizeRole: (...roles: string[]) => (req: any, res: any, next: any) => roles.includes(req.user?.role) ? next() : res.status(403).json({ error: 'Forbidden' }) } });
+mock.module(pathToFileURL(resolve(backend, 'src/lib/company-permissions.ts')).href, { exports: {
+  hasCompanyPermission: async () => companyAccess,
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/reports/sales-by-company-data.ts')).href, { exports: {
+  getSalesByCompanyData: async () => ({
+    rows: [{ companyId: '11111111-1111-4111-8111-111111111111', companyName: 'Alpha', companyCode: 'A', salesCount: 2, itemsRevenue: 10, packingRevenue: 1, totalRevenue: 11, avgSaleValue: 5.5 }],
+    totals: { salesCount: 2, itemsRevenue: 10, packingRevenue: 1, totalRevenue: 11 },
+  }),
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/reports/sales-by-company-pdf.ts')).href, { exports: {
+  buildSalesByCompanyPdf: async () => ({ filename: 'report.pdf', buffer: Buffer.from('fixture pdf') }),
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/reports/sales-pdf.ts')).href, { exports: {
+  buildSalesPdf: async () => ({ filename: 'company.pdf', buffer: Buffer.from('fixture company pdf') }),
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/reports/exports.ts')).href, { exports: {
+  buildSalesByCompanyWorkbook: async () => ({ filename: 'report.xlsx', buffer: Buffer.from('fixture xlsx') }),
+  buildItemsPerformanceWorkbook: async () => ({ filename: 'items.xlsx', buffer: Buffer.from('fixture items xlsx') }),
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/sales/sale-edit-persistence.ts')).href, { exports: {
+  persistSaleEdit: async () => saleFixture,
+} });
+mock.module(pathToFileURL(resolve(backend, 'src/modules/sales/sale-transactions.ts')).href, { exports: {
+  lockSaleForUpdate: async () => saleFixture,
+  voidSaleInTransaction: async () => saleFixture,
+} });
+
+const [items, sales, otherInvoices, stock, alerts, audit, reports] = await Promise.all([
+  import('../src/modules/items/routes.ts'),
+  import('../src/modules/sales/routes.ts'),
+  import('../src/modules/other-invoices/routes.ts'),
+  import('../src/modules/stock/routes.ts'),
+  import('../src/modules/alerts/routes.ts'),
+  import('../src/modules/audit/routes.ts'),
+  import('../src/modules/reports/routes.ts'),
+]);
+
+const app = express();
+app.use(express.json());
+app.use('/api/items', items.default);
+app.use('/api/sales', sales.default);
+app.use('/api/other-invoices', otherInvoices.default);
+app.use('/api/stock', stock.default);
+app.use('/api/alerts', alerts.default);
+app.use('/api/audit', audit.default);
+app.use('/api/reports', reports.default);
+const server = createServer(app);
+await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+const address = server.address();
+if (!address || typeof address === 'string') throw new Error('Test HTTP server did not bind');
+const baseUrl = `http://127.0.0.1:${address.port}/api`;
+
+function setMethod(modelMethod: string, implementation: (...args: any[]) => any) { db[modelMethod] = implementation; }
+function project(value: any, select: Record<string, any>): any {
+  return Object.fromEntries(Object.entries(select).flatMap(([key, selection]) => {
+    if (selection === true) return [[key, value[key]]];
+    if (selection && typeof selection === 'object' && value[key] != null) {
+      const nested = selection.select ?? selection;
+      return [[key, Array.isArray(value[key]) ? value[key].map((entry: any) => project(entry, nested)) : project(value[key], nested)]];
+    }
+    return [];
+  }));
+}
+async function get(path: string, headers: Record<string, string> = { 'x-test-role': 'user' }) {
+  return fetch(`${baseUrl}${path}`, { headers });
+}
+const itemFixture = {
+  id: '44444444-4444-4444-8444-444444444444', sku: '01', nameEn: 'Pen', nameSi: 'පෑන', description: null,
+  costPrice: '4.00', marketPrice: '8.00', sellingPrice: '6.00', colorCode: null,
+  isActive: true, studentBillingEnabled: true, createdAt: new Date(), updatedAt: new Date(),
+  inventory: { quantity: 12, lowStockThreshold: 5, updatedAt: new Date() },
+};
+const saleFixture = {
+  id: '22222222-2222-4222-8222-222222222222', saleNumber: 'INV-A-1', companyId: '11111111-1111-4111-8111-111111111111', status: 'completed',
+  completedAt: new Date(), subtotal: '12.00', packingCharge: '0.00', grandTotal: '12.00',
+  student: { id: 'student-id', companyId: '11111111-1111-4111-8111-111111111111', studentNumber: '001', barcode: '0001', fullName: 'Student', company: { id: '11111111-1111-4111-8111-111111111111', name: 'Alpha', code: 'A', isActive: true, packingChargeEnabled: false, packingCharge: '0' } },
+  company: { id: '11111111-1111-4111-8111-111111111111', code: 'A', packingChargeEnabled: false, packingCharge: '0' },
+  items: [{ id: 'line-id', quantity: 2, unitCost: '2.00', unitMarketPrice: '8.00', unitPrice: '6.00', lineTotal: '12.00', item: itemFixture }],
+  creator: { id: 'user-id', displayName: 'Test User' },
+};
+
+test('actual item list route filters pricing for user/viewer and retains it for effective item administrators', async () => {
+  setMethod('item.findMany', async (args: any) => [project(itemFixture, args.select)]);
+  setMethod('item.count', async () => 1);
+  assert.equal((await get('/items', {})).status, 401);
+  for (const role of ['user', 'viewer']) {
+    const response = await get('/items', { 'x-test-role': role });
+    const body = await response.json() as any[];
+    assert.equal(response.status, 200);
+    assert.equal('costPrice' in body[0], false);
+    assert.equal('marketPrice' in body[0], false);
+    assert.equal(body[0].sellingPrice, '6.00');
+    assert.equal(body[0].inventory.quantity, 12);
+  }
+  const admin = await get('/items', { 'x-test-role': 'admin', 'x-test-item-edit': 'allow' });
+  const adminBody = await admin.json() as any[];
+  assert.equal(adminBody[0].costPrice, '4.00');
+  assert.equal(adminBody[0].marketPrice, '8.00');
+  const superadmin = await get('/items', { 'x-test-role': 'superadmin', 'x-test-item-edit': 'allow' });
+  assert.equal((await superadmin.json() as any[])[0].costPrice, '4.00');
+});
+
+test('actual sales list and detail routes omit internal costs and current item prices, retaining bill and market snapshots', async () => {
+  db.$queryRaw = async () => [{ id: saleFixture.id }];
+  setMethod('sale.count', async () => 1);
+  setMethod('sale.groupBy', async () => [{ status: 'completed', _count: { _all: 1 } }]);
+  setMethod('sale.findMany', async () => [saleFixture]);
+  setMethod('sale.aggregate', async () => ({ _sum: { grandTotal: '12.00' } }));
+  const list = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', { 'x-test-role': 'user' });
+  const listBody = await list.json() as any;
+  assert.equal(list.status, 200, JSON.stringify(listBody));
+  const listedLine = listBody.items[0].items[0];
+  assert.equal(listBody.items[0].grandTotal, '12.00');
+  assert.equal(listedLine.unitPrice, '6.00');
+  assert.equal(listedLine.unitMarketPrice, '8.00');
+  assert.equal('unitCost' in listedLine, false);
+  assert.equal('costPrice' in listedLine.item, false);
+  assert.equal('marketPrice' in listedLine.item, false);
+  assert.equal('completedValue' in listBody, false);
+  const grantedUserList = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', { 'x-test-role': 'user', 'x-test-finance': 'allow' });
+  assert.equal('completedValue' in await grantedUserList.json() as any, false);
+  const financeAdminList = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
+  assert.equal((await financeAdminList.json() as any).completedValue, '12.00');
+
+  setMethod('sale.findUnique', async () => saleFixture);
+  const detail = await get('/sales/22222222-2222-4222-8222-222222222222', { 'x-test-role': 'user' });
+  const detailBody = await detail.json() as any;
+  assert.equal(detailBody.grandTotal, '12.00');
+  assert.equal('unitCost' in detailBody.items[0], false);
+  assert.equal('marketPrice' in detailBody.items[0].item, false);
+  const denied = await get('/sales/22222222-2222-4222-8222-222222222222', { 'x-test-role': 'user', 'x-test-company': 'deny' });
+  assert.equal(denied.status, 403);
+
+  setMethod('sale.findUnique', async () => saleFixture);
+  setMethod('item.findMany', async (args: any) => [project(itemFixture, args.select)]);
+  const editItems = await get('/sales/22222222-2222-4222-8222-222222222222/edit-items', { 'x-test-role': 'user' });
+  const editItemsBody = await editItems.json() as any[];
+  assert.equal(editItemsBody[0].sellingPrice, '6.00');
+  assert.equal('costPrice' in editItemsBody[0], false);
+  assert.equal('marketPrice' in editItemsBody[0], false);
+});
+
+test('actual sale creation response preserves invoice values but strips internal cost snapshots', async () => {
+  setMethod('student.findFirst', async () => ({ id: 'student-id', companyId: saleFixture.companyId, company: { id: saleFixture.companyId, code: 'A', isActive: true, packingChargeEnabled: false, packingCharge: '0' } }));
+  setMethod('item.findMany', async () => [{ ...itemFixture, inventory: itemFixture.inventory }]);
+  setMethod('sale.findFirst', async () => null);
+  setMethod('sale.create', async () => saleFixture);
+  setMethod('inventory.updateMany', async () => ({ count: 1 }));
+  setMethod('inventory.findUniqueOrThrow', async () => ({ itemId: 'item-id', quantity: 10, lowStockThreshold: 5 }));
+  setMethod('stockMovement.create', async () => ({}));
+  setMethod('stockAlert.updateMany', async () => ({ count: 0 }));
+  setMethod('stockAlert.findFirst', async () => null);
+  setMethod('stockAlert.create', async () => ({}));
+  setMethod('auditLog.create', async () => ({}));
+  const response = await fetch(`${baseUrl}/sales`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-role': 'user' },
+    body: JSON.stringify({
+      companyId: saleFixture.companyId, studentId: '33333333-3333-4333-8333-333333333333',
+      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 0,
+    }),
+  });
+  const body = await response.json() as any;
+  assert.equal(response.status, 201, JSON.stringify(body));
+  assert.equal(body.grandTotal, '12.00');
+  assert.equal(body.items[0].unitPrice, '6.00');
+  assert.equal('unitCost' in body.items[0], false);
+  assert.equal('costPrice' in body.items[0].item, false);
+  assert.equal(body.items[0].unitMarketPrice, '8.00');
+});
+
+test('actual sale-with-student response also strips nested internal cost fields', async () => {
+  const response = await fetch(`${baseUrl}/sales/with-student`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-role': 'user' },
+    body: JSON.stringify({
+      companyId: saleFixture.companyId,
+      student: { mode: 'existing', studentId: '33333333-3333-4333-8333-333333333333' },
+      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 0,
+    }),
+  });
+  const body = await response.json() as any;
+  assert.equal(response.status, 201, JSON.stringify(body));
+  assert.equal(body.grandTotal, '12.00');
+  assert.equal('unitCost' in body.items[0], false);
+  assert.equal('marketPrice' in body.items[0].item, false);
+});
+
+test('actual sale edit response preserves bill totals and historical market comparison without cost snapshots', async () => {
+  setMethod('sale.findUnique', async () => saleFixture);
+  setMethod('student.findFirst', async () => null);
+  setMethod('item.findMany', async () => [itemFixture]);
+  const response = await fetch(`${baseUrl}/sales/${saleFixture.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', 'x-test-role': 'user' },
+    body: JSON.stringify({
+      expectedRevision: getSaleEditRevision(saleFixture as any),
+      packingCharge: 0,
+      items: [{ itemId: itemFixture.id, quantity: 2, unitPrice: 6 }],
+    }),
+  });
+  const body = await response.json() as any;
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.grandTotal, '12.00');
+  assert.equal(body.items[0].unitPrice, '6.00');
+  assert.equal(body.items[0].unitMarketPrice, '8.00');
+  assert.equal('unitCost' in body.items[0], false);
+  assert.equal('costPrice' in body.items[0].item, false);
+});
+
+test('stock, alert, and audit HTTP responses omit unused financial data recursively', async () => {
+  setMethod('item.findMany', async (args: any) => [project(itemFixture, args.select)]);
+  const stockResponse = await get('/stock', { 'x-test-role': 'user' });
+  const stockBody = await stockResponse.json() as any[];
+  assert.equal(stockBody[0].inventory.quantity, 12);
+  assert.equal('costPrice' in stockBody[0], false);
+  assert.equal('sellingPrice' in stockBody[0], false);
+
+  setMethod('item.findMany', async (args: any) => [project({ ...itemFixture, inventory: { ...itemFixture.inventory, quantity: 2 } }, args.select)]);
+  setMethod('stockAlert.findMany', async () => []);
+  const alertResponse = await get('/alerts/low-stock', { 'x-test-role': 'user' });
+  const alertBody = await alertResponse.json() as any;
+  assert.equal(alertBody.items.length, 1);
+  assert.equal('costPrice' in alertBody.items[0], false);
+  assert.equal('sellingPrice' in alertBody.items[0], false);
+
+  setMethod('auditLog.findMany', async () => [{ id: 'log', action: 'item.update', details: { itemId: 'i', nested: [{ costPrice: 4, quantity: 2 }] } }]);
+  setMethod('auditLog.count', async () => 1);
+  const auditResponse = await get('/audit', { 'x-test-role': 'admin' });
+  const auditBody = await auditResponse.json() as any;
+  assert.deepEqual(auditBody.items[0].details, { itemId: 'i', nested: [{ quantity: 2 }] });
+  const privileged = await get('/audit', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
+  assert.equal((await privileged.json() as any).items[0].details.nested[0].costPrice, 4);
+});
+
+test('actual Other Invoice edit response omits cost snapshots but retains saved selling and market snapshots', async () => {
+  const invoice = {
+    id: '55555555-5555-4555-8555-555555555555', invoiceNumber: 'OI-1', customerName: 'Customer',
+    outletAddress: null, customerPhone: null, invoiceDate: new Date('2026-01-01T00:00:00Z'),
+    subtotal: '12.00', discountPercent: '0.00', discountAmount: '0.00', packingCharge: '0.00', grandTotal: '12.00',
+    status: 'completed', businessName: 'Business', businessAddress: null, businessSalesPersonName: null,
+    businessEmail: null, businessBankName: null, businessBankAccountHolderName: null, businessBankAccountNumber: null,
+    businessBankBranch: null, businessPhone: null, createdBy: 'user-id', createdAt: new Date(),
+    voidedAt: null, voidedBy: null, voidReason: null,
+    items: [{ id: 'line', invoiceId: 'invoice', itemId: 'item-id', skuSnapshot: '01', nameEnSnapshot: 'Pen',
+      nameSiSnapshot: 'පෑන', quantity: 2, marketPriceSnapshot: '8.00', unitCostSnapshot: '2.00',
+      unitSellingPrice: '6.00', lineTotal: '12.00', item: { isActive: true, inventory: { quantity: 8 } } }],
+  };
+  setMethod('otherInvoice.findUnique', async () => invoice);
+  const response = await get('/other-invoices/55555555-5555-4555-8555-555555555555/edit', { 'x-test-role': 'admin' });
+  const body = await response.json() as any;
+  assert.equal(response.status, 200);
+  assert.equal('unitCostSnapshot' in body.items[0], false);
+  assert.equal(body.items[0].unitSellingPrice, '6.00');
+  assert.equal(body.items[0].marketPriceSnapshot, '8.00');
+  assert.equal(body.items[0].stockQuantity, 8);
+});
+
+test('report HTTP responses enforce role plus effective finance access for items and stock valuations', async () => {
+  setMethod('userCompany.findMany', async () => [{ companyId: 'company-id' }]);
+  setMethod('saleItem.findMany', async () => [{ itemId: 'item-id', quantity: 2, lineTotal: '12.00', unitCost: '2.00', item: { id: 'item-id', sku: '01', nameEn: 'Pen', nameSi: 'පෑන' } }]);
+  for (const [role, finance] of [['admin', ''], ['user', 'allow'], ['viewer', ''], ['admin', 'allow'], ['superadmin', 'allow']]) {
+    const response = await get('/reports/items?from=2026-01-01&to=2026-01-31', { 'x-test-role': role, 'x-test-reports': 'allow', ...(finance ? { 'x-test-finance': finance } : {}) });
+    const body = await response.json() as any;
+    const shouldSee = (role === 'admin' || role === 'superadmin') && finance === 'allow';
+    assert.equal('revenue' in body.rows[0], shouldSee, `${role} finance=${finance}`);
+    assert.equal('cost' in body.rows[0], shouldSee);
+  }
+
+  const salesByCompanyDenied = await get('/reports/sales-by-company?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'admin', 'x-test-reports': 'allow' });
+  const salesByCompanyBody = await salesByCompanyDenied.json() as any;
+  assert.equal('totalRevenue' in salesByCompanyBody.totals, false);
+  assert.equal('avgSaleValue' in salesByCompanyBody.rows[0], false);
+  const exportDenied = await get('/reports/export/sales-by-company/pdf?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'admin', 'x-test-reports': 'allow' });
+  assert.equal(exportDenied.status, 403);
+  const itemExportDenied = await get('/reports/export/items?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'user', 'x-test-finance': 'allow' });
+  assert.equal(itemExportDenied.status, 403);
+  const itemExportAllowed = await get('/reports/export/items?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
+  assert.equal(itemExportAllowed.status, 200);
+  const exportAllowed = await get('/reports/export/sales-by-company/pdf?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'admin', 'x-test-reports': 'allow', 'x-test-finance': 'allow' });
+  assert.equal(exportAllowed.status, 200);
+  assert.equal(exportAllowed.headers.get('content-type'), 'application/pdf');
+  const excelAllowed = await get('/reports/export/sales-by-company/excel?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'superadmin', 'x-test-reports': 'allow', 'x-test-finance': 'allow' });
+  assert.equal(excelAllowed.status, 200);
+  assert.match(excelAllowed.headers.get('content-type') ?? '', /spreadsheetml/);
+  const userGrantedFinance = await get('/reports/export/sales-by-company/pdf?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'user', 'x-test-reports': 'allow', 'x-test-finance': 'allow' });
+  assert.equal(userGrantedFinance.status, 403);
+  const companyDenied = await get('/reports/export/sales/11111111-1111-4111-8111-111111111111?from=2026-01-01&to=2026-01-31', { 'x-test-role': 'admin', 'x-test-reports': 'allow', 'x-test-finance': 'allow', 'x-test-company': 'deny' });
+  assert.equal(companyDenied.status, 403);
+
+  setMethod('item.findMany', async (args: any) => [project(itemFixture, args.select)]);
+  const stockDenied = await get('/reports/stock', { 'x-test-role': 'user', 'x-test-reports': 'allow' });
+  const stockDeniedBody = await stockDenied.json() as any;
+  assert.equal('stockValueAtCost' in stockDeniedBody.rows[0], false);
+  const stockAllowed = await get('/reports/stock', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
+  const stockAllowedBody = await stockAllowed.json() as any;
+  assert.equal('stockValueAtCost' in stockAllowedBody.rows[0], true);
+});
+
+test.after(async () => {
+  await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
+});

@@ -1290,7 +1290,7 @@ router.get(
       ...invoiceData,
       revision: getOtherInvoiceRevision(invoice),
       items: items.map(({ item, ...line }) => ({
-        ...line,
+        ...(({ unitCostSnapshot: _internalCost, ...publicLine }) => publicLine)(line),
         stockQuantity: item.inventory?.quantity ?? null,
         itemActive: item.isActive,
       })),

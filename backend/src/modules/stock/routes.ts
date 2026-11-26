@@ -42,7 +42,11 @@ router.get('/', authorizeAnyCompany('students:view'), validate(StockListQuerySch
           }
         : {}),
     },
-    include: { inventory: true },
+    select: {
+      id: true, sku: true, nameEn: true, nameSi: true, isActive: true,
+      createdAt: true, updatedAt: true,
+      inventory: { select: { quantity: true, lowStockThreshold: true, updatedAt: true } },
+    },
     orderBy: { nameSi: 'asc' },
   });
 

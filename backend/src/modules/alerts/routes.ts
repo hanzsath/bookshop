@@ -18,7 +18,10 @@ router.use(authenticate);
 router.get('/low-stock', authorizeAnyCompany('students:view'), asyncHandler(async (_req, res) => {
   const items = await prisma.item.findMany({
     where: { isActive: true },
-    include: { inventory: true },
+    select: {
+      id: true, sku: true, nameEn: true, nameSi: true,
+      inventory: { select: { quantity: true, lowStockThreshold: true } },
+    },
     orderBy: [{ nameSi: 'asc' }],
   });
 
@@ -31,8 +34,6 @@ router.get('/low-stock', authorizeAnyCompany('students:view'), asyncHandler(asyn
         sku: it.sku,
         nameEn: it.nameEn,
         nameSi: it.nameSi,
-        costPrice: Number(it.costPrice),
-        sellingPrice: Number(it.sellingPrice),
         quantity,
         threshold,
         restoreQty: Math.max(0, threshold - quantity),

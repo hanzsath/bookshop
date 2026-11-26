@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
-import { authorize } from '../../middleware/authorize.js';
+import { authorize, checkGlobalPermission } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { authorizeRole } from '../../middleware/authorize-role.js';
 import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
@@ -92,16 +92,24 @@ function toNullableDecimal(v: unknown): Prisma.Decimal | null {
 // ----------------------------------------------------------------
 // GET / — list items
 // ----------------------------------------------------------------
-router.get('/', authorize('items:view'), validate(ItemListQuerySchema, 'query'), asyncHandler(async (req, res) => {
+router.get('/', authorize('items:view'), validate(ItemListQuerySchema, 'query'), asyncHandler(async (req: AuthRequest, res) => {
   const query = req.query as z.infer<typeof ItemListQuerySchema>;
   const where = buildItemListWhere(query);
+  const canEditItems = (await checkGlobalPermission(req.user!.id, req.user!.role, 'items:edit')).allowed;
+  const itemSelect = {
+    id: true, sku: true, nameEn: true, nameSi: true, description: true,
+    sellingPrice: true, colorCode: true, isActive: true, studentBillingEnabled: true,
+    createdAt: true, updatedAt: true,
+    ...(canEditItems ? { costPrice: true, marketPrice: true } : {}),
+    inventory: { select: { quantity: true, lowStockThreshold: true } },
+  } satisfies Prisma.ItemSelect;
   if (query.limit !== undefined || query.offset !== undefined) {
     const limit = query.limit ?? 100;
     const offset = query.offset ?? 0;
     const [items, total] = await Promise.all([
       prisma.item.findMany({
         where,
-        include: { inventory: true },
+        select: itemSelect,
         orderBy: [{ nameSi: 'asc' }, { id: 'asc' }],
         take: limit,
         skip: offset,
@@ -114,7 +122,7 @@ router.get('/', authorize('items:view'), validate(ItemListQuerySchema, 'query'),
 
   const items = await prisma.item.findMany({
     where,
-    include: { inventory: true },
+    select: itemSelect,
     orderBy: [{ nameSi: 'asc' }, { id: 'asc' }],
     take: 500,
   });
