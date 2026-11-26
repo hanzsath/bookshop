@@ -366,7 +366,7 @@ export default function Calculator() {
         aria-label="Calculator"
         aria-expanded={open}
         title="Calculator"
-        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 ${
+        className={`header-calculator-trigger grid h-11 w-11 shrink-0 place-items-center rounded-xl border transition-all duration-200 focus-visible:outline-none focus-visible:ring-4 ${
           open
             ? 'border-emerald-300 bg-emerald-600 text-white shadow-sm focus-visible:ring-emerald-500/20'
             : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100 focus-visible:ring-emerald-500/20'

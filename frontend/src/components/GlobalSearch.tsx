@@ -226,7 +226,7 @@ export default function GlobalSearch() {
         aria-selected={selected}
         onMouseEnter={() => setHighlight(index)}
         onClick={() => goTo(sale)}
-        className={`flex w-full items-center gap-3 px-3 py-2.5
+        className={`global-search-result flex w-full items-center gap-3 px-3 py-2.5
           text-left outline-none transition-colors
           ${
             selected
@@ -294,7 +294,7 @@ export default function GlobalSearch() {
   }
 
   return (
-    <div ref={wrapperRef} className="relative w-full">
+    <div ref={wrapperRef} className="global-search-shell relative w-full">
       <label htmlFor={inputId} className="sr-only">
         Search invoices by student number or barcode
       </label>
@@ -331,7 +331,7 @@ export default function GlobalSearch() {
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder="Student number or barcode..."
-          className="peer h-10 w-full rounded-xl
+          className="global-search-input peer h-11 w-full rounded-xl
             border border-slate-200/90 bg-slate-50/80
             py-2 pl-10 pr-16 text-sm text-slate-800
             shadow-sm shadow-slate-900/[0.02]
@@ -356,7 +356,7 @@ export default function GlobalSearch() {
 
       {showDropdown && (
         <div
-          className="absolute left-0 right-0 top-full z-50 mt-2
+          className="global-search-dropdown absolute left-0 right-0 top-full z-50 mt-2
             min-w-[280px] overflow-hidden rounded-2xl
             border border-slate-200/90 bg-white
             shadow-[0_16px_48px_-16px_rgba(15,23,42,0.22)]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { useCompany } from '../lib/company';
@@ -14,6 +14,7 @@ import {
 } from './icons';
 import GlobalSearch from './GlobalSearch';
 import Calculator from './Calculator';
+import { getInitialCompanyOptionIndex, moveCompanyOption } from './company-selector-navigation';
 import './Header.css';
 
 interface HeaderProps {
@@ -41,12 +42,19 @@ export default function Header({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
+  const [companyActiveIndex, setCompanyActiveIndex] = useState(0);
   const companyMenuRef = useRef<HTMLDivElement>(null);
   const companyButtonRef = useRef<HTMLButtonElement>(null);
+  const companyListboxRef = useRef<HTMLDivElement>(null);
 
   const activeColor = active ? companyColor(active.code) : null;
   const displayName = user?.displayName || 'User';
   const role = user?.role || 'Staff';
+  const availableCompanies = companies.filter((company) => company.isActive);
+  const safeCompanyActiveIndex = Math.min(
+    companyActiveIndex,
+    Math.max(0, availableCompanies.length - 1),
+  );
 
   useEffect(() => {
     setMobileSearchOpen(false);
@@ -118,6 +126,20 @@ export default function Header({
   useEffect(() => {
     if (!companyMenuOpen) return;
 
+    if (companyActiveIndex !== safeCompanyActiveIndex) {
+      setCompanyActiveIndex(safeCompanyActiveIndex);
+    }
+    companyListboxRef.current?.focus();
+    const activeOption = availableCompanies[safeCompanyActiveIndex];
+    if (activeOption) {
+      document.getElementById(`company-option-${activeOption.id}`)?.scrollIntoView({ block: 'nearest' });
+    }
+
+  }, [companyMenuOpen, companyActiveIndex, safeCompanyActiveIndex, companies]);
+
+  useEffect(() => {
+    if (!companyMenuOpen) return;
+
     function handlePointerDown(event: MouseEvent) {
       if (
         companyMenuRef.current &&
@@ -127,21 +149,53 @@ export default function Header({
       }
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setCompanyMenuOpen(false);
-        companyButtonRef.current?.focus();
-      }
-    }
-
     document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [companyMenuOpen]);
+
+  function openCompanyMenu() {
+    setCompanyActiveIndex(getInitialCompanyOptionIndex(availableCompanies, active?.id));
+    setCompanyMenuOpen(true);
+    setMenuOpen(false);
+    setMobileSearchOpen(false);
+  }
+
+  function closeCompanyMenu(restoreFocus = false) {
+    setCompanyMenuOpen(false);
+    if (restoreFocus) companyButtonRef.current?.focus();
+  }
+
+  function selectCompany(id: string) {
+    if (!availableCompanies.some((company) => company.id === id)) return;
+    setActive(id);
+    closeCompanyMenu(true);
+  }
+
+  function handleCompanyListboxKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeCompanyMenu(true);
+      return;
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      const company = availableCompanies[safeCompanyActiveIndex];
+      if (company) {
+        event.preventDefault();
+        selectCompany(company.id);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const nextIndex = moveCompanyOption(event.key, safeCompanyActiveIndex, availableCompanies.length);
+      if (nextIndex !== null) setCompanyActiveIndex(nextIndex);
+    }
+  }
 
   async function handleLogout() {
     if (loggingOut) return;
@@ -180,7 +234,7 @@ export default function Header({
               setMobileSearchOpen(false);
               onToggleMobileNavigation();
             }}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:hidden"
+            className="header-icon-control grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-brand-500/40 sm:hidden"
           >
             <IconMenu size={18} aria-hidden="true" />
           </button>
@@ -206,11 +260,11 @@ export default function Header({
             aria-haspopup="listbox"
             aria-expanded={companyMenuOpen}
             onClick={() => {
-              setCompanyMenuOpen((open) => !open);
-              setMenuOpen(false);
-              setMobileSearchOpen(false);
+              if (companyMenuOpen) closeCompanyMenu();
+              else openCompanyMenu();
             }}
-            className={`group flex h-10 w-full min-w-0 items-center gap-2.5
+            aria-controls={companyMenuOpen ? 'company-listbox' : undefined}
+            className={`header-company-trigger group flex h-11 w-full min-w-0 items-center gap-2.5
               rounded-xl border px-2.5 text-left
               transition-[background-color,border-color,box-shadow]
               duration-200 focus-visible:outline-none
@@ -222,7 +276,7 @@ export default function Header({
               }`}
           >
             <span
-              className="relative grid h-8 w-8 shrink-0 place-items-center
+              className="header-company-mark relative grid h-8 w-8 shrink-0 place-items-center
                 rounded-lg border border-slate-200/70 bg-gradient-to-br
                 from-white to-slate-100 text-[10px] font-bold text-slate-700"
             >
@@ -258,12 +312,7 @@ export default function Header({
 
           {companyMenuOpen && (
             <div
-              role="listbox"
-              aria-label="Available companies"
-              aria-activedescendant={
-                active ? `company-option-${active.id}` : undefined
-              }
-              className="header-dropdown absolute left-0 top-full z-50 mt-2
+              className="header-dropdown header-company-dropdown absolute left-0 top-full z-50 mt-2
                 w-[min(320px,calc(100vw-24px))] overflow-hidden
                 rounded-2xl border border-slate-200/80 bg-white/95 p-2
                 shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
@@ -278,9 +327,28 @@ export default function Header({
                 </p>
               </div>
 
-              <div className="max-h-72 space-y-1 overflow-y-auto">
-                {companies.map((company) => {
+              <div
+                ref={companyListboxRef}
+                id="company-listbox"
+                role="listbox"
+                aria-label="Available companies"
+                aria-activedescendant={
+                  availableCompanies[safeCompanyActiveIndex]
+                    ? `company-option-${availableCompanies[safeCompanyActiveIndex].id}`
+                    : undefined
+                }
+                tabIndex={0}
+                onKeyDown={handleCompanyListboxKeyDown}
+                onBlur={(event) => {
+                  if (!companyMenuRef.current?.contains(event.relatedTarget as Node | null)) {
+                    closeCompanyMenu();
+                  }
+                }}
+                className="header-company-listbox max-h-72 space-y-1 overflow-y-auto outline-none"
+              >
+                {availableCompanies.map((company, index) => {
                   const selected = active?.id === company.id;
+                  const focused = safeCompanyActiveIndex === index;
                   const color = companyColor(company.code);
 
                   return (
@@ -290,17 +358,15 @@ export default function Header({
                       type="button"
                       role="option"
                       aria-selected={selected}
-                      onClick={() => {
-                        setActive(company.id);
-                        setCompanyMenuOpen(false);
-                        companyButtonRef.current?.focus();
-                      }}
-                      className={`flex w-full items-center gap-3 rounded-xl
+                      tabIndex={-1}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => setCompanyActiveIndex(index)}
+                      onClick={() => selectCompany(company.id)}
+                      className={`header-company-option flex w-full items-center gap-3 rounded-xl
                         border p-2.5 text-left transition-[background-color,border-color]
-                        duration-150 focus-visible:outline-none
-                        focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+                        duration-150 ${focused ? 'is-focused' : ''} ${
                           selected
-                            ? 'border-brand-100 bg-brand-50/80'
+                            ? 'is-selected border-brand-100 bg-brand-50/80'
                             : 'border-transparent hover:border-slate-100 hover:bg-slate-50'
                         }`}
                     >
@@ -337,7 +403,7 @@ export default function Header({
                   );
                 })}
 
-                {companies.length === 0 && (
+                {availableCompanies.length === 0 && (
                   <p className="px-3 py-6 text-center text-xs text-slate-500">
                     No companies available.
                   </p>
@@ -346,8 +412,8 @@ export default function Header({
 
               <div className="mt-2 border-t border-slate-100 px-2 pt-2">
                 <p className="text-[10px] text-slate-500">
-                  {companies.length}{' '}
-                  {companies.length === 1 ? 'company' : 'companies'} available
+                  {availableCompanies.length}{' '}
+                  {availableCompanies.length === 1 ? 'company' : 'companies'} available
                 </p>
               </div>
             </div>
@@ -371,7 +437,7 @@ export default function Header({
             setMenuOpen(false);
             setCompanyMenuOpen(false);
           }}
-          className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-[background-color,border-color,color,transform] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/10 sm:hidden ${
+          className={`header-icon-control grid h-11 w-11 shrink-0 place-items-center rounded-xl border transition-[background-color,border-color,color,transform] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/10 sm:hidden ${
             mobileSearchOpen
               ? 'border-brand-200 bg-brand-50 text-brand-700'
               : 'border-slate-200/80 bg-white/80 text-slate-500 hover:border-slate-300 hover:bg-white hover:text-slate-800'
@@ -397,7 +463,7 @@ export default function Header({
               ? `${alertCount} low-stock item${alertCount === 1 ? '' : 's'}`
               : 'No low-stock alerts'
           }
-          className={`group relative grid h-10 w-10 shrink-0 place-items-center
+          className={`header-icon-control header-alert-control group relative grid h-11 w-11 shrink-0 place-items-center
             rounded-xl border transition-[background-color,border-color,color,transform]
             duration-200 hover:-translate-y-px active:translate-y-0
             focus-visible:outline-none focus-visible:ring-4
@@ -447,7 +513,7 @@ export default function Header({
               setMobileSearchOpen(false);
             }}
             title={displayName}
-            className={`header-account-button group flex items-center gap-2
+            className={`header-account-button header-account-trigger group flex items-center gap-2
               rounded-xl border px-1.5 py-1.5 text-left outline-none
               transition-[background-color,border-color,box-shadow] duration-200 sm:gap-2.5 sm:px-2 ${
                 menuOpen
@@ -487,7 +553,7 @@ export default function Header({
             <div
               role="menu"
               aria-label="Account options"
-              className="header-dropdown absolute right-0 top-full z-50 mt-2
+              className="header-dropdown header-account-dropdown absolute right-0 top-full z-50 mt-2
                 w-64 origin-top-right rounded-2xl border border-slate-200/80
                 bg-white/95 p-1.5 shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
                 backdrop-blur-xl"

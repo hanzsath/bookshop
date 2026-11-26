@@ -1,12 +1,145 @@
-.app-header { min-width: 0; }
+.app-header {
+  min-width: 0;
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
 .header-company-area { min-width: 0; flex: 0 1 auto; }
 .header-actions { min-width: 0; flex: 0 0 auto; margin-left: auto; }
 .header-company-picker { width: min(100%, 310px); max-width: 310px; }
 .header-search-slot { flex: 1 1 320px; width: min(100%, 620px); max-width: min(620px, 42vw); }
-.header-account { flex: 0 1 auto; }
+.header-account { min-width: 0; flex: 0 1 auto; }
 .header-account-button { max-width: min(340px, 35vw); min-height: 44px; }
-.header-account-name { max-width: min(280px, 27vw); }
-.header-account-role { max-width: min(280px, 27vw); }
+.header-account-name, .header-account-role { max-width: min(280px, 27vw); }
+
+.app-header .header-icon-control {
+  min-width: 44px;
+  min-height: 44px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-standard) ease,
+    border-color var(--motion-standard) ease,
+    color var(--motion-standard) ease;
+}
+
+.app-header .header-icon-control:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+
+.app-header .header-company-trigger {
+  border-color: var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-subtle);
+}
+
+.app-header .header-company-trigger:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.app-header .header-company-trigger[aria-expanded="true"] {
+  border-color: var(--color-primary-border);
+  box-shadow: var(--shadow-focus);
+}
+
+.header-company-mark {
+  border-color: var(--color-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}
+
+.header-company-name { color: var(--color-text-primary); }
+.header-company-picker :where(.text-slate-500) { color: var(--color-text-muted); }
+
+.app-header .header-dropdown {
+  border-color: var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.header-company-listbox {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+  overscroll-behavior: contain;
+}
+
+.header-company-option {
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.header-company-option.is-focused {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-soft);
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.header-company-option.is-selected {
+  color: var(--color-primary-text);
+}
+
+.header-company-option:focus-visible,
+.header-company-listbox:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.global-search-shell { min-width: 0; }
+.app-header .global-search-input {
+  min-height: 44px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-primary);
+}
+.app-header .global-search-input::placeholder { color: var(--color-text-muted); }
+.app-header .global-search-input:focus {
+  border-color: var(--color-primary-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-focus);
+}
+.global-search-dropdown { max-width: calc(100vw - 1.5rem); }
+.global-search-result { min-width: 0; min-height: 44px; }
+
+.app-header .header-calculator-trigger {
+  min-width: 44px;
+  min-height: 44px;
+  border-color: var(--color-primary-border);
+  border-radius: var(--radius-control);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  transition: background-color var(--motion-standard) ease,
+    border-color var(--motion-standard) ease,
+    color var(--motion-standard) ease;
+}
+.app-header .header-calculator-trigger:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+}
+
+.header-alert-control { color: var(--color-text-secondary); }
+.header-alert-control[aria-label^="Alerts:"] { font-variant-numeric: tabular-nums; }
+.header-account-trigger { min-width: 44px; border-radius: var(--radius-control); }
+.header-account-trigger:focus-visible,
+.header-icon-control:focus-visible,
+.header-calculator-trigger:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  box-shadow: var(--shadow-focus);
+}
+.header-account-dropdown { width: min(16rem, calc(100vw - 1.5rem)); }
 
 @media (min-width: 640px) and (max-width: 1023px) {
   .app-header { height: auto; min-height: 64px; flex-wrap: wrap; padding-block: 8px; }
@@ -31,9 +164,15 @@
   .header-actions { width: 100%; }
   .header-account-button { max-width: 220px; }
   .header-account-name, .header-account-role { max-width: 130px; }
+  .header-company-dropdown { max-width: calc(100vw - 1.5rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-header :where(button, a, input), .app-header :where(button, a, input)::before,
-  .app-header :where(button, a, input)::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  .app-header :where(button, a, input),
+  .app-header :where(button, a, input)::before,
+  .app-header :where(button, a, input)::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

@@ -58,7 +58,8 @@ test('header gives full profile names room and retains active company and search
   assert.match(header, /header-account-name[^>]*>[\s\S]*?\{displayName\}/);
   assert.match(header, /title=\{displayName\}/);
   assert.match(header, /\{role\}/);
-  assert.match(header, /setActive\(company\.id\)/);
+  assert.match(header, /function selectCompany\(id: string\)[\s\S]*?setActive\(id\)/);
+  assert.match(header, /onClick=\{\(\) => selectCompany\(company\.id\)\}/);
   assert.match(header, /<GlobalSearch \/>/);
   assert.match(css, /header-account-name/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
