@@ -6,6 +6,7 @@ import { authenticate } from '../../middleware/authenticate.js';
 import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { MAX_PAGINATION_OFFSET } from '../../lib/pagination.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -121,13 +122,15 @@ router.get(
 // ----------------------------------------------------------------
 router.post('/:id/read', authorize('stock:adjust'), asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const alert = await prisma.stockAlert.findUnique({ where: { id } });
-  if (!alert) return res.status(404).json({ error: 'Alert not found' });
-
-  const updated = await prisma.stockAlert.update({
-    where: { id },
-    data: { isRead: true },
+  const updated = await withMaintenanceProtectedTransaction(async (tx) => {
+    const alert = await tx.stockAlert.findUnique({ where: { id } });
+    if (!alert) return null;
+    return tx.stockAlert.update({
+      where: { id },
+      data: { isRead: true },
+    });
   });
+  if (!updated) return res.status(404).json({ error: 'Alert not found' });
   res.json(updated);
 }));
 
@@ -135,10 +138,10 @@ router.post('/:id/read', authorize('stock:adjust'), asyncHandler(async (req, res
 // POST /api/alerts/read-all — mark all unresolved alerts as read
 // ----------------------------------------------------------------
 router.post('/read-all', authorize('stock:adjust'), asyncHandler(async (_req, res) => {
-  const result = await prisma.stockAlert.updateMany({
+  const result = await withMaintenanceProtectedTransaction((tx) => tx.stockAlert.updateMany({
     where: { resolvedAt: null, isRead: false },
     data: { isRead: true },
-  });
+  }));
   res.json({ updated: result.count });
 }));
 

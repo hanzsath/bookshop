@@ -6,21 +6,40 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Prisma } from '@prisma/client';
 import { getSaleEditRevision } from '../src/modules/sales/sale-edit-rules.ts';
+import { getOtherInvoiceRevision } from '../src/modules/other-invoices/edit-rules.ts';
+import { errorHandler } from '../src/middleware/error-handler.ts';
 
 const backend = resolve(import.meta.dirname, '..');
 let requestFinance = false;
 let requestItemEdit = false;
 let requestReports = false;
 let companyAccess = true;
+let maintenanceEnabled = false;
+let persistentMutationCalls = 0;
+const maintenanceGateStatements: string[] = [];
+const persistentMethods = new Set([
+  'sale.create', 'sale.update', 'sale.updateMany', 'sale.delete', 'sale.deleteMany',
+  'student.create', 'student.update', 'student.updateMany', 'student.delete', 'student.deleteMany',
+  'inventory.create', 'inventory.update', 'inventory.updateMany', 'inventory.upsert', 'inventory.delete',
+  'stockMovement.create', 'stockAlert.create', 'stockAlert.update', 'stockAlert.updateMany',
+  'saleItem.create', 'saleItem.createMany', 'saleItem.update', 'saleItem.updateMany', 'saleItem.deleteMany',
+  'otherInvoice.create', 'otherInvoice.update', 'otherInvoice.updateMany', 'otherInvoice.delete',
+  'otherInvoiceItem.create', 'otherInvoiceItem.createMany', 'otherInvoiceItem.update', 'otherInvoiceItem.deleteMany',
+  'auditLog.create',
+]);
 
 const defaults = async () => [];
 const db: Record<string, any> = {};
-for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'auditLog', 'userCompany', 'company', 'otherInvoice', 'student', 'stockMovement', 'salaryEntry', 'expense']) {
+for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'auditLog', 'userCompany', 'company', 'otherInvoice', 'otherInvoiceItem', 'student', 'stockMovement', 'salaryEntry', 'expense', 'appSetting']) {
   db[model] = new Proxy({}, { get: (_target, key: string) => db[`${model}.${String(key)}`] ?? defaults });
 }
 db.$queryRaw = async () => [];
 db.$transaction = async (callback: (tx: unknown) => Promise<unknown>) => callback(db);
-db.$executeRaw = async () => 1;
+db.$executeRaw = async (strings: TemplateStringsArray) => {
+  const sql = strings.join('').replace(/\s+/g, ' ').trim();
+  if (sql.startsWith('LOCK TABLE public.app_settings')) maintenanceGateStatements.push(sql);
+  return 1;
+};
 
 const auth = async (req: any, res: any, next: any) => {
   const role = req.get('x-test-role');
@@ -107,13 +126,22 @@ app.use('/api/stock', stock.default);
 app.use('/api/alerts', alerts.default);
 app.use('/api/audit', audit.default);
 app.use('/api/reports', reports.default);
+app.use(errorHandler);
 const server = createServer(app);
 await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
 const address = server.address();
 if (!address || typeof address === 'string') throw new Error('Test HTTP server did not bind');
 const baseUrl = `http://127.0.0.1:${address.port}/api`;
 
-function setMethod(modelMethod: string, implementation: (...args: any[]) => any) { db[modelMethod] = implementation; }
+function setMethod(modelMethod: string, implementation: (...args: any[]) => any) {
+  db[modelMethod] = async (...args: any[]) => {
+    if (persistentMethods.has(modelMethod)) persistentMutationCalls += 1;
+    return implementation(...args);
+  };
+}
+setMethod('appSetting.findUnique', async ({ where }: any) => where.key === 'global_maintenance'
+  ? { value: { enabled: maintenanceEnabled } }
+  : null);
 function project(value: any, select: Record<string, any>): any {
   return Object.fromEntries(Object.entries(select).flatMap(([key, selection]) => {
     if (selection === true) return [[key, value[key]]];
@@ -289,6 +317,230 @@ test('actual sale creation response preserves invoice values and timestamps but 
   assert.equal('unitCost' in body.items[0], false);
   assert.equal('costPrice' in body.items[0].item, false);
   assert.equal(body.items[0].unitMarketPrice, decimalJson('8.00'));
+});
+
+test('maintenance gate rejects every integrated sales, stock, Other Invoice, and alert mutation before persistent writes', async () => {
+  maintenanceEnabled = true;
+  persistentMutationCalls = 0;
+  maintenanceGateStatements.length = 0;
+  companyAccess = true;
+  setMethod('item.findUnique', async () => itemFixture);
+  setMethod('sale.findUnique', async () => saleFixture);
+
+  const id = '22222222-2222-4222-8222-222222222222';
+  const itemId = itemFixture.id;
+  const commonSale = {
+    companyId: saleFixture.companyId,
+    items: [{ itemId, quantity: 2 }],
+    packingCharge: 1.25,
+  };
+  const requests: Array<{ path: string; method: string; body?: unknown }> = [
+    { path: '/sales', method: 'POST', body: { ...commonSale, studentId: '33333333-3333-4333-8333-333333333333' } },
+    { path: '/sales/with-student', method: 'POST', body: { ...commonSale, student: { mode: 'new', studentNumber: '0099', barcode: '0088', fullName: 'Synthetic Student' } } },
+    { path: `/sales/${id}`, method: 'PATCH', body: { expectedRevision: getSaleEditRevision(saleFixture as any), packingCharge: 1.25, items: [{ itemId, quantity: 2, unitPrice: 6 }] } },
+    { path: `/sales/${id}/void`, method: 'POST', body: { reason: 'Synthetic maintenance test' } },
+    { path: '/stock/movements', method: 'POST', body: { itemId, reason: 'purchase', quantityDelta: 2 } },
+    { path: `/stock/${itemId}/threshold`, method: 'PATCH', body: { lowStockThreshold: 7 } },
+    { path: `/alerts/${id}/read`, method: 'POST', body: {} },
+    { path: '/alerts/read-all', method: 'POST', body: {} },
+    { path: '/other-invoices', method: 'POST', body: { invoiceDate: '2026-11-26', items: [{ itemId, quantity: 1 }] } },
+    { path: `/other-invoices/${id}`, method: 'PATCH', body: { invoiceDate: '2026-11-26', items: [{ itemId, quantity: 1 }], expectedRevision: 'a'.repeat(64) } },
+    { path: `/other-invoices/${id}/void`, method: 'POST', body: { reason: 'Synthetic maintenance test' } },
+  ];
+
+  try {
+    for (const request of requests) {
+      const response = await fetch(`${baseUrl}${request.path}`, {
+        method: request.method,
+        headers: { 'content-type': 'application/json', 'x-test-role': 'superadmin' },
+        body: JSON.stringify(request.body ?? {}),
+      });
+      const body = await response.json() as any;
+      assert.equal(response.status, 503, `${request.method} ${request.path}: ${JSON.stringify(body)}`);
+      assert.equal(body.code, 'MAINTENANCE_MODE', `${request.method} ${request.path}`);
+    }
+    assert.equal(maintenanceGateStatements.length, requests.length);
+    assert.ok(maintenanceGateStatements.every((sql) => sql === 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+    assert.equal(persistentMutationCalls, 0);
+  } finally {
+    maintenanceEnabled = false;
+  }
+});
+
+test('disabled maintenance allows stock and alert acknowledgement callbacks with existing response shapes', async () => {
+  maintenanceEnabled = false;
+  setMethod('item.findUnique', async () => itemFixture);
+  setMethod('inventory.upsert', async ({ update, create }: any) => ({
+    itemId: itemFixture.id,
+    quantity: update?.quantity?.increment ? 14 : (create?.quantity ?? 12),
+    lowStockThreshold: update?.lowStockThreshold ?? create?.lowStockThreshold ?? 5,
+  }));
+  setMethod('stockMovement.create', async ({ data }: any) => ({ id: 'movement-fixture', ...data }));
+  setMethod('stockAlert.updateMany', async () => ({ count: 3 }));
+  setMethod('stockAlert.findUnique', async () => ({ id: 'alert-fixture', isRead: false }));
+  setMethod('stockAlert.update', async ({ where, data }: any) => ({ id: where.id, ...data }));
+  setMethod('auditLog.create', async () => ({ id: 'audit-fixture' }));
+
+  const movement = await fetch(`${baseUrl}/stock/movements`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+    body: JSON.stringify({ itemId: itemFixture.id, reason: 'purchase', quantityDelta: 2 }),
+  });
+  assert.equal(movement.status, 201);
+  assert.equal((await movement.json() as any).movement.id, 'movement-fixture');
+
+  const threshold = await fetch(`${baseUrl}/stock/${itemFixture.id}/threshold`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+    body: JSON.stringify({ lowStockThreshold: 7 }),
+  });
+  assert.equal(threshold.status, 200);
+
+  const one = await fetch(`${baseUrl}/alerts/22222222-2222-4222-8222-222222222222/read`, {
+    method: 'POST', headers: { 'x-test-role': 'admin' },
+  });
+  assert.equal(one.status, 200);
+  assert.deepEqual(await one.json(), { id: '22222222-2222-4222-8222-222222222222', isRead: true });
+
+  const all = await fetch(`${baseUrl}/alerts/read-all`, {
+    method: 'POST', headers: { 'x-test-role': 'admin' },
+  });
+  assert.equal(all.status, 200);
+  assert.deepEqual(await all.json(), { updated: 3 });
+});
+
+test('disabled maintenance allows Other Invoice create, edit, and void through mocked transaction callbacks', async () => {
+  maintenanceEnabled = false;
+  setMethod('appSetting.findUnique', async ({ where }: any) => {
+    if (where.key === 'global_maintenance') return { value: { enabled: false } };
+    if (where.key === 'other_invoice_settings') return { value: { salesPersonName: 'Synthetic Operator', prefix: 'TT' } };
+    if (where.key === 'business_info') return { value: { name: 'Synthetic Business' } };
+    return null;
+  });
+  const previousQueryRaw = db.$queryRaw;
+  const itemId = itemFixture.id;
+  const id = '22222222-2222-4222-8222-222222222222';
+  let operation: 'create' | 'edit' | 'void' = 'create';
+  const line = {
+    itemId,
+    quantity: 1,
+    skuSnapshot: itemFixture.sku,
+    nameEnSnapshot: itemFixture.nameEn,
+    nameSiSnapshot: itemFixture.nameSi,
+    unitCostSnapshot: new Prisma.Decimal('4.00'),
+    marketPriceSnapshot: new Prisma.Decimal('8.00'),
+    unitSellingPrice: new Prisma.Decimal('6.00'),
+    lineTotal: new Prisma.Decimal('6.00'),
+  };
+  const previousInvoice = {
+    id,
+    invoiceNumber: 'INV-TT-0001',
+    customerName: 'Synthetic Outlet',
+    outletAddress: null,
+    customerPhone: null,
+    invoiceDate: new Date('2026-11-25T00:00:00.000Z'),
+    subtotal: new Prisma.Decimal('6.00'),
+    discountPercent: new Prisma.Decimal('0.00'),
+    discountAmount: new Prisma.Decimal('0.00'),
+    packingCharge: new Prisma.Decimal('0.00'),
+    grandTotal: new Prisma.Decimal('6.00'),
+    status: 'completed',
+    businessName: 'Synthetic Business',
+    businessAddress: null,
+    businessSalesPersonName: 'Synthetic Operator',
+    businessEmail: null,
+    businessBankName: null,
+    businessBankAccountHolderName: null,
+    businessBankAccountNumber: null,
+    businessBankBranch: null,
+    businessPhone: null,
+    createdBy: 'test-user',
+    createdAt: new Date('2026-11-25T00:00:00.000Z'),
+    voidedAt: null,
+    voidedBy: null,
+    voidReason: null,
+    items: [line],
+  };
+
+  db.$queryRaw = async (strings: TemplateStringsArray) => {
+    const sql = strings.join('');
+    if (sql.includes('INSERT INTO public.other_invoice_counters')) return [{ last_number: 2n }];
+    if (sql.includes('FROM public.other_invoices')) return [{ id, status: 'completed', invoiceNumber: previousInvoice.invoiceNumber }];
+    if (sql.includes('SELECT item_id AS "itemId"')) return [{ itemId }];
+    if (sql.includes('FROM public.items')) {
+      return operation === 'create' ? [{ id: itemId }] : [{ id: itemId, is_active: true }];
+    }
+    if (sql.includes('FROM public.inventory')) return [{ item_id: itemId, quantity: 20, low_stock_threshold: 5 }];
+    return [];
+  };
+  setMethod('item.findMany', async () => [itemFixture]);
+  setMethod('otherInvoice.findUnique', async () => previousInvoice);
+  setMethod('otherInvoice.create', async ({ data }: any) => ({ ...previousInvoice, ...data, id, status: 'completed', items: [line] }));
+  setMethod('otherInvoice.update', async ({ data }: any) => ({ ...previousInvoice, ...data, items: [line] }));
+  setMethod('otherInvoiceItem.findMany', async () => [line]);
+  setMethod('otherInvoiceItem.deleteMany', async () => ({ count: 1 }));
+  setMethod('otherInvoiceItem.createMany', async () => ({ count: 1 }));
+  setMethod('inventory.updateMany', async () => ({ count: 1 }));
+  setMethod('inventory.findUniqueOrThrow', async () => ({ itemId, quantity: 19, lowStockThreshold: 5 }));
+  setMethod('stockMovement.create', async () => ({ id: 'movement-fixture' }));
+  setMethod('stockAlert.updateMany', async () => ({ count: 0 }));
+  setMethod('stockAlert.findFirst', async () => null);
+  setMethod('stockAlert.create', async () => ({ id: 'alert-fixture' }));
+  setMethod('auditLog.create', async () => ({ id: 'audit-fixture' }));
+
+  try {
+    operation = 'create';
+    const created = await fetch(`${baseUrl}/other-invoices`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+      body: JSON.stringify({ invoiceDate: '2026-11-26', items: [{ itemId, quantity: 1 }] }),
+    });
+    assert.equal(created.status, 201, await created.text());
+
+    operation = 'edit';
+    const edited = await fetch(`${baseUrl}/other-invoices/${id}`, {
+      method: 'PATCH', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+      body: JSON.stringify({ invoiceDate: '2026-11-26', items: [{ itemId, quantity: 2 }], expectedRevision: getOtherInvoiceRevision(previousInvoice) }),
+    });
+    assert.equal(edited.status, 200, await edited.text());
+
+    operation = 'void';
+    const voidResponse = await fetch(`${baseUrl}/other-invoices/${id}/void`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+      body: JSON.stringify({ reason: 'Synthetic validation path' }),
+    });
+    const voidBody = await voidResponse.json();
+    assert.equal(voidResponse.status, 200, JSON.stringify(voidBody));
+    assert.deepEqual(voidBody, { ok: true });
+  } finally {
+    db.$queryRaw = previousQueryRaw;
+  }
+});
+
+test('disabled maintenance preserves the existing authorized sale void callback behavior', async () => {
+  maintenanceEnabled = false;
+  setMethod('sale.findUnique', async () => saleFixture);
+  const response = await fetch(`${baseUrl}/sales/${saleFixture.id}/void`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-test-role': 'admin' },
+    body: JSON.stringify({ reason: 'Synthetic transaction test' }),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.deepEqual(body, { ok: true });
+});
+
+test('existing company authorization denial remains before the maintenance transaction gate', async () => {
+  maintenanceEnabled = false;
+  maintenanceGateStatements.length = 0;
+  const response = await fetch(`${baseUrl}/sales`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-role': 'user', 'x-test-company': 'deny' },
+    body: JSON.stringify({
+      companyId: saleFixture.companyId,
+      studentId: '33333333-3333-4333-8333-333333333333',
+      items: [{ itemId: itemFixture.id, quantity: 1 }],
+      packingCharge: 0,
+    }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal(maintenanceGateStatements.length, 0);
 });
 
 test('actual sale-with-student response also strips nested internal cost fields', async () => {

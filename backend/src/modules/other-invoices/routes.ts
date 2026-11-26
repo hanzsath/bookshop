@@ -34,6 +34,7 @@ import { writeOtherInvoiceBulkWorkbook } from './bulk-excel.js';
 import type { BulkInvoiceLine, BulkInvoiceSummary } from './bulk-excel.js';
 import { hasRequiredBankDetails, invoiceBankDetailsSnapshot } from './document-data.js';
 import { sortHandOverItemsBySku } from '../exports/hand-over-items.js';
+import { MaintenanceActiveError, withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 
@@ -310,7 +311,7 @@ async function createInvoiceTransaction(
   input: CreateOtherInvoiceInput,
   userId: string,
 ) {
-  return prisma.$transaction(
+  return withMaintenanceProtectedTransaction(
     async (tx) => {
       // Read both settings in the same transaction snapshot.
       const [businessSetting, invoiceSetting] = await Promise.all([
@@ -662,7 +663,7 @@ async function updateInvoiceTransaction(
   input: z.infer<typeof UpdateOtherInvoiceSchema>,
   userId: string,
 ) {
-  return prisma.$transaction(
+  return withMaintenanceProtectedTransaction(
     async (tx) => {
       const lockedInvoices = await tx.$queryRaw<
         Array<{ id: string; status: string }>
@@ -1362,7 +1363,7 @@ router.post(
   '/',
   authorize('other-invoices:create'),
   validate(CreateOtherInvoiceSchema),
-  asyncHandler(async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     const input = req.body as CreateOtherInvoiceInput;
     const userId = req.user!.id;
 
@@ -1372,6 +1373,7 @@ router.post(
 
         return res.status(201).json(invoice);
       } catch (error) {
+        if (error instanceof MaintenanceActiveError) return next(error);
         if (error instanceof InvoiceError) {
           return res.status(error.status).json({
             error: error.message,
@@ -1401,7 +1403,7 @@ router.patch(
   authorize('other-invoices:create'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(UpdateOtherInvoiceSchema),
-  asyncHandler(async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     const input = req.body as z.infer<typeof UpdateOtherInvoiceSchema>;
     const userId = req.user!.id;
 
@@ -1410,6 +1412,7 @@ router.patch(
         const invoice = await updateInvoiceTransaction(req.params.id, input, userId);
         return res.json(invoice);
       } catch (error) {
+        if (error instanceof MaintenanceActiveError) return next(error);
         if (error instanceof InvoiceError) {
           return res.status(error.status).json({ error: error.message });
         }
@@ -1438,13 +1441,13 @@ router.post(
   authorize('other-invoices:void'),
   validate(OtherInvoiceIdSchema, 'params'),
   validate(VoidOtherInvoiceSchema),
-  asyncHandler(async (req: AuthRequest, res) => {
+  asyncHandler(async (req: AuthRequest, res, next) => {
     const { id } = req.params;
     const { reason } = req.body as z.infer<typeof VoidOtherInvoiceSchema>;
     const userId = req.user!.id;
 
     try {
-      await prisma.$transaction(async (tx) => {
+      await withMaintenanceProtectedTransaction(async (tx) => {
         // Serialize concurrent void requests for this invoice.
         const lockedInvoices = await tx.$queryRaw<
           Array<{ id: string; status: string; invoiceNumber: string }>
@@ -1573,6 +1576,7 @@ router.post(
 
       return res.json({ ok: true });
     } catch (error) {
+      if (error instanceof MaintenanceActiveError) return next(error);
       if (error instanceof InvoiceError) {
         return res.status(error.status).json({ error: error.message });
       }

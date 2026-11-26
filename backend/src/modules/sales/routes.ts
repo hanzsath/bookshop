@@ -32,6 +32,7 @@ import { findStudentNumberConflict } from '../students/student-identity.js';
 import { SaleStudentSchema } from './sale-student-schema.js';
 import { buildSalesListResponse, mayIncludeCompletedSalesValue } from './sales-list-response.js';
 import { stripSaleInternalPricingDeep } from '../../lib/financial-response.js';
+import { MaintenanceActiveError, withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -344,7 +345,7 @@ router.post(
         packingCharge,
       } = req.body;
 
-      const sale = await prisma.$transaction((tx) => runSale(tx, {
+      const sale = await withMaintenanceProtectedTransaction((tx) => runSale(tx, {
         companyId,
         studentId,
         items,
@@ -355,6 +356,7 @@ router.post(
 
       res.status(201).json(stripSaleInternalPricingDeep(sale));
     } catch (e: any) {
+      if (e instanceof MaintenanceActiveError) return next(e);
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
       }
@@ -398,7 +400,7 @@ router.post(
         }
       }
 
-      const sale = await prisma.$transaction(async (tx) => {
+      const sale = await withMaintenanceProtectedTransaction(async (tx) => {
         let studentId: string;
         if (student.mode === 'existing') {
           studentId = student.studentId;
@@ -459,6 +461,7 @@ router.post(
 
       res.status(201).json(stripSaleInternalPricingDeep(sale));
     } catch (e: any) {
+      if (e instanceof MaintenanceActiveError) return next(e);
       if (e.status) {
         return res.status(e.status).json({ error: e.message });
       }
@@ -584,7 +587,7 @@ router.patch(
         });
       }
 
-      const updatedSale = await prisma.$transaction(async (tx) => {
+      const updatedSale = await withMaintenanceProtectedTransaction(async (tx) => {
         const existing = await lockSaleForUpdate(tx, req.params.id);
 
         if (!existing) {
@@ -800,6 +803,7 @@ router.patch(
 
       res.json(stripSaleInternalPricingDeep(updatedSale));
     } catch (error: unknown) {
+      if (error instanceof MaintenanceActiveError) return next(error);
       if (error && typeof error === 'object' && 'status' in error) {
         const status = Number(error.status);
         const message = error instanceof Error ? error.message : 'Sale edit failed';
@@ -945,7 +949,7 @@ router.post(
     }
 
     try {
-      await prisma.$transaction(async (tx) => {
+      await withMaintenanceProtectedTransaction(async (tx) => {
         await voidSaleInTransaction(tx, {
           saleId: req.params.id,
           userId,
@@ -955,6 +959,7 @@ router.post(
 
       res.json({ ok: true });
     } catch (error: unknown) {
+      if (error instanceof MaintenanceActiveError) return next(error);
       if (error && typeof error === 'object' && 'status' in error) {
         return res.status(Number(error.status)).json({
           error: error instanceof Error ? error.message : 'Unable to void sale',

@@ -2,32 +2,15 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import type { Prisma as PrismaNamespace } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { readMaintenanceState } from './maintenance-state.js';
+import { MaintenanceActiveError, MaintenanceLockTimeoutError } from './maintenance-errors.js';
+
+export { MaintenanceActiveError, MaintenanceLockTimeoutError } from './maintenance-errors.js';
 
 /** Matches Prisma 6.19.3's interactive-transaction options shape. */
 export interface MaintenanceTransactionOptions {
   maxWait?: number;
   timeout?: number;
   isolationLevel?: PrismaNamespace.TransactionIsolationLevel;
-}
-
-export class MaintenanceActiveError extends Error {
-  readonly code = 'MAINTENANCE_MODE';
-  readonly status = 503;
-
-  constructor() {
-    super('The system is temporarily unavailable for maintenance.');
-    this.name = 'MaintenanceActiveError';
-  }
-}
-
-export class MaintenanceLockTimeoutError extends Error {
-  readonly code = 'MAINTENANCE_LOCK_TIMEOUT';
-  readonly status = 503;
-
-  constructor(cause: unknown) {
-    super('Maintenance coordination could not be acquired before the lock-wait limit.', { cause });
-    this.name = 'MaintenanceLockTimeoutError';
-  }
 }
 
 export const MAINTENANCE_BUSINESS_GATE_SQL = 'LOCK TABLE public.app_settings IN ROW SHARE MODE';
