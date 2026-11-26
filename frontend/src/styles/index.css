@@ -93,8 +93,9 @@
   }
 
   .btn-primary {
-    @apply btn text-white shadow-sm;
+    @apply btn shadow-sm;
     background: var(--color-primary);
+    color: var(--color-primary-foreground);
   }
 
   .btn-primary:hover:not(:disabled) {
@@ -105,7 +106,8 @@
   .btn-primary:active:not(:disabled) { transform: translateY(1px); }
 
   .btn-secondary {
-    @apply btn border bg-white shadow-sm;
+    @apply btn border shadow-sm;
+    background: var(--color-surface-elevated);
     border-color: var(--color-border);
     color: var(--color-text-primary);
   }
@@ -116,8 +118,9 @@
   }
 
   .btn-danger {
-    @apply btn text-white;
+    @apply btn;
     background: var(--color-danger);
+    color: var(--color-text-inverse);
   }
 
   .btn-danger:hover:not(:disabled) {
@@ -126,7 +129,13 @@
   }
 
   .btn-ghost {
-    @apply btn text-slate-600 hover:bg-slate-100 hover:text-slate-900;
+    @apply btn;
+    color: var(--color-text-secondary);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--color-surface-subtle);
+    color: var(--color-text-primary);
   }
 
   .badge {
@@ -154,8 +163,9 @@
   .toast-info { border-color: var(--color-border); background: white; color: var(--color-text-primary); }
 
   .btn-sm {
-    @apply px-3 text-xs;
+    @apply px-3;
     min-height: var(--height-control-sm);
+    font-size: var(--font-size-metadata);
   }
 
   .btn-icon {
@@ -165,13 +175,18 @@
   /* Inputs */
 
   .form-input {
-    @apply w-full border bg-white px-3.5 text-sm
-      placeholder:text-slate-400;
+    @apply w-full border px-3.5 text-sm;
     min-height: var(--height-control);
     border-color: var(--color-border);
     border-radius: var(--radius-control);
+    background-color: var(--color-surface);
     color: var(--color-text-primary);
     transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+  }
+
+  .form-input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
   }
 
   .form-input:hover:not(:disabled) { border-color: var(--color-border-strong); }
@@ -184,18 +199,36 @@
   }
 
   .form-input[disabled] {
-    @apply cursor-not-allowed bg-slate-100 text-slate-500;
+    @apply cursor-not-allowed;
+    background-color: var(--color-neutral-soft);
+    color: var(--color-text-muted);
+  }
+
+  .form-input[readonly] {
+    background-color: var(--color-surface-subtle);
+    color: var(--color-text-secondary);
   }
 
   .form-input.error {
-    @apply border-red-400 focus:border-red-500 focus:ring-red-500/15;
-    box-shadow: 0 0 0 1px rgb(220 38 38 / 10%);
+    border-color: var(--color-danger-border);
+    box-shadow: 0 0 0 1px var(--color-danger-border);
+  }
+
+  .form-input.error:focus-visible {
+    border-color: var(--color-danger-accent);
+    box-shadow: 0 0 0 3px rgb(220 38 38 / 18%);
+    outline-color: var(--color-danger-accent);
   }
 
   .form-label {
     @apply mb-1.5 block font-medium;
     color: var(--color-text-secondary);
     font-size: var(--font-size-label);
+  }
+
+  .form-required {
+    margin-inline-start: var(--space-1);
+    color: var(--color-danger-accent);
   }
 
   .form-hint {
@@ -652,13 +685,17 @@
   }
   .form-input.error,
   .form-input.error:focus-visible {
-    border-color: var(--color-danger);
+    border-color: var(--color-danger-accent);
     box-shadow: 0 0 0 3px rgb(220 38 38 / 18%);
-    outline-color: var(--color-danger);
+    outline-color: var(--color-danger-accent);
   }
   .form-input:disabled {
     cursor: not-allowed;
     background-color: var(--color-neutral-soft);
+    color: var(--color-text-muted);
+  }
+  .form-input[readonly] {
+    background-color: var(--color-surface-subtle);
     color: var(--color-text-secondary);
   }
 
@@ -667,6 +704,10 @@
     border-radius: var(--radius-control);
     background-color: var(--color-surface);
     color: var(--color-text-primary);
+  }
+
+  .app-main :where(input[type='checkbox'], input[type='radio']) {
+    accent-color: var(--color-brand-primary);
   }
   .app-main :where(select:not([multiple])) {
     min-height: var(--height-control);
