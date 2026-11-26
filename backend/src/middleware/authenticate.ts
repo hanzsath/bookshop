@@ -22,6 +22,42 @@ type SessionRecord = {
   };
 };
 
+type SessionLookupArgs = {
+  where: { tokenHash: string };
+  select: {
+    expiresAt: true;
+    user: {
+      select: {
+        id: true;
+        username: true;
+        displayName: true;
+        isActive: true;
+        role: { select: { name: true } };
+      };
+    };
+  };
+};
+
+export function createSessionLookup(
+  findUnique: (args: SessionLookupArgs) => Promise<SessionRecord | null>,
+) {
+  return (tokenHash: string) => findUnique({
+    where: { tokenHash },
+    select: {
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          isActive: true,
+          role: { select: { name: true } },
+        },
+      },
+    },
+  });
+}
+
 export function createAuthenticate(
   findSession: (tokenHash: string) => Promise<SessionRecord | null>,
 ) {
@@ -50,7 +86,6 @@ export function createAuthenticate(
   };
 }
 
-export const authenticate = createAuthenticate((tokenHash) => prisma.session.findUnique({
-  where: { tokenHash },
-  include: { user: { include: { role: true } } },
-}));
+export const authenticate = createAuthenticate(createSessionLookup((args) =>
+  prisma.session.findUnique(args),
+));

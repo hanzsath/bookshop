@@ -189,6 +189,7 @@ test('isolated backend performance baseline uses synthetic data and mocked depen
       () => evaluator.evaluateAnyCompany('synthetic-user', 'students:view'), 30, 5,
     );
     const callsPerEvaluation = Object.values(fixture.stats).reduce((sum, count) => sum + count, 0) / 35;
+    assert.equal(callsPerEvaluation, 3 + 3 * membershipCount);
     permissionCases[`anyCompany_${membershipCount}`] = {
       measurement: companyMeasurement,
       callsPerEvaluation,

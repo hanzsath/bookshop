@@ -17,6 +17,8 @@ const companyPermissions = new Set([
 ]);
 
 function makeSource(overrides: Partial<PermissionDataSource> = {}) {
+  const calls: Record<string, number> = {};
+  const count = (operation: string) => { calls[operation] = (calls[operation] ?? 0) + 1; };
   const users = new Map<string, { id: string; isActive: boolean; roleId: number; role: { name: string } }>();
   const assignments = new Map<string, string>();
   const defaults = new Map<string, string>();
@@ -35,23 +37,27 @@ function makeSource(overrides: Partial<PermissionDataSource> = {}) {
   let userAssignmentReads = 0;
 
   const source: PermissionDataSource = {
-    async findUser(id) { return users.get(id) ?? null; },
-    async findPermission(key) { return definitions.get(key) ?? null; },
+    async findUser(id) { count('findUser'); return users.get(id) ?? null; },
+    async findPermission(key) { count('findPermission'); return definitions.get(key) ?? null; },
     async findUserAssignment(id, permissionId) {
+      count('findUserAssignment');
       userAssignmentReads += 1;
       return assignments.get(`${id}:${permissionId}`) ?? null;
     },
     async findRoleDefault(roleId, permissionId) {
+      count('findRoleDefault');
       return defaults.get(`${roleId}:${permissionId}`) ?? null;
     },
-    async findCompany(id) { return companies.get(id) ?? null; },
+    async findCompany(id) { count('findCompany'); return companies.get(id) ?? null; },
     async findActiveCompanyIds(id) {
+      count('findActiveCompanyIds');
       return [...memberships]
         .filter((key) => key.startsWith(`${id}:`))
         .map((key) => key.slice(id.length + 1))
         .filter((targetCompanyId) => companies.get(targetCompanyId)?.isActive);
     },
     async findCompanyMembership(id, targetCompanyId, permission) {
+      count('findCompanyMembership');
       const key = `${id}:${targetCompanyId}`;
       if (!memberships.has(key)) return null;
       return { effect: companyOverrides.get(`${key}:${permission}`) ?? null };
@@ -96,6 +102,7 @@ function makeSource(overrides: Partial<PermissionDataSource> = {}) {
 
   return {
     source,
+    calls,
     definitions,
     companies,
     addUser,
@@ -343,6 +350,35 @@ test('any-company evaluation requires an active membership with effective permis
   });
 });
 
+test('any-company evaluation reuses identity and permission lookups for every membership', async () => {
+  for (const companyCount of [1, 5, 10]) {
+    const fixture = makeSource();
+    const evaluator = createPermissionEvaluator(fixture.source);
+    const roleId = fixture.addUser(`reuse-${companyCount}`, 'admin');
+    fixture.grantRole(roleId, 'students:view');
+    const companyIds = Array.from({ length: companyCount }, (_, index) =>
+      `${String(index + 1).padStart(8, '0')}-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    );
+    for (const id of companyIds) {
+      fixture.addCompany(id);
+      fixture.addMembership(`reuse-${companyCount}`, {}, id);
+    }
+
+    assert.deepEqual(await evaluator.evaluateAnyCompany(`reuse-${companyCount}`, 'students:view'), {
+      allowed: true,
+      reason: 'role-default',
+    });
+    assert.deepEqual(fixture.calls, {
+      findUser: 1,
+      findPermission: 1,
+      findActiveCompanyIds: 1,
+      findCompany: companyCount,
+      findCompanyMembership: companyCount,
+      findRoleDefault: companyCount,
+    });
+  }
+});
+
 test('aggregate company access allows when one membership denies and another grants', async () => {
   const fixture = makeSource();
   const evaluator = createPermissionEvaluator(fixture.source);
@@ -379,6 +415,26 @@ test('users with no active company memberships are denied aggregate access', asy
   assert.deepEqual(await evaluator.evaluateAnyCompany('no-memberships', 'students:view'), {
     allowed: false,
     reason: 'missing-company-membership',
+  });
+});
+
+test('any-company evaluation rejects disabled users and unknown permissions before membership lookup', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+  fixture.addUser('disabled-any-company', 'admin', false);
+  fixture.addUser('active-any-company', 'admin');
+
+  assert.deepEqual(await evaluator.evaluateAnyCompany('disabled-any-company', 'students:view'), {
+    allowed: false,
+    reason: 'inactive-user',
+  });
+  assert.deepEqual(await evaluator.evaluateAnyCompany('active-any-company', 'unknown:permission'), {
+    allowed: false,
+    reason: 'unknown-permission',
+  });
+  assert.deepEqual(fixture.calls, {
+    findUser: 2,
+    findPermission: 1,
   });
 });
 

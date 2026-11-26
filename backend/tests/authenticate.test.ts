@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAuthenticate, type AuthRequest } from '../src/middleware/authenticate.js';
+import crypto from 'node:crypto';
+import { createAuthenticate, createSessionLookup, type AuthRequest } from '../src/middleware/authenticate.js';
 
 function makeRequest(token = 'session-token') {
   return { cookies: token ? { session_token: token } : {} } as AuthRequest;
@@ -26,6 +27,72 @@ test('authentication forwards session database failures to Express error middlew
   await middleware(req, res.response as never, (error?: unknown) => { forwarded = error; });
 
   assert.equal(forwarded, databaseError);
+});
+
+test('session lookup selects only the authentication fields and hashes no extra session data', async () => {
+  let receivedArgs: unknown;
+  const lookup = createSessionLookup(async (args) => {
+    receivedArgs = args;
+    return {
+      expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+      user: {
+        id: 'user-123', username: 'testuser', displayName: 'Test User', isActive: true,
+        role: { name: 'admin' },
+      },
+    };
+  });
+
+  await lookup('hashed-session-token');
+
+  assert.deepEqual(receivedArgs, {
+    where: { tokenHash: 'hashed-session-token' },
+    select: {
+      expiresAt: true,
+      user: {
+        select: {
+          id: true,
+          username: true,
+          displayName: true,
+          isActive: true,
+          role: { select: { name: true } },
+        },
+      },
+    },
+  });
+});
+
+test('authentication accepts a valid session and preserves the request identity shape', async () => {
+  const middleware = createAuthenticate(async (tokenHash) => {
+    assert.equal(tokenHash, crypto.createHash('sha256').update('session-token').digest('hex'));
+    return {
+      expiresAt: new Date(Date.now() + 60_000),
+      user: {
+        id: 'user-123', username: 'testuser', displayName: 'Test User', isActive: true,
+        role: { name: 'admin' },
+      },
+    };
+  });
+  const req = makeRequest();
+  const res = makeResponse();
+  let nextCalled = false;
+
+  await middleware(req, res.response as never, () => { nextCalled = true; });
+
+  assert.equal(nextCalled, true);
+  assert.deepEqual(req.user, {
+    id: 'user-123', username: 'testuser', displayName: 'Test User', role: 'admin',
+  });
+});
+
+test('authentication rejects invalid or revoked sessions with no matching database record', async () => {
+  const middleware = createAuthenticate(async () => null);
+  const req = makeRequest();
+  const res = makeResponse();
+
+  await middleware(req, res.response as never, () => undefined);
+
+  assert.equal(res.getStatus(), 401);
+  assert.deepEqual(res.getBody(), { error: 'Session invalid or expired' });
 });
 
 test('authentication rejects missing tokens without looking up a session', async () => {

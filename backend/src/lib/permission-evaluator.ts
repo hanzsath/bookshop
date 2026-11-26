@@ -159,6 +159,35 @@ export function createPermissionEvaluator(source: PermissionDataSource) {
     return decision(roleName === 'superadmin', 'protected-permission');
   }
 
+  async function evaluateCompanyWithContext(
+    user: PermissionUser,
+    permission: PermissionDefinition,
+    companyId: string | null | undefined,
+  ): Promise<PermissionDecision> {
+    if (permission.scope !== 'company') return decision(false, 'scope-mismatch');
+    if (!companyId) return decision(false, 'missing-company-id');
+    if (!UUID_PATTERN.test(companyId)) return decision(false, 'invalid-company-id');
+
+    const company = await source.findCompany(companyId);
+    if (!company?.isActive) return decision(false, 'inactive-company');
+
+    if (isProtected(permission)) return protectedDecision(user.role.name);
+
+    // Preserve the established all-company Superadmin exception.
+    if (user.role.name === 'superadmin') {
+      return decision(true, 'superadmin-company-access');
+    }
+
+    const membership = await source.findCompanyMembership(user.id, companyId, permission.key);
+    if (!membership) return decision(false, 'missing-company-membership');
+
+    if (membership.effect === 'deny') return decision(false, 'company-deny');
+    if (membership.effect === 'grant') return decision(true, 'company-allow');
+
+    const roleDefault = await source.findRoleDefault(user.roleId, permission.id);
+    return roleDefaultDecision(roleDefault);
+  }
+
   async function evaluateGlobal(
     userId: string | null | undefined,
     permissionKey: string,
@@ -192,35 +221,7 @@ export function createPermissionEvaluator(source: PermissionDataSource) {
 
     const permissionResult = await loadPermission(permissionKey);
     if ('error' in permissionResult) return permissionResult.error;
-    const { user } = identity;
-    const { permission } = permissionResult;
-
-    if (permission.scope !== 'company') return decision(false, 'scope-mismatch');
-    if (!companyId) return decision(false, 'missing-company-id');
-    if (!UUID_PATTERN.test(companyId)) return decision(false, 'invalid-company-id');
-
-    const company = await source.findCompany(companyId);
-    if (!company?.isActive) return decision(false, 'inactive-company');
-
-    if (isProtected(permission)) return protectedDecision(user.role.name);
-
-    // Preserve the established all-company Superadmin exception.
-    if (user.role.name === 'superadmin') {
-      return decision(true, 'superadmin-company-access');
-    }
-
-    const membership = await source.findCompanyMembership(
-      user.id,
-      companyId,
-      permission.key,
-    );
-    if (!membership) return decision(false, 'missing-company-membership');
-
-    if (membership.effect === 'deny') return decision(false, 'company-deny');
-    if (membership.effect === 'grant') return decision(true, 'company-allow');
-
-    const roleDefault = await source.findRoleDefault(user.roleId, permission.id);
-    return roleDefaultDecision(roleDefault);
+    return evaluateCompanyWithContext(identity.user, permissionResult.permission, companyId);
   }
 
   async function evaluateAnyCompany(
@@ -246,9 +247,13 @@ export function createPermissionEvaluator(source: PermissionDataSource) {
       return decision(false, 'missing-company-membership');
     }
 
-    const results = await Promise.all(
-      companyIds.map((companyId) => evaluateCompany(user.id, permission.key, companyId)),
-    );
+    // This evaluation uses one identity and permission-definition snapshot.
+    // Company status, membership effects, and role defaults are still read per
+    // company so authorization changes in those records retain their existing
+    // per-company evaluation behavior.
+    const results = await Promise.all(companyIds.map((companyId) =>
+      evaluateCompanyWithContext(user, permission, companyId),
+    ));
     return results.find((result) => result.allowed)
       ?? results.find((result) => result.reason === 'company-deny')
       ?? decision(false, 'default-deny');
