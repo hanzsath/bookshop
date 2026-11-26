@@ -6,7 +6,9 @@ import {
   isExpectedMaintenanceApiError,
   isMaintenanceResponse,
   isMaintenanceStatusUnavailableResponse,
-  shouldShowAvailabilityScreen,
+  isValidMaintenanceStatusResponse,
+  resolveMaintenanceBoundaryView,
+  shouldClearMaintenanceAcknowledgementForStatus,
   shouldShowMaintenance,
   acknowledgeMaintenancePeriod,
   clearMaintenanceAcknowledgement,
@@ -40,7 +42,7 @@ test('login remains open, maintenance page remains reachable, and deactivation r
   assert.equal(shouldShowMaintenance({ enabled: true, role: 'user', pathname: '/login' }), false);
   assert.equal(shouldShowMaintenance({ enabled: true, role: 'superadmin', pathname: '/maintenance', acknowledged: true }), true);
   assert.equal(shouldShowMaintenance({ enabled: false, role: 'user', pathname: '/sales' }), false);
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'superadmin', pathname: '/sales', acknowledged: true }), false);
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'available', role: 'superadmin', pathname: '/sales', acknowledged: true }), 'application');
 });
 
 test('session acknowledgement is scoped to identity, superadmin role, and enabledAt period', () => {
@@ -93,28 +95,179 @@ test('expected maintenance API errors are recognized without suppressing ordinar
   assert.equal(isExpectedMaintenanceApiError(new TypeError('Failed to fetch')), false);
 });
 
-test('availability state distinguishes enabled, unavailable, disabled, and network failure', () => {
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'maintenance', role: 'user', pathname: '/sales' }), true);
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'status-unavailable', role: 'user', pathname: '/sales' }), true);
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'user', pathname: '/sales' }), false);
+test('maintenance boundary distinguishes initialization, available, maintenance and unavailable views', () => {
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'unknown', role: 'user', pathname: '/sales' }), 'loading');
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'available', role: 'user', pathname: '/sales' }), 'application');
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'maintenance', role: 'user', pathname: '/sales' }), 'maintenance');
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'status-unavailable', role: 'user', pathname: '/sales' }), 'unavailable');
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'network-error', role: 'user', pathname: '/sales' }), 'unavailable');
   assert.equal(availabilityAfterStatusFailure('available', { code: 'MAINTENANCE_STATUS_UNAVAILABLE' }), 'status-unavailable');
   assert.equal(availabilityAfterStatusFailure('available', { error: 'offline' }), 'network-error');
   assert.equal(availabilityAfterStatusFailure('maintenance', { error: 'offline' }), 'maintenance');
 });
 
+test('maintenance status requires an explicit boolean and malformed status fails closed', () => {
+  const validStatus = {
+    enabled: false,
+    message: 'Scheduled maintenance',
+    enabledAt: null,
+    estimatedEndAt: null,
+    serverTime: '2026-11-27T10:00:00.000Z',
+  };
+  assert.equal(isValidMaintenanceStatusResponse(validStatus), true);
+  for (const response of [
+    null,
+    undefined,
+    {},
+    { ...validStatus, enabled: 'false' },
+    { ...validStatus, enabled: 0 },
+    { ...validStatus, serverTime: 'invalid' },
+    { ...validStatus, estimatedEndAt: 123 },
+    'disabled',
+  ]) {
+    assert.equal(isValidMaintenanceStatusResponse(response), false);
+  }
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'status-unavailable', role: 'user', pathname: '/sales' }), 'unavailable');
+});
+
+test('unknown, failed, and malformed status preserve a stored acknowledgement without granting access', () => {
+  const storage = fakeStorage();
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, storage), true);
+
+  for (const availability of ['unknown', 'network-error', 'status-unavailable']) {
+    assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+      statusLoaded: false,
+      role: 'superadmin',
+      enabled: false,
+      enabledAt: null,
+    }), false);
+    assert.equal(resolveMaintenanceBoundaryView({
+      availability,
+      role: 'superadmin',
+      pathname: '/sales',
+      acknowledged: hasMaintenanceAcknowledgement(acknowledgement, storage),
+    }), availability === 'unknown' ? 'loading' : 'unavailable');
+    assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), true);
+  }
+});
+
+test('same-period authoritative recovery restores a valid acknowledgement after request failure', () => {
+  const storage = fakeStorage();
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, storage), true);
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: false,
+    role: 'superadmin',
+    enabled: false,
+    enabledAt: null,
+  }), false);
+
+  const recoveredStatus = { enabled: true, enabledAt: period };
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: true,
+    role: 'superadmin',
+    ...recoveredStatus,
+  }), false);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), true);
+  assert.equal(resolveMaintenanceBoundaryView({
+    availability: 'maintenance',
+    role: 'superadmin',
+    pathname: '/sales',
+    acknowledged: hasMaintenanceAcknowledgement(acknowledgement, storage),
+  }), 'application');
+});
+
+test('repeated status failures and a later active-period failure do not invalidate acknowledgement', () => {
+  const storage = fakeStorage();
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, storage), true);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+      statusLoaded: false,
+      role: 'superadmin',
+      enabled: false,
+      enabledAt: null,
+    }), false);
+    assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), true);
+  }
+
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: true,
+    role: 'superadmin',
+    enabled: true,
+    enabledAt: period,
+  }), false);
+  assert.equal(availabilityAfterStatusFailure('maintenance', { error: 'temporary failure' }), 'maintenance');
+  assert.equal(availabilityAfterStatusFailure('maintenance', { code: 'MAINTENANCE_STATUS_UNAVAILABLE' }), 'status-unavailable');
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), true);
+});
+
+test('a different confirmed period rejects the old acknowledgement and reactivates the page', () => {
+  const storage = fakeStorage();
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, storage), true);
+  const newPeriod = { ...acknowledgement, enabledAt: '2026-11-27T10:30:00.000Z' };
+  assert.equal(hasMaintenanceAcknowledgement(newPeriod, storage), false);
+  clearMaintenanceAcknowledgement(storage);
+  assert.equal(resolveMaintenanceBoundaryView({
+    availability: 'maintenance',
+    role: 'superadmin',
+    pathname: '/sales',
+    acknowledged: hasMaintenanceAcknowledgement(newPeriod, storage),
+  }), 'maintenance');
+});
+
+test('only authoritative disabled status clears acknowledgement; auth invalidation stays independent', () => {
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: false,
+    role: 'superadmin',
+    enabled: false,
+    enabledAt: null,
+  }), false);
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: true,
+    role: 'superadmin',
+    enabled: false,
+    enabledAt: null,
+  }), true);
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: true,
+    role: 'admin',
+    enabled: true,
+    enabledAt: period,
+  }), true);
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: false,
+    role: 'admin',
+    enabled: false,
+    enabledAt: null,
+  }), true);
+  assert.equal(shouldClearMaintenanceAcknowledgementForStatus({
+    statusLoaded: true,
+    role: 'superadmin',
+    enabled: true,
+    enabledAt: period,
+  }), false);
+
+  const storage = fakeStorage();
+  acknowledgeMaintenancePeriod(acknowledgement, storage);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, userId: 'different-user' }, storage), false);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, role: 'admin' }, storage), false);
+  clearMaintenanceAcknowledgement(storage);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), false);
+});
+
 test('unavailable status fails closed even with a saved acknowledgement', () => {
   for (const availability of ['maintenance', 'status-unavailable', 'network-error']) {
-    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings' }), true);
-    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings', acknowledged: true }), availability !== 'maintenance');
-    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'user', pathname: '/login' }), false);
-    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/maintenance', acknowledged: true }), true);
+    const view = resolveMaintenanceBoundaryView({ availability, role: 'superadmin', pathname: '/settings' });
+    assert.equal(view, availability === 'maintenance' ? 'maintenance' : 'unavailable');
+    assert.equal(resolveMaintenanceBoundaryView({ availability, role: 'superadmin', pathname: '/settings', acknowledged: true }), availability === 'maintenance' ? 'application' : 'unavailable');
+    assert.equal(resolveMaintenanceBoundaryView({ availability, role: 'user', pathname: '/login' }), 'application');
+    assert.equal(resolveMaintenanceBoundaryView({ availability, role: 'superadmin', pathname: '/maintenance', acknowledged: true }), availability === 'maintenance' ? 'maintenance' : 'unavailable');
   }
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'unknown', role: 'superadmin', pathname: '/sales' }), true);
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'unknown', role: 'superadmin', pathname: '/sales' }), 'loading');
 });
 
 test('status recovery returns ordinary users to the application without redirecting', () => {
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'user', pathname: '/sales/new' }), false);
-  assert.equal(shouldShowAvailabilityScreen({ availability: 'maintenance', role: 'user', pathname: '/sales/new' }), true);
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'available', role: 'user', pathname: '/sales/new' }), 'application');
+  assert.equal(resolveMaintenanceBoundaryView({ availability: 'maintenance', role: 'user', pathname: '/sales/new' }), 'maintenance');
 });
 
 test('maintenance screen safely displays supplied message and honors reduced motion', async () => {
@@ -127,18 +280,45 @@ test('maintenance screen safely displays supplied message and honors reduced mot
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
 });
 
-test('boundary keeps routes mounted while covering them and deduplicates refreshes', async () => {
+test('boundary only mounts permitted routes and preserves a single status poll', async () => {
   const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
-  assert.match(boundary, /<div ref=\{contentRef\}>\{children\}<\/div>/);
-  assert.match(boundary, /refreshInFlight\.current\) return refreshInFlight\.current/);
+  assert.match(boundary, /<div ref=\{contentRef\}>\{canRenderApplication \? children : null\}<\/div>/);
+  assert.match(boundary, /if \(refreshInFlight\.current\) \{/);
   assert.equal((boundary.match(/setInterval\(/g) ?? []).length, 1);
   assert.match(boundary, /window\.clearInterval\(timer\)/);
-  assert.match(boundary, /content\.inert = Boolean\(showAvailabilityScreen \|\| standalone\)/);
+  assert.match(boundary, /api\.get<unknown>\('\/maintenance\/status', \{ signal: controller\.signal \}\)/);
+  assert.match(boundary, /refreshController\.current\?\.abort\(\)/);
+  assert.match(boundary, /statusRequestVersion\.current \+= 1/);
+  assert.match(boundary, /void refresh\(true\)/);
+  assert.match(boundary, /content\.inert = Boolean\(!canRenderApplication \|\| standalone\)/);
   assert.match(boundary, /clearMaintenanceAcknowledgement\(\)/);
   assert.match(boundary, /availability === 'maintenance' && hasCurrentAcknowledgement/);
   assert.match(boundary, /!standalone && availability === 'maintenance'/);
   assert.match(boundary, /setInterval\(\(\) => void refresh\(\), 15_000\)/);
   assert.match(boundary, /window\.clearInterval\(timer\)/);
+});
+
+test('boundary does not render maintenance or protected content before valid status and ignores stale responses', async () => {
+  const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
+  const statusValidationIndex = boundary.indexOf('if (!isValidMaintenanceStatusResponse(response))');
+  const validStatusIndex = boundary.indexOf('const next = response as Status;', statusValidationIndex);
+  const requestCatchIndex = boundary.indexOf('} catch (error) {', validStatusIndex);
+  const requestEndIndex = boundary.indexOf('\n      }\n    })();', requestCatchIndex);
+  assert.match(boundary, /const boundaryView = resolveMaintenanceBoundaryView/);
+  assert.match(boundary, /boundaryView === 'maintenance'/);
+  assert.match(boundary, /boundaryView === 'loading'/);
+  assert.match(boundary, /boundaryView === 'unavailable'/);
+  assert.match(boundary, /requestVersion !== statusRequestVersion\.current/);
+  assert.match(boundary, /if \(!isValidMaintenanceStatusResponse\(response\)\)/);
+  assert.match(boundary, /void refresh\(true\)/);
+  assert.equal((boundary.match(/setStatusLoaded\(true\)/g) ?? []).length, 1);
+  assert.doesNotMatch(boundary.slice(statusValidationIndex, validStatusIndex), /setStatusLoaded\(true\)/);
+  assert.doesNotMatch(boundary.slice(requestCatchIndex, requestEndIndex), /setStatusLoaded\(true\)/);
+  assert.ok(boundary.indexOf('if (requestVersion !== statusRequestVersion.current) return;') < statusValidationIndex);
+  assert.match(boundary, /if \(authLoading\) return;[\s\S]*?if \(!user\) \{[\s\S]*?clearMaintenanceAcknowledgement\(\)/);
+  assert.match(boundary, /shouldClearMaintenanceAcknowledgementForStatus\(\{[\s\S]*?statusLoaded,[\s\S]*?if \(!valid\) clearMaintenanceAcknowledgement\(\)/);
+  assert.doesNotMatch(boundary, /publishAvailability\('unknown'\)/);
+  assert.equal((boundary.match(/setInterval\(/g) ?? []).length, 1);
 });
 
 test('superadmin warning uses the shared accessible modal and exact warning copy', async () => {

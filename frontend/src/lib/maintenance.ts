@@ -54,6 +54,54 @@ export type ServiceAvailability =
   | 'status-unavailable'
   | 'network-error';
 
+export type MaintenanceBoundaryView = 'application' | 'loading' | 'unavailable' | 'maintenance';
+
+export function shouldClearMaintenanceAcknowledgementForStatus(input: {
+  statusLoaded: boolean;
+  role?: string | null;
+  enabled: boolean;
+  enabledAt: string | null;
+}): boolean {
+  return input.role !== 'superadmin' ||
+    (input.statusLoaded && (!input.enabled || !input.enabledAt));
+}
+
+export function isValidMaintenanceStatusResponse(value: unknown): value is {
+  enabled: boolean;
+  message: string;
+  enabledAt: string | null;
+  estimatedEndAt: string | null;
+  serverTime: string;
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const status = value as Record<string, unknown>;
+  const nullableTimestamp = (candidate: unknown) => candidate === null ||
+    (typeof candidate === 'string' && Number.isFinite(Date.parse(candidate)));
+  return typeof status.enabled === 'boolean' &&
+    typeof status.message === 'string' &&
+    nullableTimestamp(status.enabledAt) &&
+    nullableTimestamp(status.estimatedEndAt) &&
+    typeof status.serverTime === 'string' && Number.isFinite(Date.parse(status.serverTime));
+}
+
+export function resolveMaintenanceBoundaryView(input: {
+  availability: ServiceAvailability;
+  pathname: string;
+  role?: string | null;
+  acknowledged?: boolean;
+}): MaintenanceBoundaryView {
+  const pathname = normalizeMaintenancePath(input.pathname);
+  if (pathname === '/login' || input.availability === 'available') return 'application';
+  if (input.availability === 'unknown') return 'loading';
+  if (input.availability === 'maintenance') {
+    if (pathname !== '/maintenance' && input.role === 'superadmin' && input.acknowledged === true) {
+      return 'application';
+    }
+    return 'maintenance';
+  }
+  return 'unavailable';
+}
+
 export function availabilityAfterStatusFailure(
   current: ServiceAvailability,
   body: unknown,
@@ -61,22 +109,6 @@ export function availabilityAfterStatusFailure(
   if (isMaintenanceStatusUnavailableResponse(body)) return 'status-unavailable';
   if (current === 'maintenance' || current === 'status-unavailable') return current;
   return 'network-error';
-}
-
-export function shouldShowAvailabilityScreen(input: {
-  availability: ServiceAvailability;
-  role: string | null | undefined;
-  pathname: string;
-  acknowledged?: boolean;
-}): boolean {
-  const pathname = normalizeMaintenancePath(input.pathname);
-  if (pathname === '/login' || input.availability === 'available') return false;
-  if (pathname === '/maintenance') return true;
-  // Acknowledgement grants a presentation-level path through only while the
-  // server has confirmed this same active maintenance period. If status cannot
-  // be confirmed, fail closed instead of treating a cached acknowledgement as
-  // authorization to remain in the application.
-  return !(input.availability === 'maintenance' && input.role === 'superadmin' && input.acknowledged === true);
 }
 
 export interface MaintenanceAcknowledgementScope {
