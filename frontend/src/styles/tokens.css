@@ -1,59 +1,142 @@
 :root {
   color-scheme: light;
 
-  --color-primary: #4f6bed;
-  --color-primary-hover: #4058d4;
-  --color-primary-soft: #eef1ff;
-  --color-primary-border: #c8d2ff;
-  --color-primary-text: #3449b8;
+  /* Brand */
+  --color-brand-primary: #4f46e5;
+  --color-brand-primary-hover: #4338ca;
+  --color-brand-primary-active: #3730a3;
+  --color-brand-primary-foreground: #ffffff;
+  --color-brand-primary-soft: #eef2ff;
+  --color-brand-primary-border: #c7d2fe;
+  --color-brand-primary-text: #3730a3;
+  --color-focus-ring: #4f46e5;
+  --color-focus-ring-shadow: rgb(79 70 229 / 22%);
 
-  --color-background: #f6f8fc;
+  /* Surfaces and borders */
+  --color-page-background: #f8fafc;
   --color-surface: #ffffff;
-  --color-surface-muted: #f8faff;
+  --color-surface-subtle: #f8fafc;
+  --color-surface-elevated: #ffffff;
+  --color-border-default: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+
+  /* Text */
   --color-text-primary: #1e293b;
-  --color-text-secondary: #64748b;
-  --color-text-muted: #8290a4;
-  --color-border: #dce3ef;
-  --color-border-strong: #c8d2e2;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748b;
+  --color-text-disabled: #94a3b8;
+  --color-text-inverse: #ffffff;
 
-  --color-success: #16a34a;
-  --color-success-soft: #f0fdf4;
-  --color-success-border: #bbf7d0;
-  --color-success-text: #166534;
-  --color-warning: #d97706;
-  --color-warning-soft: #fffbeb;
+  /* Semantic states: accents are for markers and emphasis; use the paired
+     foreground tokens for normal-size text on the soft backgrounds. */
+  --color-success-accent: #0d9488;
+  --color-success-foreground: #115e59;
+  --color-success-background: #ccfbf1;
+  --color-success-border: #99f6e4;
+
+  --color-warning-accent: #d97706;
+  --color-warning-foreground: #92400e;
+  --color-warning-background: #fef3c7;
   --color-warning-border: #fcd34d;
-  --color-warning-text: #92400e;
-  --color-danger: #dc2626;
-  --color-danger-hover: #b91c1c;
-  --color-danger-soft: #fef2f2;
-  --color-danger-border: #fecaca;
-  --color-danger-text: #991b1b;
-  --color-info: #2563eb;
-  --color-neutral-soft: #f1f5f9;
-  --color-neutral-text: #475569;
-  --color-scrollbar-hover: #9aa9c1;
 
+  --color-danger-accent: #dc2626;
+  --color-danger-foreground: #991b1b;
+  --color-danger-background: #fee2e2;
+  --color-danger-border: #fecaca;
+
+  --color-info-accent: #2563eb;
+  --color-info-foreground: #1e40af;
+  --color-info-background: #dbeafe;
+  --color-info-border: #bfdbfe;
+
+  --color-neutral-background: #f1f5f9;
+  --color-neutral-foreground: #475569;
+  --color-scrollbar-hover: #94a3b8;
+
+  /* Backward-compatible names retained for current CSS consumers. */
+  --color-primary: var(--color-brand-primary);
+  --color-primary-hover: var(--color-brand-primary-hover);
+  --color-primary-active: var(--color-brand-primary-active);
+  --color-primary-foreground: var(--color-brand-primary-foreground);
+  --color-primary-soft: var(--color-brand-primary-soft);
+  --color-primary-border: var(--color-brand-primary-border);
+  --color-primary-text: var(--color-brand-primary-text);
+
+  --color-background: var(--color-page-background);
+  --color-surface-muted: var(--color-surface-subtle);
+  --color-border: var(--color-border-default);
+
+  --color-success: var(--color-success-accent);
+  --color-success-soft: var(--color-success-background);
+  --color-success-text: var(--color-success-foreground);
+
+  --color-warning: var(--color-warning-accent);
+  --color-warning-soft: var(--color-warning-background);
+  --color-warning-text: var(--color-warning-foreground);
+
+  --color-danger: var(--color-danger-accent);
+  --color-danger-hover: #b91c1c;
+  --color-danger-soft: var(--color-danger-background);
+  --color-danger-text: var(--color-danger-foreground);
+
+  --color-info: var(--color-info-accent);
+  --color-neutral-soft: var(--color-neutral-background);
+  --color-neutral-text: var(--color-neutral-foreground);
+
+  /* Typography: Inter and Noto Sans Sinhala remain configured in Tailwind. */
   --font-size-page-title: 1.5rem;
-  --font-size-section-title: 1rem;
+  --font-size-section-title: 1.125rem;
+  --font-size-card-title: 1rem;
   --font-size-body: 0.875rem;
   --font-size-label: 0.8125rem;
   --font-size-helper: 0.75rem;
+  --font-size-table: 0.875rem;
+  --font-size-metadata: 0.75rem;
+  --font-size-numeric: 0.875rem;
+
+  --line-height-page-title: 1.2;
+  --line-height-section-title: 1.35;
+  --line-height-body: 1.5;
+  --line-height-helper: 1.5;
+  --font-weight-body: 400;
+  --font-weight-label: 500;
+  --font-weight-heading: 600;
+  --font-variant-numeric: tabular-nums;
+
+  /* Spacing scale: 4, 8, 12, 16, 24, 32 and 48px. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
 
   --space-control-x: 0.875rem;
   --space-control-y: 0.625rem;
   --height-control: 2.75rem;
   --height-control-sm: 2.5rem;
 
-  --radius-control: 0.75rem;
-  --radius-card: 0.875rem;
+  /* Shape and elevation */
+  --radius-sm: 0.375rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
   --radius-dialog: 1rem;
+  --radius-pill: 999px;
 
-  --shadow-card: 0 1px 2px rgb(30 41 59 / 4%), 0 3px 10px rgb(30 41 59 / 3%);
-  --shadow-popover: 0 18px 48px -20px rgb(15 23 42 / 28%);
-  --shadow-focus: 0 0 0 3px rgb(79 107 237 / 20%);
+  --shadow-subtle: 0 1px 2px rgb(30 41 59 / 4%), 0 3px 10px rgb(30 41 59 / 3%);
+  --shadow-standard: 0 8px 24px -8px rgb(15 23 42 / 12%);
+  --shadow-overlay: 0 18px 48px -20px rgb(15 23 42 / 28%);
+  --shadow-focus: 0 0 0 3px var(--color-focus-ring-shadow);
 
-  --motion-fast: 150ms;
-  --motion-standard: 200ms;
-  --motion-slow: 240ms;
+  /* Legacy elevation names retained. */
+  --shadow-card: var(--shadow-subtle);
+  --shadow-popover: var(--shadow-overlay);
+
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  --motion-fast: 120ms;
+  --motion-standard: 160ms;
+  --motion-slow: 200ms;
 }

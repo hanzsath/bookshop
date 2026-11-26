@@ -28,6 +28,9 @@
     @apply font-sans antialiased;
     background: var(--color-background);
     color: var(--color-text-primary);
+    font-size: var(--font-size-body);
+    font-weight: var(--font-weight-body);
+    line-height: var(--line-height-body);
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -53,7 +56,9 @@
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-brand-500/40 ring-offset-2 ring-offset-white;
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
+    box-shadow: var(--shadow-focus);
   }
 
   h1,
@@ -161,8 +166,7 @@
 
   .form-input {
     @apply w-full border bg-white px-3.5 text-sm
-      placeholder:text-slate-400
-      outline-none;
+      placeholder:text-slate-400;
     min-height: var(--height-control);
     border-color: var(--color-border);
     border-radius: var(--radius-control);
@@ -175,6 +179,8 @@
   .form-input:focus-visible {
     border-color: var(--color-primary);
     box-shadow: var(--shadow-focus);
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
   .form-input[disabled] {
@@ -187,16 +193,22 @@
   }
 
   .form-label {
-    @apply mb-1.5 block font-medium text-slate-700;
+    @apply mb-1.5 block font-medium;
+    color: var(--color-text-secondary);
     font-size: var(--font-size-label);
   }
 
   .form-hint {
-    @apply mt-1 text-xs leading-5 text-slate-500;
+    @apply mt-1 text-slate-600;
+    font-size: var(--font-size-helper);
+    line-height: var(--line-height-helper);
   }
 
   .form-error {
-    @apply mt-1 text-xs leading-5 text-red-600;
+    @apply mt-1;
+    color: var(--color-danger-foreground);
+    font-size: var(--font-size-helper);
+    line-height: var(--line-height-helper);
   }
 
   /* Cards */
@@ -214,7 +226,8 @@
   /* Tables */
 
   .table-base {
-    @apply w-full border-collapse text-left text-sm;
+    @apply w-full border-collapse text-left;
+    font-size: var(--font-size-table);
   }
 
   .table-base thead th {
@@ -254,7 +267,13 @@
   }
 
   .table-num {
-    @apply text-right tabular-nums;
+    @apply text-right;
+    font-size: var(--font-size-numeric);
+    font-variant-numeric: var(--font-variant-numeric);
+  }
+
+  .numeric-value {
+    font-variant-numeric: var(--font-variant-numeric);
   }
 
   .table-mono {
@@ -268,8 +287,11 @@
   }
 
   .section-title {
-    @apply font-semibold tracking-tight text-slate-900;
+    @apply tracking-tight;
+    color: var(--color-text-primary);
     font-size: var(--font-size-section-title);
+    font-weight: var(--font-weight-heading);
+    line-height: var(--line-height-section-title);
   }
 
   .muted-text {
@@ -279,9 +301,9 @@
   .page-title {
     color: var(--color-text-primary);
     font-size: var(--font-size-page-title);
-    font-weight: 650;
+    font-weight: var(--font-weight-heading);
     letter-spacing: -0.03em;
-    line-height: 1.2;
+    line-height: var(--line-height-page-title);
   }
 
   .sinhala {
@@ -632,6 +654,7 @@
   .form-input.error:focus-visible {
     border-color: var(--color-danger);
     box-shadow: 0 0 0 3px rgb(220 38 38 / 18%);
+    outline-color: var(--color-danger);
   }
   .form-input:disabled {
     cursor: not-allowed;
