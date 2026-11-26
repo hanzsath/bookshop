@@ -230,7 +230,7 @@ export default function BillPage() {
   const issueDate = sale.completedAt || sale.createdAt;
   const isVoid = sale.status.toLowerCase() === 'void';
   return (
-    <main className="bill-page mx-auto max-w-6xl space-y-4 sm:space-y-5">
+    <div className="bill-page mx-auto max-w-6xl space-y-4 sm:space-y-5">
       <header className="bill-header card flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -369,7 +369,7 @@ export default function BillPage() {
           {exporting ? 'Exporting…' : 'Export PDF'}
         </button>
       </footer>
-    </main>
+    </div>
   );
 }
 

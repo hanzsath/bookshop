@@ -209,7 +209,7 @@ function OperationalDashboard() {
   const { data, loading, error, lastUpdated } = useDashboardRequest<OperationalDashboard>(path, enabled, refresh);
 
   return (
-    <main className="dashboard-page">
+    <div className="dashboard-page">
       <div className="dashboard-heading"><PageHeader title="Operations Overview" subtitle={`Welcome${user?.displayName ? `, ${user.displayName}` : ''}`} /><span className="dashboard-context-pill">Operations · permitted companies</span></div>
       <DashboardToolbar period={period} update={updatePeriod} lastUpdated={lastUpdated} loading={loading} refresh={() => setRefresh((n) => n + 1)} global={false} />
       {!enabled ? null : loading && !data ? <DashboardLoading metrics={4} charts={2} /> : error && !data ? <DashboardFailure retry={() => setRefresh((n) => n + 1)} /> : data ? (
@@ -258,7 +258,7 @@ function OperationalDashboard() {
           </DashboardPanel>
         </>
       ) : null}
-    </main>
+    </div>
   );
 }
 
@@ -277,7 +277,7 @@ function SuperadminDashboard() {
   const { data, loading, error, lastUpdated } = useDashboardRequest<SuperadminDashboard>(path, enabled, refresh);
 
   return (
-    <main className="dashboard-page">
+    <div className="dashboard-page">
       <div className="dashboard-heading"><PageHeader title="Command Center" subtitle="Monitor business performance and operational activity." /><span className="dashboard-context-pill dashboard-context-global">Global · all companies</span></div>
       <DashboardToolbar period={period} update={(next) => { updatePeriod(next); setSellerOffset(0); setCompanyOffset(0); setSelectedUserId(''); }} lastUpdated={lastUpdated} loading={loading} refresh={() => setRefresh((n) => n + 1)} global />
       {!enabled ? null : loading && !data ? <DashboardLoading /> : error && !data ? <DashboardFailure retry={() => setRefresh((n) => n + 1)} /> : data ? (
@@ -345,7 +345,7 @@ function SuperadminDashboard() {
           </div>
         </>
       ) : null}
-    </main>
+    </div>
   );
 }
 

@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import RouteContent from './RouteContent';
 import MaintenanceBanner from './MaintenanceBanner';
+import './Layout.css';
 
 export default function Layout() {
   const [open, setOpen] = useState(true);
@@ -95,8 +96,8 @@ export default function Layout() {
 
         <MaintenanceBanner />
 
-        <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5 sm:py-6 lg:px-6 max-[374px]:px-3">
-          <div className="mx-auto w-full max-w-[1600px]">
+        <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:py-6 lg:px-6 max-[374px]:px-3">
+          <div className="app-main-content">
             <RouteContent routeKey={pathname}>
               <Outlet />
             </RouteContent>
