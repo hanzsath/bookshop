@@ -1,25 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
-import { MaintenanceActiveError, MaintenanceLockTimeoutError } from '../modules/maintenance/maintenance-errors.js';
 
 export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction) {
   if (res.headersSent) {
     logRequestError(req.method, err);
     return next(new Error('Response interrupted'));
-  }
-
-  if (err instanceof MaintenanceActiveError) {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Retry-After', '300');
-    return res.status(503).json({ error: err.message, code: err.code });
-  }
-
-  if (err instanceof MaintenanceLockTimeoutError) {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Retry-After', '10');
-    return res.status(503).json({
-      error: 'Maintenance settings could not be updated because the system is busy. Please retry.',
-      code: err.code,
-    });
   }
 
   const error = err as { status?: unknown; message?: unknown; code?: unknown; type?: unknown } | null;

@@ -7,7 +7,6 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import logoRoutes from './logo-routes.js';
-import { withMaintenanceProtectedAppSettingsTransaction, withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -69,22 +68,21 @@ router.patch(
       email: req.body.email === '' ? null : req.body.email || null,
     };
 
-    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
-      const saved = await tx.appSetting.upsert({
+    const [setting] = await prisma.$transaction([
+      prisma.appSetting.upsert({
         where: { key: 'business_info' },
         create: { key: 'business_info', value: payload, updatedBy: req.user!.id },
         update: { value: payload, updatedBy: req.user!.id },
-      });
-      await tx.auditLog.create({
+      }),
+      prisma.auditLog.create({
         data: {
           userId: req.user!.id,
           action: 'settings.business_updated',
           entityType: 'app_setting',
           details: payload,
         },
-      });
-      return saved;
-    });
+      }),
+    ]);
 
     res.json(setting.value);
   })
@@ -116,22 +114,21 @@ router.patch(
   asyncHandler(async (req: AuthRequest, res) => {
     const value = req.body.packingCharge;
 
-    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
-      const saved = await tx.appSetting.upsert({
+    const [setting] = await prisma.$transaction([
+      prisma.appSetting.upsert({
         where: { key: 'default_packing_charge' },
         create: { key: 'default_packing_charge', value, updatedBy: req.user!.id },
         update: { value, updatedBy: req.user!.id },
-      });
-      await tx.auditLog.create({
+      }),
+      prisma.auditLog.create({
         data: {
           userId: req.user!.id,
           action: 'settings.packing_updated',
           entityType: 'app_setting',
           details: { packingCharge: value },
         },
-      });
-      return saved;
-    });
+      }),
+    ]);
 
     res.json({ packingCharge: setting.value });
   })
@@ -244,7 +241,7 @@ router.patch(
       payload[key] = typeof value === 'string' ? value.trim() || null : value;
     }
 
-    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
+    const setting = await prisma.$transaction(async (tx) => {
       const current = await tx.appSetting.findUnique({
         where: { key: 'other_invoice_settings' },
       });
@@ -333,7 +330,7 @@ router.patch(
       itemsPerRow: req.body.itemsPerRow,
     };
 
-    const saved = await withMaintenanceProtectedTransaction((tx) => tx.userPreference.upsert({
+    const saved = await prisma.userPreference.upsert({
       where: { userId: req.user!.id },
       create: {
         userId: req.user!.id,
@@ -342,7 +339,7 @@ router.patch(
       update: {
         value: preferences,
       },
-    }));
+    });
 
     res.json(saved.value);
   }),

@@ -351,10 +351,10 @@ test('legacy and malformed ETA values safely become unavailable without changing
   assert.equal(maintenancePublicStatus(disabledWithStaleEta).estimatedEndAt, null);
 });
 
-test('maintenance update uses the exclusive coordinator before settings reads and preserves atomic audit behavior', async () => {
+test('maintenance update uses an ordinary atomic transaction without maintenance lock SQL', async () => {
   const source = await readFile(new URL('../src/modules/maintenance/routes.ts', import.meta.url), 'utf8');
-  assert.match(source, /const saved = await withMaintenanceSettingsTransaction\(async \(tx\)/);
-  assert.doesNotMatch(source, /pg_advisory_xact_lock/);
+  assert.match(source, /const saved = await prisma\.\$transaction\(async \(tx\)/);
+  assert.doesNotMatch(source, /withMaintenanceSettingsTransaction|LOCK TABLE|lock_timeout|pg_advisory_xact_lock/);
   assert.match(source, /estimatedEndAt:/);
 });
 

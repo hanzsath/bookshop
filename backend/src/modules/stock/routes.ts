@@ -9,7 +9,6 @@ import { validate } from '../../middleware/validate.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { manualStockDecreaseMutation } from './manual-stock-rules.js';
 import { createStockAdditionPdfHandler } from './stock-addition-report.js';
-import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -94,7 +93,7 @@ router.post(
     const item = await prisma.item.findUnique({ where: { id: itemId } });
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
-    const result = await withMaintenanceProtectedTransaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       let inv;
       let quantityDelta;
 
@@ -198,7 +197,7 @@ router.patch(
     const item = await prisma.item.findUnique({ where: { id: itemId } });
     if (!item) return res.status(404).json({ error: 'Item not found' });
 
-    const inv = await withMaintenanceProtectedTransaction(async (tx) => {
+    const inv = await prisma.$transaction(async (tx) => {
       const updated = await tx.inventory.upsert({
         where: { itemId },
         create: { itemId, quantity: 0, lowStockThreshold },

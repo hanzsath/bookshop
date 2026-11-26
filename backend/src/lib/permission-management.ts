@@ -1,6 +1,5 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
-import { withMaintenanceProtectedTransaction } from '../modules/maintenance/maintenance-transactions.js';
 
 export const SYSTEM_PROTECTED_PERMISSION_KEYS = new Set(['users:manage']);
 export const SYSTEM_ROLES = ['superadmin', 'admin', 'user', 'viewer'] as const;
@@ -230,7 +229,7 @@ const prismaStore: PermissionManagementStore = {
     return { effect: membership.permissions[0]?.effect ?? null };
   },
   async transaction(operation) {
-    return withMaintenanceProtectedTransaction((tx) => operation(prismaTransactionAdapter(tx)));
+    return prisma.$transaction((tx) => operation(prismaTransactionAdapter(tx)));
   },
 };
 

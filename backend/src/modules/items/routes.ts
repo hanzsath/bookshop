@@ -11,7 +11,6 @@ import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
 import { ItemPdfExportSchema, buildItemPdfWhere } from './export-rules.js';
 import { itemPdfDownloadMetadata, renderItemsPdf } from './pdf.js';
 import { buildItemListWhere, ItemListQuerySchema } from './item-listing.js';
-import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -250,7 +249,7 @@ router.post(
     const { openingStock, lowStockThreshold, marketPrice, colorCode, ...data } = req.body;
 
     try {
-      const item = await withMaintenanceProtectedTransaction(async (tx) => {
+      const item = await prisma.$transaction(async (tx) => {
         const created = await tx.item.create({
           data: {
             ...data,
@@ -346,7 +345,7 @@ router.patch(
     };
 
     try {
-      const item = await withMaintenanceProtectedTransaction(async (tx) => {
+      const item = await prisma.$transaction(async (tx) => {
         const updated = await tx.item.update({
           where: { id },
           data,
@@ -409,7 +408,7 @@ router.delete(
     // Warn if there's still stock — but do not block, because a user may
     // want to retire an item regardless of remaining stock. The stock stays
     // in the inventory table for reporting purposes.
-    const updated = await withMaintenanceProtectedTransaction(async (tx) => {
+    const updated = await prisma.$transaction(async (tx) => {
       const item = await tx.item.update({
         where: { id },
         data: { isActive: false },

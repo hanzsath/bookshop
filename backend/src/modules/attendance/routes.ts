@@ -5,7 +5,6 @@ import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { AttendanceStatusSchema, summarizeAttendance } from './attendance-rules.js';
-import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 
@@ -182,7 +181,7 @@ router.put('/bulk', asyncHandler(async (req: AuthRequest, res) => {
 
   const employeeIds = [...new Set(entries.map((entry) => entry.employeeId))];
 
-  const result = await withMaintenanceProtectedTransaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const activeEmployees = await tx.employee.findMany({
       where: {
         id: { in: employeeIds },

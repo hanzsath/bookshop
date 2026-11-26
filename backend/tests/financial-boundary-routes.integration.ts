@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { getSaleEditRevision } from '../src/modules/sales/sale-edit-rules.ts';
 import { getOtherInvoiceRevision } from '../src/modules/other-invoices/edit-rules.ts';
 import { errorHandler } from '../src/middleware/error-handler.ts';
+import { createMaintenanceModeMiddleware } from '../src/middleware/maintenance-mode.ts';
 
 const backend = resolve(import.meta.dirname, '..');
 let requestFinance = false;
@@ -16,7 +17,6 @@ let requestReports = false;
 let companyAccess = true;
 let maintenanceEnabled = false;
 let persistentMutationCalls = 0;
-const maintenanceGateStatements: string[] = [];
 const persistentMethods = new Set([
   'sale.create', 'sale.update', 'sale.updateMany', 'sale.delete', 'sale.deleteMany',
   'student.create', 'student.update', 'student.updateMany', 'student.delete', 'student.deleteMany',
@@ -35,11 +35,6 @@ for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'aud
 }
 db.$queryRaw = async () => [];
 db.$transaction = async (callback: (tx: unknown) => Promise<unknown>) => callback(db);
-db.$executeRaw = async (strings: TemplateStringsArray) => {
-  const sql = strings.join('').replace(/\s+/g, ' ').trim();
-  if (sql.startsWith('LOCK TABLE public.app_settings')) maintenanceGateStatements.push(sql);
-  return 1;
-};
 
 const auth = async (req: any, res: any, next: any) => {
   const role = req.get('x-test-role');
@@ -119,6 +114,7 @@ const [items, sales, otherInvoices, stock, alerts, audit, reports] = await Promi
 
 const app = express();
 app.use(express.json());
+app.use(createMaintenanceModeMiddleware((args) => db.appSetting.findUnique(args), auth));
 app.use('/api/items', items.default);
 app.use('/api/sales', sales.default);
 app.use('/api/other-invoices', otherInvoices.default);
@@ -319,10 +315,9 @@ test('actual sale creation response preserves invoice values and timestamps but 
   assert.equal(body.items[0].unitMarketPrice, decimalJson('8.00'));
 });
 
-test('maintenance gate rejects every integrated sales, stock, Other Invoice, and alert mutation before persistent writes', async () => {
+test('central maintenance middleware rejects core sales, stock, Other Invoice, and alert mutations before persistent writes', async () => {
   maintenanceEnabled = true;
   persistentMutationCalls = 0;
-  maintenanceGateStatements.length = 0;
   companyAccess = true;
   setMethod('item.findUnique', async () => itemFixture);
   setMethod('sale.findUnique', async () => saleFixture);
@@ -359,8 +354,7 @@ test('maintenance gate rejects every integrated sales, stock, Other Invoice, and
       assert.equal(response.status, 503, `${request.method} ${request.path}: ${JSON.stringify(body)}`);
       assert.equal(body.code, 'MAINTENANCE_MODE', `${request.method} ${request.path}`);
     }
-    assert.equal(maintenanceGateStatements.length, requests.length);
-    assert.ok(maintenanceGateStatements.every((sql) => sql === 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+    assert.equal(persistentMutationCalls, 0);
     assert.equal(persistentMutationCalls, 0);
   } finally {
     maintenanceEnabled = false;
@@ -526,9 +520,8 @@ test('disabled maintenance preserves the existing authorized sale void callback 
   assert.deepEqual(body, { ok: true });
 });
 
-test('existing company authorization denial remains before the maintenance transaction gate', async () => {
+test('existing company authorization denial remains enforced when maintenance is disabled', async () => {
   maintenanceEnabled = false;
-  maintenanceGateStatements.length = 0;
   const response = await fetch(`${baseUrl}/sales`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-test-role': 'user', 'x-test-company': 'deny' },
@@ -540,7 +533,6 @@ test('existing company authorization denial remains before the maintenance trans
     }),
   });
   assert.equal(response.status, 403);
-  assert.equal(maintenanceGateStatements.length, 0);
 });
 
 test('actual sale-with-student response also strips nested internal cost fields', async () => {

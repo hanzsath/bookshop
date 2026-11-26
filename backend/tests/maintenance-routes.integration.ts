@@ -13,7 +13,6 @@ const roleUrl = pathToFileURL(resolve(backend, 'src/middleware/authorize-role.ts
 
 let stored: Record<string, unknown> | null = null;
 let failAudit = false;
-let rawFailure: unknown = null;
 const events: string[] = [];
 const db: Record<string, any> = {
   appSetting: {
@@ -34,12 +33,6 @@ const db: Record<string, any> = {
       if (failAudit) throw new Error('synthetic audit failure');
       return { id: 'synthetic-audit' };
     },
-  },
-  async $executeRaw(strings: TemplateStringsArray) {
-    const sql = strings.join('').replace(/\s+/g, ' ').trim();
-    events.push(sql);
-    if (sql.includes('LOCK TABLE') && rawFailure) throw rawFailure;
-    return 1;
   },
   async $transaction(operation: (tx: unknown) => Promise<unknown>, options?: unknown) {
     events.push(`transaction:${JSON.stringify(options ?? {})}`);
@@ -89,7 +82,7 @@ async function call(method: string, path: string, body?: unknown, role = 'supera
   });
 }
 
-test('maintenance settings use exclusive coordination and preserve server-authoritative duration semantics', async () => {
+test('maintenance settings preserve server-authoritative duration semantics in an atomic transaction', async () => {
   try {
     stored = null;
     events.length = 0;
@@ -107,7 +100,7 @@ test('maintenance settings use exclusive coordination and preserve server-author
       const response = await call('PUT', '/settings', { enabled: true, message: 'Synthetic', confirmed: true, durationMinutes });
       assert.equal(response.status, 400);
     }
-    assert.equal(events.some((entry) => entry.includes('LOCK TABLE')), false);
+    assert.equal(events.some((entry) => entry.includes('LOCK TABLE') || entry.includes('lock_timeout')), false);
 
     const denied = await call('PUT', '/settings', { enabled: true, message: 'Synthetic', confirmed: true }, 'admin');
     assert.equal(denied.status, 403);
@@ -118,13 +111,11 @@ test('maintenance settings use exclusive coordination and preserve server-author
     assert.equal(enabled.status, 200);
     assert.equal(Date.parse(enabledBody.estimatedEndAt) - Date.parse(enabledBody.enabledAt), 15 * 60_000);
     assert.equal(enabledBody.enabledBy, undefined);
-    assert.deepEqual(events.filter((entry) => entry.includes('LOCK TABLE')), [
-      'LOCK TABLE public.app_settings IN EXCLUSIVE MODE',
-    ]);
-    const lockIndex = events.indexOf('LOCK TABLE public.app_settings IN EXCLUSIVE MODE');
-    assert.ok(lockIndex >= 0 && events.indexOf('read:global_maintenance') > lockIndex);
+    assert.ok(events[0].startsWith('transaction:'), 'settings persistence begins an ordinary Prisma transaction');
+    assert.ok(events.indexOf('read:global_maintenance') > 0);
     assert.ok(events.indexOf('upsert:global_maintenance') < events.indexOf('audit:create'));
-    assert.ok(events.indexOf('audit:create') > events.indexOf('LOCK TABLE public.app_settings IN EXCLUSIVE MODE'));
+    assert.ok(events.indexOf('audit:create') > events.indexOf('upsert:global_maintenance'));
+    assert.equal(events.some((entry) => entry.includes('LOCK TABLE') || entry.includes('lock_timeout')), false);
 
     const periodStart = enabledBody.enabledAt;
     const periodEnd = enabledBody.estimatedEndAt;
@@ -179,23 +170,13 @@ test('maintenance settings use exclusive coordination and preserve server-author
     const malformedPublic = await call('GET', '/status');
     assert.equal((await malformedPublic.json() as any).estimatedEndAt, null);
 
-    const beforeTimeout = structuredClone(stored);
-    rawFailure = Object.assign(new Error('internal SQL detail'), { code: 'P2010', meta: { code: '55P03' } });
-    const timeout = await call('PUT', '/settings', { enabled: false, message: 'Disable' });
-    const timeoutBody = await timeout.json() as any;
-    assert.equal(timeout.status, 503);
-    assert.equal(timeoutBody.code, 'MAINTENANCE_LOCK_TIMEOUT');
-    assert.equal(JSON.stringify(timeoutBody).includes('internal SQL detail'), false);
-    assert.deepEqual(stored, beforeTimeout);
-    rawFailure = null;
-
+    const beforeAuditFailure = structuredClone(stored);
     failAudit = true;
     const auditFailure = await call('PUT', '/settings', { enabled: false, message: 'Disable' });
     assert.equal(auditFailure.status, 500);
-    assert.deepEqual(stored, beforeTimeout);
+    assert.deepEqual(stored, beforeAuditFailure, 'settings update rolls back when the audit write fails');
     failAudit = false;
   } finally {
-    rawFailure = null;
     failAudit = false;
     await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
   }

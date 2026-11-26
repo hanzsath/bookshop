@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import express from 'express';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createMaintenanceModeMiddleware } from '../src/middleware/maintenance-mode.js';
 
 const backend = resolve(import.meta.dirname, '..');
 const databaseUrl = pathToFileURL(resolve(backend, 'src/config/database.ts')).href;
@@ -95,12 +96,14 @@ db.$executeRaw = async (strings: TemplateStringsArray) => {
   gateCalls.push(sql);
   return 1;
 };
-db.$transaction = async (operation: (tx: unknown) => Promise<unknown>) => operation(db);
+db.$transaction = async (operation: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[]) =>
+  Array.isArray(operation) ? Promise.all(operation) : operation(db);
 
 mock.module(databaseUrl, { exports: { prisma: db } });
 mock.module(authUrl, { exports: {
   authenticate: (req: any, _res: any, next: any) => {
-    req.user = { id: ids.actor, username: 'synthetic-admin', displayName: 'Synthetic Admin', role: 'superadmin' };
+    const role = req.get('x-test-role') ?? 'superadmin';
+    req.user = { id: ids.actor, username: 'synthetic-admin', displayName: 'Synthetic Admin', role };
     next();
   },
   AuthRequest: class {},
@@ -132,6 +135,14 @@ const [items, students, companies, employees, salaries, attendance, users, permi
 
 const app = express();
 app.use(express.json());
+app.use(createMaintenanceModeMiddleware(
+  (args) => db.appSetting.findUnique(args),
+  (req: any, _res: any, next: any) => {
+    const role = req.get('x-test-role') ?? 'superadmin';
+    req.user = { id: ids.actor, username: 'synthetic-admin', displayName: 'Synthetic Admin', role };
+    next();
+  },
+));
 app.use('/api/items', items.default);
 app.use('/api/students', students.default);
 app.use('/api/companies', companies.default);
@@ -148,7 +159,7 @@ const address = server.address();
 if (!address || typeof address === 'string') throw new Error('Mock HTTP server did not bind');
 const baseUrl = `http://127.0.0.1:${address.port}/api`;
 
-test('maintenance gate blocks remaining database mutation routes before persistent writes', async () => {
+test('central maintenance middleware blocks the remaining business mutation routes before persistent writes', async () => {
   maintenanceEnabled = true;
   mutationCalls = 0;
   gateCalls.length = 0;
@@ -200,11 +211,7 @@ test('maintenance gate blocks remaining database mutation routes before persiste
     assert.equal(body.code, 'MAINTENANCE_MODE', `${request.method} ${request.path}`);
   }
 
-  assert.equal(gateCalls.length, requests.length);
-  assert.deepEqual(gateCalls, requests.map((request) =>
-    ['/settings/business', '/settings/packing', '/settings/other-invoices'].includes(request.path)
-      ? 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'
-      : 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+  assert.equal(gateCalls.length, 0, 'middleware blocks requests without transaction locks');
   assert.equal(mutationCalls, 0, 'maintenance rejection must precede persistent delegate calls');
 });
 
@@ -252,11 +259,7 @@ test('maintenance-disabled password, permission, attendance, and settings transa
       });
     }
   }
-  assert.equal(gateCalls.length, requests.length);
-  assert.deepEqual(gateCalls, requests.map((request) =>
-    ['/settings/business', '/settings/packing', '/settings/other-invoices'].includes(request.path)
-      ? 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'
-      : 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+  assert.equal(gateCalls.length, 0, 'maintenance-disabled paths use their original transaction behavior');
   assert.ok(mutationOperations.includes('user.update'));
   assert.ok(mutationOperations.includes('session.deleteMany'));
   assert.ok(mutationOperations.includes('employeeAttendance.upsert'));
@@ -268,7 +271,7 @@ test('maintenance-disabled password, permission, attendance, and settings transa
   maintenanceEnabled = true;
 });
 
-test('settings authorization and validation fail before gate acquisition', async () => {
+test('settings authorization and validation fail before persistent writes', async () => {
   maintenanceEnabled = false;
   gateCalls.length = 0;
   settingsAuthorized = false;
@@ -304,7 +307,7 @@ test('settings audit failures reject all three owning callbacks after their upse
       });
       assert.equal(response.status, 500, `${request.path} must not return success after audit failure`);
     }
-    assert.deepEqual(gateCalls, requests.map(() => 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'));
+  assert.equal(gateCalls.length, 0, 'settings updates use ordinary atomic transactions');
     assert.deepEqual(mutationOperations, requests.flatMap(() => ['appSetting.upsert', 'auditLog.create']));
   } finally {
     failAuditWrites = false;

@@ -12,7 +12,6 @@ import {
   SalaryUpsertSchema,
 } from './salary-rules.js';
 import { summarizeAttendance } from '../attendance/attendance-rules.js';
-import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 
@@ -159,7 +158,7 @@ router.post(
     };
 
     try {
-      const entry = await withMaintenanceProtectedTransaction(async (tx) => {
+      const entry = await prisma.$transaction(async (tx) => {
         const entry = existing
           ? await tx.salaryEntry.update({
               where: { id: existing.id, status: { not: 'paid' } },
@@ -232,7 +231,7 @@ router.patch(
       });
     }
 
-    const entry = await withMaintenanceProtectedTransaction(async (tx) => {
+    const entry = await prisma.$transaction(async (tx) => {
       const updated = await tx.salaryEntry.update({
         where: { id: req.params.id },
         data: {
@@ -282,7 +281,7 @@ router.delete('/:id', asyncHandler(async (req: AuthRequest, res) => {
   }
 
   try {
-    await withMaintenanceProtectedTransaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       await tx.salaryEntry.delete({
         where: { id: entry.id, status: { not: 'paid' } },
       });

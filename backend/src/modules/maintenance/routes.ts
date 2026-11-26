@@ -14,7 +14,6 @@ import {
   parseMaintenanceState,
   readMaintenanceState,
 } from './maintenance-state.js';
-import { withMaintenanceSettingsTransaction } from './maintenance-transactions.js';
 
 const router = Router();
 export const MaintenanceUpdateSchema = z.object({
@@ -63,7 +62,7 @@ router.get('/settings', asyncHandler(async (_req, res) => {
 router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   const actorId = req.user!.id;
   const message = req.body.message.trim() || DEFAULT_MAINTENANCE_MESSAGE;
-  const saved = await withMaintenanceSettingsTransaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
     const currentRow = await tx.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
     const previous = parseMaintenanceState(currentRow?.value);
     if (req.body.enabled) {
