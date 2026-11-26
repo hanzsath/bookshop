@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Prisma } from '@prisma/client';
 import {
   mayExposeReportFinancials,
   stripFinancialAuditDetails,
@@ -27,6 +28,105 @@ test('sale serializer removes nested internal cost and current catalogue pricing
   assert.equal('unitCost' in (result.items[0] ?? {}), false);
   assert.equal(result.items[0]?.unitMarketPrice, '8.00');
   assert.deepEqual(result.items[0]?.item, { id: 'item', sellingPrice: '6.00' });
+});
+
+test('sale serializer preserves Decimal and Date JSON values while filtering restricted keys recursively', () => {
+  const decimal = (value: string) => new Prisma.Decimal(value);
+  const createdAt = new Date('2026-11-26T10:15:30.000Z');
+  const nestedAt = new Date('2026-11-25T08:09:10.000Z');
+  class UntrustedSerializable {
+    unitCost = decimal('99.99');
+    visibleAmount = decimal('7.50');
+
+    toJSON() {
+      return { unitCost: 'must be filtered', visibleAmount: 'custom output' };
+    }
+  }
+
+  const input = {
+    grandTotal: decimal('1334.50'),
+    subtotal: decimal('1300.00'),
+    packingCharge: decimal('34.50'),
+    zero: decimal('0.00'),
+    precise: decimal('9007199254740993.01'),
+    createdAt,
+    completedAt: null as Date | null,
+    items: [
+      {
+        quantity: 2,
+        unitPrice: decimal('600.00'),
+        lineTotal: decimal('1200.00'),
+        unitCost: decimal('300.00'),
+        item: {
+          sellingPrice: decimal('600.00'),
+          costPrice: decimal('300.00'),
+          marketPrice: decimal('800.00'),
+        },
+      },
+      {
+        quantity: 1,
+        unitPrice: decimal('100.25'),
+        lineTotal: decimal('100.25'),
+        marketPrice: decimal('125.00'),
+        createdAt: nestedAt,
+      },
+    ],
+    history: [[{ completedAt: nestedAt, packingCharge: decimal('0.50'), costPrice: decimal('2.00') }]],
+    custom: new UntrustedSerializable(),
+  };
+  const inputBefore = {
+    grandTotal: input.grandTotal.toJSON(),
+    createdAt: input.createdAt.toISOString(),
+    firstUnitCost: input.items[0]!.unitCost.toJSON(),
+    customUnitCost: input.custom.unitCost.toJSON(),
+  };
+  const originalSnapshot = JSON.stringify(input);
+
+  const result = stripSaleInternalPricingDeep(input);
+  const serialized = JSON.parse(JSON.stringify(result));
+
+  assert.deepEqual(serialized, {
+    grandTotal: input.grandTotal.toJSON(),
+    subtotal: input.subtotal.toJSON(),
+    packingCharge: input.packingCharge.toJSON(),
+    zero: input.zero.toJSON(),
+    precise: input.precise.toJSON(),
+    createdAt: input.createdAt.toISOString(),
+    completedAt: null,
+    items: [
+      {
+        quantity: 2,
+        unitPrice: input.items[0]!.unitPrice.toJSON(),
+        lineTotal: input.items[0]!.lineTotal.toJSON(),
+        item: { sellingPrice: input.items[0]!.item.sellingPrice.toJSON() },
+      },
+      {
+        quantity: 1,
+        unitPrice: input.items[1]!.unitPrice.toJSON(),
+        lineTotal: input.items[1]!.lineTotal.toJSON(),
+        createdAt: nestedAt.toISOString(),
+      },
+    ],
+    history: [[{ completedAt: nestedAt.toISOString(), packingCharge: input.history[0]![0]!.packingCharge.toJSON() }]],
+    custom: { visibleAmount: input.custom.visibleAmount.toJSON() },
+  });
+  assert.deepEqual(inputBefore, {
+    grandTotal: input.grandTotal.toJSON(),
+    createdAt: input.createdAt.toISOString(),
+    firstUnitCost: input.items[0]!.unitCost.toJSON(),
+    customUnitCost: input.custom.unitCost.toJSON(),
+  });
+  assert.equal(Prisma.Decimal.isDecimal(result.grandTotal), true);
+  assert.equal(result.createdAt, createdAt);
+  assert.equal(result.completedAt, null);
+  assert.equal(Number(serialized.grandTotal), 1334.5);
+  assert.equal(Number(serialized.zero), 0);
+  assert.equal(serialized.precise, '9007199254740993.01');
+  assert.equal(Date.parse(serialized.createdAt), createdAt.getTime());
+  assert.equal(Number(serialized.items[0].unitPrice), 600);
+  assert.equal(Number(serialized.items[1].lineTotal), 100.25);
+  assert.equal(Number(serialized.precise), 9007199254740993.01);
+  assert.equal(JSON.stringify(input), originalSnapshot);
 });
 
 test('audit serializer removes financial keys recursively while preserving operational details', () => {

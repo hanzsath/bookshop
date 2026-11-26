@@ -4,6 +4,7 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Prisma } from '@prisma/client';
 import { getSaleEditRevision } from '../src/modules/sales/sale-edit-rules.ts';
 
 const backend = resolve(import.meta.dirname, '..');
@@ -55,7 +56,10 @@ mock.module(authorizeModule, { exports: {
   }),
   hasRolePermission: () => true,
 } });
-mock.module(companyAuthModule, { exports: { authorizeCompany: () => (_req: any, _res: any, next: any) => next() } });
+mock.module(companyAuthModule, { exports: { authorizeCompany: () => (req: any, res: any, next: any) => {
+  if (req.get('x-test-company') === 'deny') return res.status(403).json({ error: 'Forbidden' });
+  return next();
+} } });
 mock.module(roleAuthModule, { exports: { authorizeRole: (...roles: string[]) => (req: any, res: any, next: any) => roles.includes(req.user?.role) ? next() : res.status(403).json({ error: 'Forbidden' }) } });
 mock.module(pathToFileURL(resolve(backend, 'src/lib/company-permissions.ts')).href, { exports: {
   hasCompanyPermission: async () => companyAccess,
@@ -129,12 +133,16 @@ const itemFixture = {
   isActive: true, studentBillingEnabled: true, createdAt: new Date(), updatedAt: new Date(),
   inventory: { quantity: 12, lowStockThreshold: 5, updatedAt: new Date() },
 };
+const decimalJson = (value: string) => new Prisma.Decimal(value).toJSON();
+const saleCreatedAt = new Date('2026-11-26T10:15:30.000Z');
+const saleCompletedAt = new Date('2026-11-26T10:20:00.000Z');
 const saleFixture = {
   id: '22222222-2222-4222-8222-222222222222', saleNumber: 'INV-A-1', companyId: '11111111-1111-4111-8111-111111111111', status: 'completed',
-  completedAt: new Date(), subtotal: '12.00', packingCharge: '0.00', grandTotal: '12.00',
-  student: { id: 'student-id', companyId: '11111111-1111-4111-8111-111111111111', studentNumber: '001', barcode: '0001', fullName: 'Student', company: { id: '11111111-1111-4111-8111-111111111111', name: 'Alpha', code: 'A', isActive: true, packingChargeEnabled: false, packingCharge: '0' } },
-  company: { id: '11111111-1111-4111-8111-111111111111', code: 'A', packingChargeEnabled: false, packingCharge: '0' },
-  items: [{ id: 'line-id', quantity: 2, unitCost: '2.00', unitMarketPrice: '8.00', unitPrice: '6.00', lineTotal: '12.00', item: itemFixture }],
+  createdAt: saleCreatedAt, completedAt: saleCompletedAt,
+  subtotal: new Prisma.Decimal('12.00'), packingCharge: new Prisma.Decimal('1.25'), grandTotal: new Prisma.Decimal('13.25'),
+  student: { id: 'student-id', companyId: '11111111-1111-4111-8111-111111111111', studentNumber: '001', barcode: '0001', fullName: 'Student', company: { id: '11111111-1111-4111-8111-111111111111', name: 'Alpha', code: 'A', isActive: true, packingChargeEnabled: true, packingCharge: new Prisma.Decimal('1.25') } },
+  company: { id: '11111111-1111-4111-8111-111111111111', code: 'A', packingChargeEnabled: true, packingCharge: new Prisma.Decimal('1.25') },
+  items: [{ id: 'line-id', quantity: 2, unitCost: new Prisma.Decimal('2.00'), unitMarketPrice: new Prisma.Decimal('8.00'), unitPrice: new Prisma.Decimal('6.00'), lineTotal: new Prisma.Decimal('12.00'), item: itemFixture }],
   creator: { id: 'user-id', displayName: 'Test User' },
 };
 
@@ -169,9 +177,19 @@ test('actual sales list and detail routes omit internal costs and current item p
   const listBody = await list.json() as any;
   assert.equal(list.status, 200, JSON.stringify(listBody));
   const listedLine = listBody.items[0].items[0];
-  assert.equal(listBody.items[0].grandTotal, '12.00');
-  assert.equal(listedLine.unitPrice, '6.00');
-  assert.equal(listedLine.unitMarketPrice, '8.00');
+  assert.equal(listBody.items[0].grandTotal, decimalJson('13.25'));
+  assert.equal(listBody.items[0].canEdit, true);
+  assert.equal(listBody.items[0].subtotal, decimalJson('12.00'));
+  assert.equal(listBody.items[0].packingCharge, decimalJson('1.25'));
+  assert.equal(listBody.items[0].createdAt, saleCreatedAt.toISOString());
+  assert.equal(listBody.items[0].completedAt, saleCompletedAt.toISOString());
+  assert.equal(listedLine.unitPrice, decimalJson('6.00'));
+  assert.equal(listedLine.lineTotal, decimalJson('12.00'));
+  assert.equal(listedLine.quantity, 2);
+  assert.equal(listedLine.unitMarketPrice, decimalJson('8.00'));
+  assert.equal(Number(listBody.items[0].grandTotal), 13.25);
+  assert.equal(Number(listedLine.unitPrice), 6);
+  assert.equal(new Date(listBody.items[0].createdAt).toISOString(), saleCreatedAt.toISOString());
   assert.equal('unitCost' in listedLine, false);
   assert.equal('costPrice' in listedLine.item, false);
   assert.equal('marketPrice' in listedLine.item, false);
@@ -180,13 +198,51 @@ test('actual sales list and detail routes omit internal costs and current item p
   assert.equal('completedValue' in await grantedUserList.json() as any, false);
   const financeAdminList = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', { 'x-test-role': 'admin', 'x-test-finance': 'allow' });
   assert.equal((await financeAdminList.json() as any).completedValue, '12.00');
+  for (const [role, finance, expectedAggregate] of [
+    ['superadmin', 'allow', true], ['superadmin', 'deny', false],
+    ['admin', 'deny', false], ['viewer', 'deny', false], ['viewer', 'allow', true],
+    ['user', 'allow', false],
+  ] as const) {
+    const response = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', {
+      'x-test-role': role, 'x-test-finance': finance,
+    });
+    const body = await response.json() as any;
+    assert.equal(response.status, 200);
+    assert.equal(body.items[0].grandTotal, decimalJson('13.25'), `${role} individual amount`);
+    assert.equal('completedValue' in body, expectedAggregate, `${role} finance=${finance}`);
+  }
+  const listCompanyDenied = await get('/sales?companyId=11111111-1111-4111-8111-111111111111', {
+    'x-test-role': 'user', 'x-test-company': 'deny',
+  });
+  assert.equal(listCompanyDenied.status, 403);
 
   setMethod('sale.findUnique', async () => saleFixture);
   const detail = await get('/sales/22222222-2222-4222-8222-222222222222', { 'x-test-role': 'user' });
   const detailBody = await detail.json() as any;
-  assert.equal(detailBody.grandTotal, '12.00');
+  assert.equal(detailBody.grandTotal, decimalJson('13.25'));
+  assert.equal(detailBody.canEdit, true);
+  assert.equal(detailBody.subtotal, decimalJson('12.00'));
+  assert.equal(detailBody.packingCharge, decimalJson('1.25'));
+  assert.equal(detailBody.createdAt, saleCreatedAt.toISOString());
+  assert.equal(detailBody.completedAt, saleCompletedAt.toISOString());
+  assert.equal(detailBody.items[0].unitPrice, decimalJson('6.00'));
+  assert.equal(detailBody.items[0].lineTotal, decimalJson('12.00'));
+  assert.equal(detailBody.items[0].quantity, 2);
+  assert.equal(Number(detailBody.grandTotal), 13.25);
+  assert.equal(Number(detailBody.items[0].lineTotal), 12);
+  assert.equal(new Date(detailBody.createdAt).toISOString(), saleCreatedAt.toISOString());
+  assert.equal(String(Number(detailBody.packingCharge ?? 0)), '1.25');
+  assert.equal(String(Number(detailBody.items[0].unitPrice || 0)), '6');
+  assert.equal(Number.isFinite(Number(detailBody.items[0].unitPrice)), true);
   assert.equal('unitCost' in detailBody.items[0], false);
   assert.equal('marketPrice' in detailBody.items[0].item, false);
+  for (const role of ['superadmin', 'admin', 'user', 'viewer']) {
+    const roleResponse = await get('/sales/22222222-2222-4222-8222-222222222222', { 'x-test-role': role });
+    const roleBody = await roleResponse.json() as any;
+    assert.equal(roleResponse.status, 200);
+    assert.equal(roleBody.grandTotal, decimalJson('13.25'), `${role} individual bill amount`);
+    assert.equal(roleBody.items[0].unitPrice, decimalJson('6.00'), `${role} individual unit price`);
+  }
   const denied = await get('/sales/22222222-2222-4222-8222-222222222222', { 'x-test-role': 'user', 'x-test-company': 'deny' });
   assert.equal(denied.status, 403);
 
@@ -199,8 +255,8 @@ test('actual sales list and detail routes omit internal costs and current item p
   assert.equal('marketPrice' in editItemsBody[0], false);
 });
 
-test('actual sale creation response preserves invoice values but strips internal cost snapshots', async () => {
-  setMethod('student.findFirst', async () => ({ id: 'student-id', companyId: saleFixture.companyId, company: { id: saleFixture.companyId, code: 'A', isActive: true, packingChargeEnabled: false, packingCharge: '0' } }));
+test('actual sale creation response preserves invoice values and timestamps but strips internal cost snapshots', async () => {
+  setMethod('student.findFirst', async () => ({ id: 'student-id', companyId: saleFixture.companyId, company: { id: '11111111-1111-4111-8111-111111111111', code: 'A', isActive: true, packingChargeEnabled: true, packingCharge: new Prisma.Decimal('1.25') } }));
   setMethod('item.findMany', async () => [{ ...itemFixture, inventory: itemFixture.inventory }]);
   setMethod('sale.findFirst', async () => null);
   setMethod('sale.create', async () => saleFixture);
@@ -216,16 +272,23 @@ test('actual sale creation response preserves invoice values but strips internal
     headers: { 'content-type': 'application/json', 'x-test-role': 'user' },
     body: JSON.stringify({
       companyId: saleFixture.companyId, studentId: '33333333-3333-4333-8333-333333333333',
-      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 0,
+      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 1.25,
     }),
   });
   const body = await response.json() as any;
   assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.grandTotal, '12.00');
-  assert.equal(body.items[0].unitPrice, '6.00');
+  assert.equal(body.grandTotal, decimalJson('13.25'));
+  assert.equal(body.subtotal, decimalJson('12.00'));
+  assert.equal(body.packingCharge, decimalJson('1.25'));
+  assert.equal(body.createdAt, saleCreatedAt.toISOString());
+  assert.equal(body.completedAt, saleCompletedAt.toISOString());
+  assert.equal(body.items[0].unitPrice, decimalJson('6.00'));
+  assert.equal(body.items[0].lineTotal, decimalJson('12.00'));
+  assert.equal(Number(body.grandTotal), 13.25);
+  assert.equal(new Date(body.createdAt).toISOString(), saleCreatedAt.toISOString());
   assert.equal('unitCost' in body.items[0], false);
   assert.equal('costPrice' in body.items[0].item, false);
-  assert.equal(body.items[0].unitMarketPrice, '8.00');
+  assert.equal(body.items[0].unitMarketPrice, decimalJson('8.00'));
 });
 
 test('actual sale-with-student response also strips nested internal cost fields', async () => {
@@ -235,12 +298,19 @@ test('actual sale-with-student response also strips nested internal cost fields'
     body: JSON.stringify({
       companyId: saleFixture.companyId,
       student: { mode: 'existing', studentId: '33333333-3333-4333-8333-333333333333' },
-      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 0,
+      items: [{ itemId: itemFixture.id, quantity: 2 }], packingCharge: 1.25,
     }),
   });
   const body = await response.json() as any;
   assert.equal(response.status, 201, JSON.stringify(body));
-  assert.equal(body.grandTotal, '12.00');
+  assert.equal(body.grandTotal, decimalJson('13.25'));
+  assert.equal(body.subtotal, decimalJson('12.00'));
+  assert.equal(body.packingCharge, decimalJson('1.25'));
+  assert.equal(body.createdAt, saleCreatedAt.toISOString());
+  assert.equal(body.completedAt, saleCompletedAt.toISOString());
+  assert.equal(body.items[0].unitPrice, decimalJson('6.00'));
+  assert.equal(body.items[0].lineTotal, decimalJson('12.00'));
+  assert.equal(body.items[0].unitMarketPrice, decimalJson('8.00'));
   assert.equal('unitCost' in body.items[0], false);
   assert.equal('marketPrice' in body.items[0].item, false);
 });
@@ -254,15 +324,22 @@ test('actual sale edit response preserves bill totals and historical market comp
     headers: { 'content-type': 'application/json', 'x-test-role': 'user' },
     body: JSON.stringify({
       expectedRevision: getSaleEditRevision(saleFixture as any),
-      packingCharge: 0,
+      packingCharge: 1.25,
       items: [{ itemId: itemFixture.id, quantity: 2, unitPrice: 6 }],
     }),
   });
   const body = await response.json() as any;
   assert.equal(response.status, 200, JSON.stringify(body));
-  assert.equal(body.grandTotal, '12.00');
-  assert.equal(body.items[0].unitPrice, '6.00');
-  assert.equal(body.items[0].unitMarketPrice, '8.00');
+  assert.equal(body.grandTotal, decimalJson('13.25'));
+  assert.equal(body.subtotal, decimalJson('12.00'));
+  assert.equal(body.packingCharge, decimalJson('1.25'));
+  assert.equal(body.createdAt, saleCreatedAt.toISOString());
+  assert.equal(body.completedAt, saleCompletedAt.toISOString());
+  assert.equal(body.items[0].unitPrice, decimalJson('6.00'));
+  assert.equal(body.items[0].lineTotal, decimalJson('12.00'));
+  assert.equal(body.items[0].unitMarketPrice, decimalJson('8.00'));
+  assert.equal(Number(body.grandTotal), 13.25);
+  assert.equal(new Date(body.createdAt).toISOString(), saleCreatedAt.toISOString());
   assert.equal('unitCost' in body.items[0], false);
   assert.equal('costPrice' in body.items[0].item, false);
 });
