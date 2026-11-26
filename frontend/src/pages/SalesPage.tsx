@@ -572,15 +572,15 @@ export default function SalesPage() {
           </div>
         )}
         {!fetching && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5">
-            <p className="text-xs text-slate-500">
+          <div className="pagination-bar">
+            <p className="pagination-meta">
               Showing {total === 0 ? 0 : offset + 1}–{Math.min(offset + sales.length, total)} of {total} records
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="pagination-controls">
               <label htmlFor="sales-page-size" className="text-xs text-slate-500">Per page</label>
               <select
                 id="sales-page-size"
-                className="form-input h-9 w-[84px] py-1 text-xs"
+                className="form-input pagination-page-size"
                 value={pageSize}
                 onChange={(event) => {
                   setPageSize(Number(event.target.value));
@@ -597,7 +597,7 @@ export default function SalesPage() {
               >
                 Previous
               </button>
-              <span className="min-w-[88px] text-center text-xs text-slate-600">
+              <span className="pagination-current">
                 Page {Math.floor(offset / pageSize) + 1} of {Math.max(1, Math.ceil(total / pageSize))}
               </span>
               <button

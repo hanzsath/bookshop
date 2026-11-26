@@ -372,12 +372,12 @@ export default function AlertsPage() {
               </div>
 
               {totalPages > 1 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3">
-                  <div className="text-xs text-slate-500">
+                <div className="pagination-bar">
+                  <div className="pagination-meta">
                     {historyPage * PAGE_SIZE + 1}–
                     {historyPage * PAGE_SIZE + history.length} of {historyTotal}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="pagination-controls">
                     <button
                       className="btn-secondary btn-sm"
                       disabled={historyPage === 0}

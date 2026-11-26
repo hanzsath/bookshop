@@ -836,8 +836,8 @@ export default function AuditPage() {
               </table>
             </div>
 
-            <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-slate-500">
+            <div className="pagination-bar pagination-bar--stacked">
+              <p className="pagination-meta">
                 Showing{' '}
                 <span className="font-medium text-slate-700">
                   {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + rows.length}
@@ -848,8 +848,8 @@ export default function AuditPage() {
                 </span>
               </p>
 
-              <div className="flex items-center gap-2">
-                <span className="mr-1 text-xs text-slate-500">
+              <div className="pagination-controls">
+                <span className="pagination-current">
                   Page {page + 1} of {totalPages}
                 </span>
                 <button

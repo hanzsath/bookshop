@@ -114,6 +114,8 @@
 
   --space-control-x: 0.875rem;
   --space-control-y: 0.625rem;
+  --space-card-padding: 1.25rem;
+  --space-card-padding-wide: 1.5rem;
   --height-control: 2.75rem;
   --height-control-sm: 2.5rem;
 
