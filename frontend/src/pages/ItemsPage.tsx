@@ -20,6 +20,7 @@ import {
 import { useToast } from '../components/ui/Toast';
 import { DEFAULT_ITEM_COLOR } from '../lib/item-colors';
 import { hasPermission } from '../lib/permissions';
+import { summarizeItemCatalogue } from '../lib/item-catalogue-summary';
 import {
   ITEM_PDF_EXPORT_COLUMNS,
   buildItemPdfExportRequest,
@@ -700,24 +701,13 @@ export default function ItemsPage() {
     });
   }, [items, q, activeFilter, billingFilter, stockFilter]);
 
-  const activeCount = items.filter((item) => item.isActive === true).length;
-  const inactiveCount = items.filter((item) => item.isActive === false).length;
-  const lowStockCount = items.filter((item) => {
-    const inventory = item.inventory;
-    return Boolean(
-      inventory &&
-      Number.isFinite(inventory.quantity) &&
-      Number.isFinite(inventory.lowStockThreshold) &&
-      inventory.quantity > 0 &&
-      inventory.quantity <= inventory.lowStockThreshold,
-    );
-  }).length;
+  const catalogueSummary = useMemo(() => summarizeItemCatalogue(items), [items]);
 
   const summary = [
-    { label: 'Total items', value: items.length, icon: IconPackage, tone: 'brand' },
-    { label: 'Active items', value: activeCount, icon: IconCheck, tone: 'success' },
-    { label: 'Inactive items', value: inactiveCount, icon: IconBox, tone: 'neutral' },
-    { label: 'Low stock', value: lowStockCount, icon: IconWarning, tone: 'warning' },
+    { label: 'Total items', value: catalogueSummary.total, icon: IconPackage, tone: 'brand' },
+    { label: 'Active items', value: catalogueSummary.active, icon: IconCheck, tone: 'success' },
+    { label: 'Inactive items', value: catalogueSummary.inactive, icon: IconBox, tone: 'neutral' },
+    { label: 'Low stock', value: catalogueSummary.lowStock, icon: IconWarning, tone: 'warning' },
   ];
 
   return (

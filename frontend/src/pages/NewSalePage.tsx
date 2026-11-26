@@ -35,6 +35,7 @@ import {
   requestItemCataloguePage,
 } from '../lib/item-catalogue';
 import { getBillSummaryScrollTarget } from '../lib/bill-summary-scroll';
+import { indexSaleItems } from '../lib/sale-item-index';
 
 interface Student {
   id: string;
@@ -440,6 +441,8 @@ export default function NewSalePage() {
       );
   }, [items, itemQuery]);
 
+  const itemsById = useMemo(() => indexSaleItems(items), [items]);
+
   async function loadMoreItems() {
     if (itemPageRequest.current || items.length >= itemsTotal) return;
     itemPageRequest.current = true;
@@ -473,7 +476,7 @@ export default function NewSalePage() {
     const storedIssue = invalidSelectedItems[itemId];
     if (storedIssue) return storedIssue;
 
-    const item = items.find((candidate) => candidate.id === itemId)
+    const item = itemsById.get(itemId)
       ?? selectedItemSnapshots[itemId];
     if (!item) return `Selected item ${itemId} is unavailable. Remove it before submitting.`;
     if (!item.isActive) return `${item.nameEn} (${item.sku}) is inactive. Remove it before submitting.`;
@@ -488,7 +491,7 @@ export default function NewSalePage() {
     () =>
       Object.entries(lines)
         .map(([id, quantity]) => {
-          const item = items.find((candidate) => candidate.id === id)
+          const item = itemsById.get(id)
             ?? selectedItemSnapshots[id]
             ?? {
               id,
@@ -501,7 +504,7 @@ export default function NewSalePage() {
             };
           return { item, quantity };
         }),
-    [items, lines, selectedItemSnapshots],
+    [itemsById, lines, selectedItemSnapshots],
   );
   const invalidSelectedItemMessages = Object.keys(lines)
     .map((itemId) => selectedItemIssue(itemId))
@@ -533,7 +536,7 @@ export default function NewSalePage() {
   // --------------------------------------------------
 
   function addItem(id: string) {
-    const selectedItem = items.find((item) => item.id === id);
+    const selectedItem = itemsById.get(id);
     if (!selectedItem || !selectedItem.isActive || !selectedItem.studentBillingEnabled) return;
 
     itemAddedToReveal.current = id;
