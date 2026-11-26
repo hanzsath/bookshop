@@ -48,9 +48,18 @@ router.get('/low-stock', authorizeAnyCompany('students:view'), asyncHandler(asyn
       return b.restoreQty - a.restoreQty;
     });
 
-  // Fetch any unresolved alert rows to get "alerted at" timestamps
+  // Only alerts for currently low items can affect this response. Avoid
+  // reading unrelated unresolved alerts, and skip the query when none qualify.
+  if (lowItems.length === 0) {
+    return res.json({ items: [], count: 0 });
+  }
+
   const openAlerts = await prisma.stockAlert.findMany({
-    where: { resolvedAt: null },
+    where: {
+      resolvedAt: null,
+      itemId: { in: lowItems.map((item) => item.itemId) },
+    },
+    select: { id: true, itemId: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
   });
   const alertByItem = new Map<string, { id: string; createdAt: Date }>();
