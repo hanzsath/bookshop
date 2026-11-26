@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import RouteContent from './RouteContent';
+import MaintenanceBanner from './MaintenanceBanner';
 
 export default function Layout() {
   const [open, setOpen] = useState(true);
@@ -91,6 +92,8 @@ export default function Layout() {
             onToggleMobileNavigation={() => setMobileOpen((current) => !current)}
           />
         </div>
+
+        <MaintenanceBanner />
 
         <main ref={mainRef} className="app-main min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-5 sm:py-6 lg:px-6 max-[374px]:px-3">
           <div className="mx-auto w-full max-w-[1600px]">

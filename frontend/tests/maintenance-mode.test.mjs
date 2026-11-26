@@ -8,18 +8,73 @@ import {
   isMaintenanceStatusUnavailableResponse,
   shouldShowAvailabilityScreen,
   shouldShowMaintenance,
+  acknowledgeMaintenancePeriod,
+  clearMaintenanceAcknowledgement,
+  hasMaintenanceAcknowledgement,
+  MAINTENANCE_ACKNOWLEDGEMENT_KEY,
 } from '../src/lib/maintenance.ts';
 
-test('maintenance screen covers business routes for all non-superadmin roles', () => {
-  for (const role of ['admin', 'user', 'viewer']) {
+const period = '2026-11-27T10:00:00.000Z';
+const acknowledgement = { userId: 'superadmin-1', role: 'superadmin', enabledAt: period };
+
+function fakeStorage(initial = null) {
+  const values = new Map();
+  if (initial !== null) values.set(MAINTENANCE_ACKNOWLEDGEMENT_KEY, initial);
+  return {
+    values,
+    getItem(key) { return values.get(key) ?? null; },
+    setItem(key, value) { values.set(key, value); },
+    removeItem(key) { values.delete(key); },
+  };
+}
+
+test('maintenance covers every role until superadmin acknowledges the active period', () => {
+  for (const role of ['superadmin', 'admin', 'user', 'viewer']) {
     assert.equal(shouldShowMaintenance({ enabled: true, role, pathname: '/sales/new' }), true);
   }
+  assert.equal(shouldShowMaintenance({ enabled: true, role: 'superadmin', pathname: '/sales/new', acknowledged: true }), false);
+  assert.equal(shouldShowMaintenance({ enabled: true, role: 'admin', pathname: '/sales/new', acknowledged: true }), true);
 });
 
-test('login remains open and superadmin remains in the application', () => {
+test('login remains open, maintenance page remains reachable, and deactivation returns to the app', () => {
   assert.equal(shouldShowMaintenance({ enabled: true, role: 'user', pathname: '/login' }), false);
-  assert.equal(shouldShowMaintenance({ enabled: true, role: 'superadmin', pathname: '/settings' }), false);
+  assert.equal(shouldShowMaintenance({ enabled: true, role: 'superadmin', pathname: '/maintenance', acknowledged: true }), true);
   assert.equal(shouldShowMaintenance({ enabled: false, role: 'user', pathname: '/sales' }), false);
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'available', role: 'superadmin', pathname: '/sales', acknowledged: true }), false);
+});
+
+test('session acknowledgement is scoped to identity, superadmin role, and enabledAt period', () => {
+  const storage = fakeStorage();
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, storage), true);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), true);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, userId: 'different-user' }, storage), false);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, role: 'admin' }, storage), false);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, enabledAt: '2026-11-27T10:15:00.000Z' }, storage), false);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, enabledAt: 'invalid' }, storage), false);
+  assert.equal(hasMaintenanceAcknowledgement({ ...acknowledgement, enabledAt: '2026-11-27T10:00:00Z' }, storage), false);
+});
+
+test('acknowledgement tolerates message and ETA updates and clears on logout or a new period', () => {
+  const storage = fakeStorage();
+  acknowledgeMaintenancePeriod(acknowledgement, storage);
+  const samePeriodAfterMessageAndEtaUpdate = { userId: acknowledgement.userId, role: acknowledgement.role, enabledAt: acknowledgement.enabledAt };
+  assert.equal(hasMaintenanceAcknowledgement(samePeriodAfterMessageAndEtaUpdate, storage), true);
+  assert.equal(hasMaintenanceAcknowledgement({ ...samePeriodAfterMessageAndEtaUpdate, enabledAt: '2026-11-27T10:01:00.000Z' }, storage), false);
+  clearMaintenanceAcknowledgement(storage);
+  assert.equal(storage.values.has(MAINTENANCE_ACKNOWLEDGEMENT_KEY), false);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, storage), false);
+});
+
+test('unavailable or malformed session storage fails closed without throwing', () => {
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, null), false);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, null), false);
+  assert.doesNotThrow(() => clearMaintenanceAcknowledgement(null));
+  const malformed = fakeStorage('{not-json');
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, malformed), false);
+  const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
+  assert.equal(acknowledgeMaintenancePeriod(acknowledgement, throwing), false);
+  assert.equal(hasMaintenanceAcknowledgement(acknowledgement, throwing), false);
+  assert.doesNotThrow(() => clearMaintenanceAcknowledgement(throwing));
 });
 
 test('maintenance and status-unavailable responses are recognized separately', () => {
@@ -47,11 +102,14 @@ test('availability state distinguishes enabled, unavailable, disabled, and netwo
   assert.equal(availabilityAfterStatusFailure('maintenance', { error: 'offline' }), 'maintenance');
 });
 
-test('login and authenticated superadmin recovery remain accessible in every unavailable state', () => {
+test('unavailable status fails closed even with a saved acknowledgement', () => {
   for (const availability of ['maintenance', 'status-unavailable', 'network-error']) {
-    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings' }), false);
+    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings' }), true);
+    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/settings', acknowledged: true }), availability !== 'maintenance');
     assert.equal(shouldShowAvailabilityScreen({ availability, role: 'user', pathname: '/login' }), false);
+    assert.equal(shouldShowAvailabilityScreen({ availability, role: 'superadmin', pathname: '/maintenance', acknowledged: true }), true);
   }
+  assert.equal(shouldShowAvailabilityScreen({ availability: 'unknown', role: 'superadmin', pathname: '/sales' }), true);
 });
 
 test('status recovery returns ordinary users to the application without redirecting', () => {
@@ -75,7 +133,56 @@ test('boundary keeps routes mounted while covering them and deduplicates refresh
   assert.match(boundary, /refreshInFlight\.current\) return refreshInFlight\.current/);
   assert.equal((boundary.match(/setInterval\(/g) ?? []).length, 1);
   assert.match(boundary, /window\.clearInterval\(timer\)/);
-  assert.match(boundary, /content\.inert = Boolean\(showAvailabilityScreen\)/);
+  assert.match(boundary, /content\.inert = Boolean\(showAvailabilityScreen \|\| standalone\)/);
+  assert.match(boundary, /clearMaintenanceAcknowledgement\(\)/);
+  assert.match(boundary, /availability === 'maintenance' && hasCurrentAcknowledgement/);
+  assert.match(boundary, /!standalone && availability === 'maintenance'/);
+  assert.match(boundary, /setInterval\(\(\) => void refresh\(\), 15_000\)/);
+  assert.match(boundary, /window\.clearInterval\(timer\)/);
+});
+
+test('superadmin warning uses the shared accessible modal and exact warning copy', async () => {
+  const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
+  const modal = await readFile(new URL('../src/components/ui/Modal.tsx', import.meta.url), 'utf8');
+  assert.match(page, /user\?\.role === 'superadmin'/);
+  assert.match(page, /Go to Dashboard/);
+  assert.match(page, /title="Maintenance Warning"/);
+  assert.match(page, /The system is currently under maintenance\. You may inspect authorized records, but business data changes are temporarily disabled\./);
+  assert.match(page, />Cancel<\/Button>/);
+  assert.match(page, />I Understand, Continue<\/Button>/);
+  assert.match(modal, /role="dialog"/);
+  assert.match(modal, /aria-modal="true"/);
+  assert.match(modal, /event\.key === 'Escape'/);
+  assert.match(modal, /previousFocus\.focus\(\)/);
+});
+
+test('application layout shows a persistent printable-safe maintenance banner with return action', async () => {
+  const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
+  const banner = await readFile(new URL('../src/components/MaintenanceBanner.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/MaintenanceBanner.css', import.meta.url), 'utf8');
+  assert.match(layout, /<MaintenanceBanner \/>/);
+  assert.match(banner, /Maintenance Mode Active/);
+  assert.match(banner, /Business data changes are temporarily disabled\./);
+  assert.match(banner, /Return to Maintenance Page/);
+  assert.match(css, /prefers|@media print/);
+  assert.match(css, /@media print\s*\{[\s\S]*display:\s*none/);
+});
+
+test('direct maintenance route remains available and all other paths stay behind existing route guards', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
+  assert.match(app, /<Route path="\/maintenance"/);
+  assert.match(app, /<Protected>/);
+  assert.match(boundary, /navigate\(user \? '\/' : '\/login', \{ replace: true \}\)/);
+  assert.match(boundary, /navigate\('\/', \{ replace: true \}\)/);
+  assert.match(boundary, /if \(standalone\) \{[\s\S]*clearMaintenanceAcknowledgement/);
+});
+
+test('maintenance mutation failures tell users the request was not saved', async () => {
+  const client = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8');
+  const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
+  assert.match(client, /method: \(init\?\.method \?\? 'GET'\)\.toUpperCase\(\)/);
+  assert.match(boundary, /Maintenance is active\. The requested change was not saved\./);
 });
 
 test('API client broadcasts both maintenance and status-unavailable business responses', async () => {

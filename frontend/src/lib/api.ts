@@ -24,6 +24,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       window.dispatchEvent(new CustomEvent('bookshop:maintenance', {
         detail: {
           code: body.code,
+          method: (init?.method ?? 'GET').toUpperCase(),
           message: typeof body.message === 'string' ? body.message : undefined,
         },
       }));

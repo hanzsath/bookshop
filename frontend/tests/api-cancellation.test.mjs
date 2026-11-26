@@ -62,7 +62,7 @@ test('aborted GETs reject as AbortError and do not broadcast a maintenance event
   assert.equal(maintenanceEvents, 0);
 });
 
-test('maintenance HTTP responses retain the existing availability event behavior', async (t) => {
+test('maintenance HTTP responses identify safe reads and blocked mutations for user messaging', async (t) => {
   const events = [];
   const previousWindow = globalThis.window;
   Object.defineProperty(globalThis, 'window', {
@@ -82,6 +82,11 @@ test('maintenance HTTP responses retain the existing availability event behavior
   assert.equal(events.length, 1);
   assert.equal(events[0].type, 'bookshop:maintenance');
   assert.equal(events[0].detail.code, 'MAINTENANCE_MODE');
+  assert.equal(events[0].detail.method, 'GET');
+
+  await assert.rejects(api.patch('/sales/synthetic-id', { note: 'synthetic' }), (error) => error.status === 503);
+  assert.equal(events.length, 2);
+  assert.equal(events[1].detail.method, 'PATCH');
 });
 
 test('rapid search and company-switch scenarios cancel superseded requests and accept only current results', async (t) => {
