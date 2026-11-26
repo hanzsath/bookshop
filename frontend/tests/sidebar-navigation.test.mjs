@@ -91,7 +91,96 @@ test('New Sale has an indigo inactive quick-action style and only receives curre
   assert.match(sidebar, /aria-current=\{active \? 'page' : undefined\}/);
   assert.match(sidebar, /item\.featured && active/);
   assert.match(sidebar, /is-inactive/);
-  assert.match(css, /\.sidebar-nav-link-featured\.is-inactive:hover/);
+  assert.match(css, /\.sidebar-nav-item\.sidebar-nav-link-featured\.is-inactive:hover/);
   assert.match(css, /var\(--color-primary-soft/);
   assert.doesNotMatch(css, /green|success/i);
+});
+
+test('sidebar keeps the existing destinations and six navigation groups in order', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const destinations = [...sidebar.matchAll(/\bto: '([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual(destinations, [
+    '/', '/sales/new', '/sales', '/other-invoices', '/students', '/items', '/stock',
+    '/reports', '/reports/item-sales-summary', '/exports', '/companies', '/employees',
+    '/salaries', '/attendance', '/audit', '/settings', '/users', '/permissions',
+  ]);
+
+  const groupBlock = sidebar.match(/const groups: NavGroup\[\] = \[([\s\S]*?)\n  \];/)?.[1];
+  assert.ok(groupBlock);
+  assert.deepEqual([...groupBlock.matchAll(/title: '([^']+)'/g)].map((match) => match[1]), [
+    'Workspace', 'Sales', 'People', 'Inventory', 'Insights', 'Administration',
+  ]);
+  assert.match(sidebar, /title="More"/);
+  assert.match(sidebar, /title="Settings"|label: 'General Settings'/);
+});
+
+test('expanded and collapsed dimensions, accessible collapsed names, and 44px rows remain', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  assert.match(sidebar, /open\s*\?\s*'w-60'\s*:\s*'w-\[72px\]'/);
+  assert.match(sidebar, /w-\[min\(18rem,calc\(100vw-3rem\)\)\]/);
+  assert.match(sidebar, /aria-label=\{!open \? item\.label : undefined\}/);
+  assert.match(sidebar, /aria-current=\{active \? 'page' : undefined\}/);
+  assert.match(sidebar, /min-h-11/);
+  assert.match(sidebar, /sidebar-collapse-control grid h-11 w-11/);
+  assert.match(css, /\.sidebar-nav-item\s*\{[\s\S]*?min-height:\s*2\.75rem/);
+  assert.match(sidebar, /aria-label="Main navigation"/);
+});
+
+test('collapsed labels have pointer and keyboard tooltips without changing navigation links', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  assert.match(sidebar, /onPointerEnter=\{\(event\) => onShowTooltip\?\.\(item\.label, event\.currentTarget\)\}/);
+  assert.match(sidebar, /onFocus=\{\(event\) => onShowTooltip\?\.\(item\.label, event\.currentTarget\)\}/);
+  assert.match(sidebar, /onKeyDown=\{\(event\) => \{[\s\S]*?event\.key === 'Escape'[\s\S]*?\}\}/);
+  assert.match(sidebar, /createPortal\([\s\S]*?className="sidebar-tooltip"[\s\S]*?document\.body/);
+  assert.match(css, /\.sidebar-tooltip\s*\{[\s\S]*?position:\s*fixed/);
+  assert.match(css, /pointer-events:\s*none/);
+  assert.match(sidebar, /<Link[\s\S]*?to=\{item\.to\}/);
+});
+
+test('sidebar remains scrollable, print-hidden, reduced-motion aware, and below maintenance layers', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  const globalCss = await readFile(new URL('../src/styles/index.css', import.meta.url), 'utf8');
+  const maintenanceCss = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
+  assert.match(sidebar, /overflow-y-auto/);
+  assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  assert.match(globalCss, /\.app-sidebar\s*\{\s*display:\s*none\s*!important/);
+  assert.match(sidebar, /relative z-40/);
+  assert.match(sidebar, /z-\[60\]/);
+  assert.match(maintenanceCss, /z-index:\s*200/);
+  assert.match(maintenanceCss, /z-index:\s*210/);
+});
+
+test('existing mobile drawer close, escape, scroll restoration, and link-close behavior remain', async () => {
+  const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  assert.match(layout, /event\.key === 'Escape'\) setMobileOpen\(false\)/);
+  assert.match(layout, /document\.body\.style\.overflow = 'hidden'/);
+  assert.match(layout, /document\.body\.style\.overflow = previousOverflow/);
+  assert.match(layout, /mobileWasOpen\.current && isMobile[\s\S]*?mobile-navigation-toggle[\s\S]*?\.focus\(\)/);
+  assert.match(sidebar, /onNavigate=\{isMobile \? onCloseMobile : undefined\}/);
+  assert.match(sidebar, /aria-label="Close navigation"/);
+});
+
+test('sidebar keeps native link/button semantics and visible focus treatment', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  assert.match(sidebar, /<Link[\s\S]*?to=\{item\.to\}/);
+  assert.match(sidebar, /<button[\s\S]*?aria-label=\{open \? 'Collapse sidebar' : 'Expand sidebar'\}/);
+  assert.match(sidebar, /aria-expanded=\{open\}/);
+  assert.match(css, /\.sidebar-nav-item:focus-visible/);
+  assert.match(css, /outline:\s*var\(--focus-ring-width\) solid var\(--color-focus-ring\)/);
+});
+
+test('sidebar styling uses existing semantic tokens and no extra navigation dependencies', async () => {
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(css, /var\(--color-surface\)/);
+  assert.match(css, /var\(--color-primary-soft\)/);
+  assert.match(css, /var\(--color-border\)/);
+  assert.match(css, /var\(--motion-standard\)/);
+  assert.equal(packageJson.dependencies['@floating-ui/react'], undefined);
+  assert.equal(packageJson.dependencies['react-tooltip'], undefined);
 });

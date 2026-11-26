@@ -1,5 +1,6 @@
 import { useCompany } from '../lib/company';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import Logo from './Logo';
@@ -41,6 +42,12 @@ interface NavItem {
 interface NavGroup {
   title: string;
   items: NavItem[];
+}
+
+interface SidebarTooltip {
+  label: string;
+  top: number;
+  left: number;
 }
 
 const WORKSPACE: NavItem[] = [
@@ -136,6 +143,7 @@ export default function Sidebar({
   const { user } = useAuth();
   const { active } = useCompany();
   const location = useLocation();
+  const [tooltip, setTooltip] = useState<SidebarTooltip | null>(null);
 
   const canManagePermissions = user?.role === 'superadmin' || user?.role === 'admin';
 
@@ -219,12 +227,33 @@ export default function Sidebar({
   const activeRoute = resolveActiveSidebarRoute(location.pathname, visibleItems);
 
   const expanded = open || mobileOpen;
+  const showCollapsedTooltip = (label: string, target: HTMLAnchorElement) => {
+    if (expanded || isMobile) return;
+    const rect = target.getBoundingClientRect();
+    setTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 8 });
+  };
+  const hideCollapsedTooltip = (target: HTMLAnchorElement, force = false) => {
+    if (force) {
+      setTooltip(null);
+      return;
+    }
+    if (target === document.activeElement || target.matches(':hover')) return;
+    setTooltip(null);
+  };
+  const tooltipHandlers = !expanded && !isMobile
+    ? { onShowTooltip: showCollapsedTooltip, onHideTooltip: hideCollapsedTooltip }
+    : {};
+
+  useEffect(() => {
+    setTooltip(null);
+  }, [expanded, isMobile, location.pathname]);
 
   return (
-    <aside
-      aria-hidden={isMobile && !mobileOpen}
-      hidden={isMobile && !mobileOpen}
-      className={`app-sidebar relative z-40 flex h-dvh shrink-0 flex-col
+    <>
+      <aside
+        aria-hidden={isMobile && !mobileOpen}
+        hidden={isMobile && !mobileOpen}
+        className={`app-sidebar sidebar-shell relative z-40 flex h-dvh shrink-0 flex-col
         overflow-visible border-r transition-[width,background-color,border-color,transform]
         duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]
         ${
@@ -236,30 +265,22 @@ export default function Sidebar({
               ? 'w-60'
               : 'w-[72px]'
         }`}
-    >
+      >
       {/* Brand */}
       <div
-        className={`relative flex h-16 shrink-0 items-center
-          border-b border-slate-300/50
+        className={`sidebar-brand relative flex h-16 shrink-0 items-center
           ${expanded ? 'gap-3 px-4' : 'justify-center px-2'}`}
       >
-        <div
-          className="grid h-10 w-10 shrink-0 place-items-center
-            rounded-xl border border-white/80
-            bg-gradient-to-br from-white via-white/90 to-blue-100/80
-            shadow-sm shadow-slate-900/[0.06]
-            transition-transform duration-300 hover:scale-[1.03]"
-        >
+        <div className="sidebar-brand-mark grid h-10 w-10 shrink-0 place-items-center">
           <Logo size={28} />
         </div>
 
         {expanded && (
-          <div className="sidebar-content-in min-w-0 flex-1">
-            <p className="truncate text-sm font-bold tracking-tight text-slate-900">
+          <div className="sidebar-content-in sidebar-brand-copy min-w-0 flex-1">
+            <p className="sidebar-brand-name truncate">
               Bookshop
             </p>
-            <p className="mt-0.5 truncate text-[10px] font-semibold
-              uppercase tracking-[0.16em] text-slate-500">
+            <p className="sidebar-brand-subtitle mt-0.5 truncate">
               Management
             </p>
           </div>
@@ -267,15 +288,18 @@ export default function Sidebar({
 
         <button
           type="button"
-          onClick={() => setOpen(!open)}
+          onClick={() => {
+            setTooltip(null);
+            setOpen(!open);
+          }}
           aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
           aria-expanded={open}
           aria-controls="main-sidebar-navigation"
           title={open ? 'Collapse sidebar' : 'Expand sidebar'}
-          className={`grid h-8 w-8 shrink-0 place-items-center
-            rounded-lg text-slate-500 outline-none
+          className={`sidebar-collapse-control grid h-11 w-11 shrink-0 place-items-center
+            rounded-lg outline-none
             transition-[background-color,color,box-shadow,transform]
-            duration-200 hover:bg-white/80 hover:text-slate-800
+            duration-150
             focus-visible:ring-2 focus-visible:ring-brand-500/50
             max-sm:hidden active:scale-95
             ${
@@ -310,8 +334,9 @@ export default function Sidebar({
       <nav
         id="main-sidebar-navigation"
         aria-label="Main navigation"
-        className="min-h-0 flex-1 space-y-6 overflow-x-hidden
-          overflow-y-auto px-3 py-5"
+        onScroll={() => setTooltip(null)}
+        className="sidebar-nav min-h-0 flex-1 space-y-4 overflow-x-hidden
+          overflow-y-auto px-3 py-4"
       >
         {groups.map((group) => (
           <NavSection
@@ -321,6 +346,7 @@ export default function Sidebar({
             items={group.items}
             activeRoute={activeRoute}
             onNavigate={isMobile ? onCloseMobile : undefined}
+            {...tooltipHandlers}
           />
         ))}
 
@@ -333,6 +359,7 @@ export default function Sidebar({
               open={expanded}
               activeRoute={activeRoute}
               onNavigate={isMobile ? onCloseMobile : undefined}
+              {...tooltipHandlers}
             />
           ) : (
             <SettingsSection
@@ -340,11 +367,24 @@ export default function Sidebar({
               open={expanded}
               activeRoute={activeRoute}
               onNavigate={isMobile ? onCloseMobile : undefined}
+              {...tooltipHandlers}
             />
           )
         )}
       </nav>
-    </aside>
+      </aside>
+      {tooltip && typeof document !== 'undefined' && createPortal(
+        <div
+          className="sidebar-tooltip"
+          role="tooltip"
+          aria-hidden="true"
+          style={{ top: tooltip.top, left: tooltip.left }}
+        >
+          {tooltip.label}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -354,26 +394,29 @@ function NavSection({
   items,
   activeRoute,
   onNavigate,
+  onShowTooltip,
+  onHideTooltip,
 }: {
   title: string;
   open: boolean;
   items: NavItem[];
   activeRoute: string | null;
   onNavigate?: () => void;
+  onShowTooltip?: (label: string, target: HTMLAnchorElement) => void;
+  onHideTooltip?: (target: HTMLAnchorElement, force?: boolean) => void;
 }) {
   if (items.length === 0) return null;
 
   return (
-    <div className="space-y-1">
+    <div className="sidebar-section space-y-1">
       {open ? (
         <h2
-          className="sidebar-content-in mb-2 px-3 pb-1 pt-1 text-[10px]
-            font-bold uppercase tracking-[0.17em] text-slate-500"
+          className="sidebar-content-in sidebar-section-heading mb-1 px-3 pb-1 pt-1"
         >
           {title}
         </h2>
       ) : (
-        <div className="mx-auto mb-2 h-px w-8 bg-slate-400/40" />
+        <div aria-hidden="true" className="sidebar-section-divider mx-auto mb-2 h-px w-8" />
       )}
 
       {items.map((item) => (
@@ -383,6 +426,8 @@ function NavSection({
           active={activeRoute === item.to}
           open={open}
           onNavigate={onNavigate}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
         />
       ))}
     </div>
@@ -394,11 +439,15 @@ function SettingsSection({
   open,
   activeRoute,
   onNavigate,
+  onShowTooltip,
+  onHideTooltip,
 }: {
   items: NavItem[];
   open: boolean;
   activeRoute: string | null;
   onNavigate?: () => void;
+  onShowTooltip?: (label: string, target: HTMLAnchorElement) => void;
+  onHideTooltip?: (target: HTMLAnchorElement, force?: boolean) => void;
 }) {
   const location = useLocation();
 
@@ -419,36 +468,33 @@ function SettingsSection({
     if (!settingsItem) return null;
 
     return (
-      <div className="space-y-1">
-        <div className="mx-auto mb-2 h-px w-8 bg-slate-400/40" />
+      <div className="sidebar-section space-y-1">
+        <div aria-hidden="true" className="sidebar-section-divider mx-auto mb-2 h-px w-8" />
         <NavItem
           item={settingsItem}
           active={activeRoute === settingsItem.to}
           open={false}
           onNavigate={onNavigate}
+          onShowTooltip={onShowTooltip}
+          onHideTooltip={onHideTooltip}
         />
       </div>
     );
   }
 
   return (
-    <div className="space-y-1">
+    <div className="sidebar-section sidebar-settings-section space-y-1">
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
         aria-controls="sidebar-settings-items"
-        className={`group flex min-h-11 w-full items-center gap-2.5
-          rounded-xl px-2.5 text-left text-[13px] font-semibold
-          outline-none transition-colors duration-150
-          hover:bg-white/65 focus-visible:ring-2
-          focus-visible:ring-brand-500/50
-          text-slate-600 hover:text-slate-950`}
+        className="sidebar-settings-toggle group flex min-h-11 w-full items-center gap-2.5
+          rounded-xl px-2.5 text-left text-[13px] font-semibold outline-none
+          transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-brand-500/50"
       >
         <span
-          className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg
-            transition-colors
-            text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800`}
+          className="sidebar-settings-icon grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors"
         >
           <IconSettings size={19} />
         </span>
@@ -467,7 +513,7 @@ function SettingsSection({
       {expanded && (
         <div
           id="sidebar-settings-items"
-          className="ml-4 space-y-1 border-l border-slate-300/70 pl-2"
+          className="sidebar-settings-items ml-4 space-y-1 border-l pl-2"
         >
           {items.map((item) => (
             <NavItem
@@ -476,6 +522,8 @@ function SettingsSection({
               active={activeRoute === item.to}
               open={true}
               onNavigate={onNavigate}
+              onShowTooltip={onShowTooltip}
+              onHideTooltip={onHideTooltip}
             />
           ))}
         </div>
@@ -489,29 +537,38 @@ function NavItem({
   active,
   open,
   onNavigate,
+  onShowTooltip,
+  onHideTooltip,
 }: {
   item: NavItem;
   active: boolean;
   open: boolean;
   onNavigate?: () => void;
+  onShowTooltip?: (label: string, target: HTMLAnchorElement) => void;
+  onHideTooltip?: (target: HTMLAnchorElement, force?: boolean) => void;
 }) {
-  const base = `group relative flex min-h-11 items-center
+  const base = `sidebar-nav-item group relative flex min-h-11 items-center
     rounded-xl text-[13px] outline-none
     transition-[background-color,color,box-shadow]
-    duration-150 ease-out focus-visible:ring-2
-    focus-visible:ring-brand-500/50
+    duration-150 ease-out focus-visible:ring-2 focus-visible:ring-brand-500/50
     ${open ? 'gap-2.5 px-2.5' : 'justify-center px-0'}`;
   const className = item.featured
     ? `${base} sidebar-nav-link-featured ${active ? 'is-active' : 'is-inactive'}`
     : `${base} ${active
-      ? 'bg-white/90 font-semibold text-brand-800 shadow-sm shadow-slate-900/[0.04] ring-1 ring-slate-300/50'
-      : 'text-slate-700 hover:bg-white/65 hover:text-slate-950'}`;
+      ? 'is-active'
+      : 'is-inactive'}`;
 
   return (
     <Link
       to={item.to}
       onClick={onNavigate}
-      title={item.label}
+      onPointerEnter={(event) => onShowTooltip?.(item.label, event.currentTarget)}
+      onPointerLeave={(event) => onHideTooltip?.(event.currentTarget)}
+      onFocus={(event) => onShowTooltip?.(item.label, event.currentTarget)}
+      onBlur={(event) => onHideTooltip?.(event.currentTarget)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onHideTooltip?.(event.currentTarget, true);
+      }}
       aria-label={!open ? item.label : undefined}
       aria-current={active ? 'page' : undefined}
       className={className}
@@ -534,18 +591,8 @@ function NavItem({
           )}
 
           <span
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg
-              transition-[background-color,color,box-shadow,transform]
-              duration-150
-              ${
-                item.featured
-                  ? active
-                    ? 'bg-brand-200/80 text-brand-800'
-                    : 'bg-brand-50 text-brand-700 group-hover:bg-brand-100'
-                  : active
-                    ? 'bg-brand-50 text-brand-700'
-                    : 'text-slate-500 group-hover:bg-white/80 group-hover:text-slate-800'
-              }`}
+            aria-hidden="true"
+            className={`sidebar-nav-icon ${item.featured ? 'is-featured' : ''} ${active ? 'is-active' : 'is-inactive'} grid h-9 w-9 shrink-0 place-items-center rounded-lg`}
           >
             {item.icon}
           </span>
