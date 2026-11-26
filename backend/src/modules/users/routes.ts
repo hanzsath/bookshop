@@ -10,6 +10,7 @@ import { validate } from '../../middleware/validate.js';
 import { revokeSessionsOnAccountStateChange } from '../../lib/auth-security.js';
 import { assignUserToActiveCompanies } from '../../lib/company-assignments.js';
 import { deleteUserIfUnreferenced, getUserDeletionConflictResponse } from './user-deletion.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 async function lockAccountChanges(tx: Prisma.TransactionClient, actorId: string) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(814637, 1)::text`;
@@ -59,7 +60,7 @@ router.post('/', validate(CreateSchema), asyncHandler(async (req: AuthRequest, r
   const passwordHash = await argon2.hash(password);
 
   try {
-    const user = await prisma.$transaction(async (tx) => {
+    const user = await withMaintenanceProtectedTransaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           username,
@@ -104,7 +105,7 @@ router.patch('/:id', validate(UpdateSchema), asyncHandler(async (req: AuthReques
   const { id } = req.params;
   const body = req.body;
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await withMaintenanceProtectedTransaction(async (tx) => {
     await lockAccountChanges(tx, req.user!.id);
     const target = await tx.user.findUnique({
       where: { id },
@@ -176,18 +177,18 @@ router.post('/:id/password', validate(PasswordSchema), asyncHandler(async (req: 
   if (!target) return res.status(404).json({ error: 'User not found' });
 
   const passwordHash = await argon2.hash(req.body.password);
-  await prisma.$transaction([
-    prisma.user.update({ where: { id }, data: { passwordHash } }),
-    prisma.session.deleteMany({ where: { userId: id } }),
-    prisma.auditLog.create({
+  await withMaintenanceProtectedTransaction(async (tx) => {
+    await tx.user.update({ where: { id }, data: { passwordHash } });
+    await tx.session.deleteMany({ where: { userId: id } });
+    await tx.auditLog.create({
       data: {
         userId: req.user!.id,
         action: 'user.password_reset',
         entityType: 'user',
         entityId: id,
       },
-    }),
-  ]);
+    });
+  });
 
   res.json({ ok: true });
 }));
@@ -201,7 +202,7 @@ router.delete('/:id', asyncHandler(async (req: AuthRequest, res) => {
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    await withMaintenanceProtectedTransaction(async (tx) => {
       await lockAccountChanges(tx, req.user!.id);
       const target = await tx.user.findUnique({
         where: { id },

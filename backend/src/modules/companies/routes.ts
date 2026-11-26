@@ -7,6 +7,7 @@ import { authorize } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { assignActiveUsersToCompany } from '../../lib/company-assignments.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -89,7 +90,7 @@ router.get('/', asyncHandler(async (req: AuthRequest, res) => {
 
 router.post('/', authorize('companies:edit'), validate(CreateSchema), asyncHandler(async (req, res) => {
   try {
-    const company = await prisma.$transaction(async (tx) => {
+    const company = await withMaintenanceProtectedTransaction(async (tx) => {
       const company = await tx.company.create({ data: req.body });
       await assignActiveUsersToCompany(tx, company.id);
       await tx.auditLog.create({
@@ -141,7 +142,7 @@ router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
 
 router.patch('/:id', authorize('companies:edit'), validate(UpdateSchema), asyncHandler(async (req, res) => {
   try {
-    const company = await prisma.$transaction(async (tx) => {
+    const company = await withMaintenanceProtectedTransaction(async (tx) => {
       const before = await tx.company.findUnique({
         where: { id: req.params.id },
       });
@@ -213,7 +214,7 @@ router.delete('/:id', authorize('companies:edit'), asyncHandler(async (req, res)
     });
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await withMaintenanceProtectedTransaction(async (tx) => {
     const updated = await tx.company.update({
       where: { id: req.params.id },
       data: { isActive: false },

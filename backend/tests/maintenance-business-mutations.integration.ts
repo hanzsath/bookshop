@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { createServer } from 'node:http';
+import express from 'express';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const backend = resolve(import.meta.dirname, '..');
+const databaseUrl = pathToFileURL(resolve(backend, 'src/config/database.ts')).href;
+const authUrl = pathToFileURL(resolve(backend, 'src/middleware/authenticate.ts')).href;
+const authorizeUrl = pathToFileURL(resolve(backend, 'src/middleware/authorize.ts')).href;
+const companyPermissionUrl = pathToFileURL(resolve(backend, 'src/lib/company-permissions.ts')).href;
+const companyAuthUrl = pathToFileURL(resolve(backend, 'src/middleware/authorize-company.ts')).href;
+const roleAuthUrl = pathToFileURL(resolve(backend, 'src/middleware/authorize-role.ts')).href;
+
+const ids = {
+  actor: '11111111-1111-4111-8111-111111111111',
+  target: '22222222-2222-4222-8222-222222222222',
+  company: '33333333-3333-4333-8333-333333333333',
+  item: '44444444-4444-4444-8444-444444444444',
+  student: '55555555-5555-4555-8555-555555555555',
+  employee: '66666666-6666-4666-8666-666666666666',
+  salary: '77777777-7777-4777-8777-777777777777',
+};
+
+let mutationCalls = 0;
+const gateCalls: string[] = [];
+const mutationMethods = new Set(['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany']);
+const modelNames = [
+  'appSetting', 'item', 'inventory', 'stockMovement', 'auditLog', 'student', 'company',
+  'employee', 'employeeAttendance', 'salaryEntry', 'user', 'role', 'session', 'permissionDefinition',
+  'rolePermissionDefault', 'userPermissionAssignment', 'userCompany', 'userCompanyPermission',
+  'otherInvoice', 'otherInvoiceItem', 'sale', 'saleItem', 'stockAlert',
+];
+const db: Record<string, any> = {};
+for (const model of modelNames) {
+  db[model] = new Proxy({}, {
+    get: (_target, method: string) => async (...args: any[]) => {
+      if (mutationMethods.has(method)) mutationCalls += 1;
+      if (model === 'appSetting' && method === 'findUnique') return { value: { enabled: true } };
+      if (method === 'findMany') return [];
+      if (method === 'count') return 0;
+      if (method === 'findUnique' || method === 'findFirst') {
+        if (model === 'company') return { id: ids.company, code: 'SYN', name: 'Synthetic', isActive: true, _count: { students: 0 } };
+        if (model === 'item') return { id: ids.item, sku: 'SYN-1', isActive: true, inventory: { quantity: 0 } };
+        if (model === 'student') return { id: ids.student, companyId: ids.company, studentNumber: 'S-1', isActive: true, company: { id: ids.company, code: 'SYN' } };
+        if (model === 'employee') return { id: ids.employee, isActive: true, _count: { salaries: 0, attendance: 0 } };
+        if (model === 'salaryEntry') return { id: ids.salary, status: 'unpaid', employeeId: ids.employee };
+        if (model === 'role') {
+          const name = args[0]?.where?.name ?? 'user';
+          return { id: name === 'superadmin' ? 1 : 2, name };
+        }
+        if (model === 'permissionDefinition') return { id: 'synthetic-permission', key: 'sales:create', module: 'sales', action: 'create', scope: 'global', isProtected: false, isActive: true };
+        if (model === 'user') {
+          const actor = args[0]?.where?.id === ids.actor;
+          const name = actor ? 'superadmin' : 'user';
+          return { id: actor ? ids.actor : ids.target, username: actor ? 'synthetic-admin' : 'synthetic', displayName: 'Synthetic User', isActive: true, roleId: actor ? 1 : 2, role: { id: actor ? 1 : 2, name } };
+        }
+        return null;
+      }
+      if (model === 'appSetting' && method === '$executeRaw') {
+        const sql = String(args[0] ?? '');
+        gateCalls.push(sql);
+        return 1;
+      }
+      return { id: 'synthetic-result', count: 1, value: { enabled: true } };
+    },
+  });
+}
+db.$executeRaw = async (strings: TemplateStringsArray) => {
+  const sql = strings.join('').replace(/\s+/g, ' ').trim();
+  gateCalls.push(sql);
+  return 1;
+};
+db.$transaction = async (operation: (tx: unknown) => Promise<unknown>) => operation(db);
+
+mock.module(databaseUrl, { exports: { prisma: db } });
+mock.module(authUrl, { exports: {
+  authenticate: (req: any, _res: any, next: any) => {
+    req.user = { id: ids.actor, username: 'synthetic-admin', displayName: 'Synthetic Admin', role: 'superadmin' };
+    next();
+  },
+  AuthRequest: class {},
+} });
+mock.module(authorizeUrl, { exports: {
+  authorize: () => (_req: any, _res: any, next: any) => next(),
+  checkGlobalPermission: async () => ({ allowed: true }),
+} });
+mock.module(companyPermissionUrl, { exports: {
+  hasCompanyPermission: async () => true,
+  COMPANY_OVERRIDEABLE_PERMISSIONS: ['students:view', 'students:edit', 'sales:create', 'sales:edit', 'sales:void'],
+} });
+mock.module(companyAuthUrl, { exports: { authorizeCompany: () => (_req: any, _res: any, next: any) => next() } });
+mock.module(roleAuthUrl, { exports: { authorizeRole: () => (_req: any, _res: any, next: any) => next() } });
+process.env.PERMISSION_MANAGEMENT_ENABLED = 'true';
+
+const [items, students, companies, employees, salaries, attendance, users, permissions, settings, errorHandler] = await Promise.all([
+  import('../src/modules/items/routes.ts'),
+  import('../src/modules/students/routes.ts'),
+  import('../src/modules/companies/routes.ts'),
+  import('../src/modules/employees/routes.ts'),
+  import('../src/modules/salaries/routes.ts'),
+  import('../src/modules/attendance/routes.ts'),
+  import('../src/modules/users/routes.ts'),
+  import('../src/modules/permissions/routes.ts'),
+  import('../src/modules/settings/routes.ts'),
+  import('../src/middleware/error-handler.ts'),
+]);
+
+const app = express();
+app.use(express.json());
+app.use('/api/items', items.default);
+app.use('/api/students', students.default);
+app.use('/api/companies', companies.default);
+app.use('/api/employees', employees.default);
+app.use('/api/salaries', salaries.default);
+app.use('/api/attendance', attendance.default);
+app.use('/api/users', users.default);
+app.use('/api/permissions', permissions.default);
+app.use('/api/settings', settings.default);
+app.use(errorHandler.errorHandler);
+const server = createServer(app);
+await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+const address = server.address();
+if (!address || typeof address === 'string') throw new Error('Mock HTTP server did not bind');
+const baseUrl = `http://127.0.0.1:${address.port}/api`;
+
+test('maintenance gate blocks remaining database mutation routes before persistent writes', async () => {
+  mutationCalls = 0;
+  gateCalls.length = 0;
+  const userId = ids.target;
+  const companyPermissions = {
+    'students:view': 'inherit', 'students:edit': 'inherit', 'sales:create': 'inherit',
+    'sales:edit': 'inherit', 'sales:void': 'inherit',
+  };
+  const requests: Array<{ method: string; path: string; body?: unknown }> = [
+    { method: 'POST', path: '/items', body: { sku: 'SYN-1', nameEn: 'Synthetic Item', nameSi: 'භාණ්ඩය', costPrice: 1, sellingPrice: 2 } },
+    { method: 'PATCH', path: `/items/${ids.item}`, body: { nameEn: 'Updated Synthetic Item' } },
+    { method: 'DELETE', path: `/items/${ids.item}` },
+    { method: 'POST', path: '/students', body: { companyId: ids.company, studentNumber: 'S-1', barcode: 'B-1' } },
+    { method: 'PATCH', path: `/students/${ids.student}`, body: { fullName: 'Synthetic Student' } },
+    { method: 'POST', path: '/companies', body: { code: 'SYN', name: 'Synthetic Company' } },
+    { method: 'PATCH', path: `/companies/${ids.company}`, body: { name: 'Synthetic Company Updated' } },
+    { method: 'DELETE', path: `/companies/${ids.company}` },
+    { method: 'POST', path: '/employees', body: { employeeNumber: 'E-1', fullName: 'Synthetic Employee' } },
+    { method: 'PATCH', path: `/employees/${ids.employee}`, body: { fullName: 'Synthetic Employee Updated' } },
+    { method: 'DELETE', path: `/employees/${ids.employee}` },
+    { method: 'POST', path: '/salaries', body: { employeeId: ids.employee, salaryPeriod: '2026-11', fullDays: 1, halfDays: 0, garmentDays: 0, fullDayRate: 100, halfDayRate: 50, garmentDayRate: 30, bonus: 0 } },
+    { method: 'PATCH', path: `/salaries/${ids.salary}/status`, body: { status: 'paid' } },
+    { method: 'DELETE', path: `/salaries/${ids.salary}` },
+    { method: 'PUT', path: '/attendance/bulk', body: { month: '2026-11', entries: [{ employeeId: ids.employee, date: '2026-11-01', status: 'FULL_DAY' }] } },
+    { method: 'POST', path: '/users', body: { username: 'synthetic-user', password: 'synthetic-password', displayName: 'Synthetic User', roleName: 'user' } },
+    { method: 'PATCH', path: `/users/${userId}`, body: { displayName: 'Updated Synthetic User' } },
+    { method: 'POST', path: `/users/${userId}/password`, body: { password: 'synthetic-password-2' } },
+    { method: 'DELETE', path: `/users/${userId}` },
+    { method: 'PUT', path: `/permissions/${userId}/companies/${ids.company}`, body: { access: true, permissions: companyPermissions } },
+    { method: 'PUT', path: '/permissions/roles/user/defaults/sales:create', body: { effect: 'allow' } },
+    { method: 'DELETE', path: '/permissions/roles/user/defaults/sales:create' },
+    { method: 'PUT', path: `/permissions/users/${userId}/assignments/sales:create`, body: { effect: 'deny' } },
+    { method: 'DELETE', path: `/permissions/users/${userId}/assignments/sales:create` },
+    { method: 'PATCH', path: '/settings/business', body: { name: 'Synthetic Business' } },
+    { method: 'PATCH', path: '/settings/packing', body: { packingCharge: 12.5 } },
+    { method: 'PATCH', path: '/settings/other-invoices', body: { prefix: 'SYN' } },
+    { method: 'PATCH', path: '/settings/preferences', body: { itemView: 'grid', itemsPerRow: 4 } },
+  ];
+
+  for (const request of requests) {
+    const response = await fetch(`${baseUrl}${request.path}`, {
+      method: request.method,
+      headers: { 'content-type': 'application/json' },
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+    });
+    const body = await response.json() as any;
+    assert.equal(response.status, 503, `${request.method} ${request.path}: ${JSON.stringify(body)}`);
+    assert.equal(body.code, 'MAINTENANCE_MODE', `${request.method} ${request.path}`);
+  }
+
+  assert.equal(gateCalls.length, requests.length);
+  assert.ok(gateCalls.every((sql) => sql === 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+  assert.equal(mutationCalls, 0, 'maintenance rejection must precede persistent delegate calls');
+  await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
+});

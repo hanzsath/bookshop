@@ -6,6 +6,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { COMPANY_OVERRIDEABLE_PERMISSIONS } from '../../lib/company-permissions.js';
 import globalPermissionRoutes from './global-routes.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 
@@ -179,7 +180,7 @@ router.put(
       return res.status(404).json({ error: 'Active company not found' });
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withMaintenanceProtectedTransaction(async (tx) => {
       const existing = await tx.userCompany.findUnique({
         where: {
           userId_companyId: { userId, companyId },

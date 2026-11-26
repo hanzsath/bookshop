@@ -11,6 +11,7 @@ import {
   EmployeeUpdateSchema,
   normalizeNic,
 } from './employee-rules.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -103,7 +104,7 @@ router.get('/:id', authorize('salaries:enter'), asyncHandler(async (req, res) =>
 // ---- POST /api/employees ----
 router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
-    const employee = await prisma.$transaction(async (tx) => {
+    const employee = await withMaintenanceProtectedTransaction(async (tx) => {
       const employee = await tx.employee.create({
         data: {
           employeeNumber: req.body.employeeNumber,
@@ -148,7 +149,7 @@ router.post('/', authorize('salaries:enter'), validate(EmployeeCreateSchema), as
 // ---- PATCH /api/employees/:id ----
 router.patch('/:id', authorize('salaries:enter'), validate(EmployeeUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   try {
-    const employee = await prisma.$transaction(async (tx) => {
+    const employee = await withMaintenanceProtectedTransaction(async (tx) => {
       const employee = await tx.employee.update({
         where: { id: req.params.id },
         data: {
@@ -208,7 +209,7 @@ router.delete('/:id', authorize('salaries:enter'), asyncHandler(async (req: Auth
     });
   }
 
-  await prisma.$transaction(async (tx) => {
+  await withMaintenanceProtectedTransaction(async (tx) => {
     await tx.employee.delete({ where: { id: req.params.id } });
 
     await tx.auditLog.create({

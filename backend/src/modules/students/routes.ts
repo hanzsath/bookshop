@@ -10,6 +10,7 @@ import { PaginationQuerySchema } from '../../lib/pagination.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { findStudentNumberConflict } from './student-identity.js';
 import { studentPageOrderQuery } from './student-order.js';
+import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -151,7 +152,7 @@ router.post(
     }
 
     try {
-      const student = await prisma.$transaction(async (tx) => {
+      const student = await withMaintenanceProtectedTransaction(async (tx) => {
         const duplicate = await findStudentNumberConflict(tx, {
           companyId,
           studentNumber: studentNumber.trim(),
@@ -292,7 +293,7 @@ router.patch(
     }
 
     try {
-      const student = await prisma.$transaction(async (tx) => {
+      const student = await withMaintenanceProtectedTransaction(async (tx) => {
         const student = await tx.student.update({
           where: { id },
           data: {
