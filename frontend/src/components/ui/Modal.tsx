@@ -128,7 +128,7 @@ export default function Modal({
   return (
     <div className="modal-root fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
-        className={`modal-backdrop absolute inset-0 bg-slate-900/40 backdrop-blur-sm ${isClosing ? 'modal-backdrop-closing' : ''}`}
+        className={`modal-backdrop absolute inset-0 ${isClosing ? 'modal-backdrop-closing' : ''}`}
         onClick={() => !closeDisabled && onClose()}
         aria-hidden
       />
@@ -139,26 +139,26 @@ export default function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`modal-panel relative flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden ${width} rounded-card bg-white shadow-pop sm:max-h-[calc(100dvh-2rem)] ${isClosing ? 'modal-panel-closing pointer-events-none' : ''}`}
+        className={`modal-panel relative flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden ${width} sm:max-h-[calc(100dvh-2rem)] ${isClosing ? 'modal-panel-closing pointer-events-none' : ''}`}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-4 py-4 sm:px-6">
+        <div className="modal-header flex shrink-0 items-start justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <div id={titleId} className="text-base font-semibold text-slate-900">{title}</div>
-            {description && <p id={descriptionId} className="mt-1 text-sm leading-5 text-slate-500">{description}</p>}
+            <div id={titleId} className="modal-title">{title}</div>
+            {description && <p id={descriptionId} className="modal-description">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={closeDisabled}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="modal-close grid h-11 w-11 shrink-0 place-items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Close"
           >
             <IconX size={16} />
           </button>
         </div>
-        <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
+        <div className="modal-body min-h-0 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
         {footer && (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 sm:px-6">
+          <div className="modal-footer flex shrink-0 flex-wrap justify-end gap-2 px-4 py-3 sm:px-6">
             {footer}
           </div>
         )}

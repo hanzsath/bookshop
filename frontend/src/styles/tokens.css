@@ -17,6 +17,7 @@
   --color-surface: #ffffff;
   --color-surface-subtle: #f8fafc;
   --color-surface-elevated: #ffffff;
+  --color-overlay-backdrop: rgb(15 23 42 / 42%);
   --color-border-default: #e2e8f0;
   --color-border-strong: #cbd5e1;
 

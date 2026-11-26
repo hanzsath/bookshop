@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { IconCheck, IconX, IconWarning } from '../icons';
 
 type Tone = 'success' | 'error' | 'info';
@@ -14,15 +14,28 @@ const ToastCtx = createContext<Ctx | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Toast[]>([]);
+  const timers = useRef(new Map<number, ReturnType<typeof window.setTimeout>>());
 
   const remove = useCallback((id: number) => {
+    const timer = timers.current.get(id);
+    if (timer !== undefined) window.clearTimeout(timer);
+    timers.current.delete(id);
     setItems((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  useEffect(() => () => {
+    timers.current.forEach((timer) => window.clearTimeout(timer));
+    timers.current.clear();
   }, []);
 
   const toast = useCallback((tone: Tone, message: string) => {
     const id = Date.now() + Math.random();
     setItems((prev) => [...prev, { id, tone, message }]);
-    setTimeout(() => remove(id), 4000);
+    const timer = window.setTimeout(() => {
+      timers.current.delete(id);
+      remove(id);
+    }, 4000);
+    timers.current.set(id, timer);
   }, [remove]);
 
   return (
@@ -45,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 aria-label="Dismiss notification"
                 onClick={() => remove(t.id)}
-                className="text-current/60 hover:text-current"
+                className="toast-dismiss text-current/60 hover:text-current"
               >
                 <IconX size={14} />
               </button>

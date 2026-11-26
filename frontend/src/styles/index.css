@@ -152,17 +152,37 @@
   .badge-brand { background: var(--color-primary-soft); border-color: var(--color-primary-border); color: var(--color-primary-text); }
 
   .app-toast {
-    @apply rounded-xl border px-3 py-2 text-sm shadow-pop;
+    @apply rounded-xl border px-3 py-2 text-sm;
     display: flex;
     width: 100%;
     max-width: 24rem;
     align-items: flex-start;
     gap: 0.5rem;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-overlay);
+    overflow-wrap: anywhere;
   }
 
   .toast-success { border-color: var(--color-success-border); background: var(--color-success-soft); color: var(--color-success-text); }
   .toast-error { border-color: var(--color-danger-border); background: var(--color-danger-soft); color: var(--color-danger-text); }
-  .toast-info { border-color: var(--color-border); background: white; color: var(--color-text-primary); }
+  .toast-info { border-color: var(--color-info-border); background: var(--color-info-background); color: var(--color-info-foreground); }
+
+  .toast-dismiss {
+    display: grid;
+    min-width: 2rem;
+    min-height: 2rem;
+    flex: none;
+    place-items: center;
+    border-radius: var(--radius-sm);
+  }
+
+  .toast-dismiss:focus-visible,
+  .modal-close:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .toast-dismiss:hover { background: rgb(30 41 59 / 7%); }
 
   .btn-sm {
     @apply px-3;
@@ -551,6 +571,32 @@
     scrollbar-gutter: stable;
   }
 
+  .modal-backdrop {
+    background: var(--color-overlay-backdrop);
+    backdrop-filter: blur(2px);
+  }
+
+  .modal-panel {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-dialog);
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  .modal-header { border-bottom: 1px solid var(--color-border); }
+  .modal-title { color: var(--color-text-primary); font-size: var(--font-size-card-title); font-weight: var(--font-weight-heading); line-height: 1.4; overflow-wrap: anywhere; }
+  .modal-description { margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--font-size-body); line-height: var(--line-height-body); overflow-wrap: anywhere; }
+  .modal-body { color: var(--color-text-primary); }
+  .modal-footer { border-top: 1px solid var(--color-border); background: var(--color-surface-subtle); }
+  .modal-close { color: var(--color-text-muted); transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease; }
+  .modal-close:hover:not(:disabled) { background: var(--color-surface-subtle); color: var(--color-text-primary); }
+
+  .empty-state__icon { color: var(--color-text-disabled); }
+  .empty-state__title { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: var(--font-weight-label); line-height: var(--line-height-body); overflow-wrap: anywhere; }
+  .empty-state__description { color: var(--color-text-muted); font-size: var(--font-size-helper); line-height: var(--line-height-helper); overflow-wrap: anywhere; }
+  .empty-state__action { display: flex; max-width: 100%; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+
   .header-dropdown { box-shadow: var(--shadow-popover); }
 
 }
@@ -807,7 +853,6 @@
   .app-header :where(button.grid, a.grid) { min-width: 2.75rem; }
 
   .modal-root { overflow-y: auto; overscroll-behavior: contain; }
-  .modal-panel { border-radius: var(--radius-dialog); }
 }
 
 /* ---------- Print: A4 bills ---------- */
