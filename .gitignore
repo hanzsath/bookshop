@@ -84,3 +84,18 @@ temp/
 .env.development.local
 .env.test.local
 .env.production.local
+
+# ==========================================
+# Generated TypeScript build information
+# ==========================================
+*.tsbuildinfo
+
+# ==========================================
+# Local application rollback artifacts
+# ==========================================
+/backend/dist.rollback-*/
+/frontend/dist.rollback-*/
+/backend/dist.failed-*/
+/frontend/dist.failed-*/
+/backend/dist.previous/
+/frontend/dist.previous/
