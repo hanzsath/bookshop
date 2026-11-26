@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   createMaintenanceTransactionCoordinator,
   MAINTENANCE_BUSINESS_GATE_SQL,
+  MAINTENANCE_APP_SETTINGS_GATE_SQL,
   MAINTENANCE_SETTINGS_GATE_SQL,
   MaintenanceActiveError,
   MaintenanceLockTimeoutError,
@@ -119,6 +120,74 @@ test('business coordinator leaves Prisma defaults untouched when no options are 
   assert.equal(f.options(), undefined);
 });
 
+test('app_settings writer coordinator uses fixed ROW EXCLUSIVE gate before state and callback', async () => {
+  const f = setup();
+  let callbackTx: unknown;
+  const result = await f.withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
+    callbackTx = tx;
+    f.calls.push('APP SETTINGS CALLBACK');
+    return 'saved';
+  });
+  assert.equal(result, 'saved');
+  assert.equal(callbackTx, f.tx);
+  assert.deepEqual(f.calls, [
+    'BEGIN callback transaction', MAINTENANCE_APP_SETTINGS_GATE_SQL,
+    'READ setting:global_maintenance', 'APP SETTINGS CALLBACK',
+  ]);
+  assert.equal(f.transactionCount(), 1);
+});
+
+test('app_settings writer coordinator preserves transaction options without mutation', async () => {
+  const f = setup();
+  const options: MaintenanceTransactionOptions = {
+    maxWait: 9_000,
+    timeout: 27_000,
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+  };
+  const original = { ...options };
+  await f.withMaintenanceProtectedAppSettingsTransaction(async () => 'ok', options);
+  assert.deepEqual(f.options(), original);
+  assert.deepEqual(options, original);
+});
+
+test('ROW SHARE and ROW EXCLUSIVE business gates both reject active maintenance before callback', async () => {
+  for (const gate of [MAINTENANCE_BUSINESS_GATE_SQL, MAINTENANCE_APP_SETTINGS_GATE_SQL]) {
+    const f = setup({ value: { enabled: true } });
+    let called = false;
+    const run = gate === MAINTENANCE_BUSINESS_GATE_SQL
+      ? f.withMaintenanceProtectedTransaction
+      : f.withMaintenanceProtectedAppSettingsTransaction;
+    await assert.rejects(run(async () => { called = true; }), MaintenanceActiveError);
+    assert.equal(called, false);
+    assert.equal(f.calls[1], gate);
+    assert.equal(f.transactionCount(), 1);
+  }
+});
+
+test('ROW EXCLUSIVE gate and maintenance read failures stop settings callback without retries', async () => {
+  const gate = setup();
+  const gateError = Object.assign(new Error('raw query failed'), { code: 'P2010', meta: { code: '42501' } });
+  gate.setRawFailure((sql) => sql === MAINTENANCE_APP_SETTINGS_GATE_SQL ? gateError : undefined);
+  let gateCallback = 0;
+  await assert.rejects(
+    gate.withMaintenanceProtectedAppSettingsTransaction(async () => { gateCallback += 1; }),
+    (error) => error === gateError,
+  );
+  assert.equal(gateCallback, 0);
+  assert.equal(gate.transactionCount(), 1);
+
+  const read = setup();
+  const readError = new Error('maintenance read failed');
+  read.setRead(async () => { throw readError; });
+  let readCallback = 0;
+  await assert.rejects(
+    read.withMaintenanceProtectedAppSettingsTransaction(async () => { readCallback += 1; }),
+    (error) => error === readError,
+  );
+  assert.equal(readCallback, 0);
+  assert.equal(read.transactionCount(), 1);
+});
+
 test('business coordinator preserves Read Committed, Repeatable Read and Serializable options', async () => {
   for (const isolationLevel of [
     Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -194,6 +263,7 @@ test('settings coordinator rejects insufficient timeout before opening a transac
 
 test('fixed gate SQL contains no caller-controlled identifiers and uses transaction table locks only', () => {
   assert.equal(MAINTENANCE_BUSINESS_GATE_SQL, 'LOCK TABLE public.app_settings IN ROW SHARE MODE');
+  assert.equal(MAINTENANCE_APP_SETTINGS_GATE_SQL, 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE');
   assert.equal(MAINTENANCE_SETTINGS_GATE_SQL, 'LOCK TABLE public.app_settings IN EXCLUSIVE MODE');
-  assert.doesNotMatch(`${MAINTENANCE_BUSINESS_GATE_SQL} ${MAINTENANCE_SETTINGS_GATE_SQL}`, /pg_advisory_lock\s*\(/i);
+  assert.doesNotMatch(`${MAINTENANCE_BUSINESS_GATE_SQL} ${MAINTENANCE_APP_SETTINGS_GATE_SQL} ${MAINTENANCE_SETTINGS_GATE_SQL}`, /pg_advisory_lock\s*\(/i);
 });

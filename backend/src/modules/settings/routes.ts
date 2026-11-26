@@ -7,7 +7,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import logoRoutes from './logo-routes.js';
-import { withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
+import { withMaintenanceProtectedAppSettingsTransaction, withMaintenanceProtectedTransaction } from '../maintenance/maintenance-transactions.js';
 
 const router = Router();
 router.use(authenticate);
@@ -69,7 +69,7 @@ router.patch(
       email: req.body.email === '' ? null : req.body.email || null,
     };
 
-    const setting = await withMaintenanceProtectedTransaction(async (tx) => {
+    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
       const saved = await tx.appSetting.upsert({
         where: { key: 'business_info' },
         create: { key: 'business_info', value: payload, updatedBy: req.user!.id },
@@ -116,7 +116,7 @@ router.patch(
   asyncHandler(async (req: AuthRequest, res) => {
     const value = req.body.packingCharge;
 
-    const setting = await withMaintenanceProtectedTransaction(async (tx) => {
+    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
       const saved = await tx.appSetting.upsert({
         where: { key: 'default_packing_charge' },
         create: { key: 'default_packing_charge', value, updatedBy: req.user!.id },
@@ -244,7 +244,7 @@ router.patch(
       payload[key] = typeof value === 'string' ? value.trim() || null : value;
     }
 
-    const setting = await withMaintenanceProtectedTransaction(async (tx) => {
+    const setting = await withMaintenanceProtectedAppSettingsTransaction(async (tx) => {
       const current = await tx.appSetting.findUnique({
         where: { key: 'other_invoice_settings' },
       });

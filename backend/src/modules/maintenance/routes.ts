@@ -14,12 +14,14 @@ import {
   parseMaintenanceState,
   readMaintenanceState,
 } from './maintenance-state.js';
+import { withMaintenanceSettingsTransaction } from './maintenance-transactions.js';
 
 const router = Router();
 export const MaintenanceUpdateSchema = z.object({
   enabled: z.boolean(),
   message: z.string().trim().min(1).max(500),
   confirmed: z.boolean().optional(),
+  durationMinutes: z.number().finite().int().min(5).max(1440).optional(),
 }).strict().refine((value) => !value.enabled || value.confirmed === true, {
   message: 'Explicit confirmation is required to enable maintenance mode',
   path: ['confirmed'],
@@ -33,7 +35,7 @@ async function readState() {
 router.get('/status', asyncHandler(async (_req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(maintenancePublicStatus(await readState()));
+    res.json(maintenancePublicStatus(await readState(), new Date()));
   } catch {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Retry-After', '30');
@@ -53,20 +55,15 @@ router.get('/settings', asyncHandler(async (_req, res) => {
     enabled: state.enabled,
     message: state.message,
     enabledAt: state.enabledAt,
+    estimatedEndAt: state.enabled ? state.estimatedEndAt : null,
     updatedAt: state.updatedAt,
   });
 }));
 
 router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (req: AuthRequest, res) => {
   const actorId = req.user!.id;
-  const now = new Date();
   const message = req.body.message.trim() || DEFAULT_MAINTENANCE_MESSAGE;
-  const saved = await prisma.$transaction(async (tx) => {
-    // Serialize concurrent state changes, including the first upsert when the
-    // singleton setting does not exist yet.
-    // Prisma's PostgreSQL raw-query decoder does not support a `void` result.
-    // Keep the transaction-scoped lock, but return a supported scalar type.
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('bookshop-global-maintenance'))::text`;
+  const saved = await withMaintenanceSettingsTransaction(async (tx) => {
     const currentRow = await tx.appSetting.findUnique({ where: { key: MAINTENANCE_SETTING_KEY } });
     const previous = parseMaintenanceState(currentRow?.value);
     if (req.body.enabled) {
@@ -77,12 +74,22 @@ router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (r
         throw Object.assign(new Error('Maintenance mode cannot be enabled without an active superadmin recovery account'), { status: 409 });
       }
     }
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const startsPeriod = req.body.enabled && !previous.enabled;
     const next = {
       enabled: req.body.enabled as boolean,
       message,
-      enabledAt: req.body.enabled ? (previous.enabled ? previous.enabledAt : now.toISOString()) : previous.enabledAt,
-      enabledBy: req.body.enabled ? (previous.enabled ? previous.enabledBy : actorId) : previous.enabledBy,
-      updatedAt: now.toISOString(),
+      enabledAt: req.body.enabled ? (startsPeriod ? nowIso : previous.enabledAt) : previous.enabledAt,
+      enabledBy: req.body.enabled ? (startsPeriod ? actorId : previous.enabledBy) : previous.enabledBy,
+      updatedAt: nowIso,
+      estimatedEndAt: !req.body.enabled
+        ? null
+        : req.body.durationMinutes !== undefined
+          ? new Date(now.getTime() + req.body.durationMinutes * 60_000).toISOString()
+          : startsPeriod
+            ? null
+            : previous.estimatedEndAt,
     };
     const jsonValue = next as unknown as Prisma.InputJsonValue;
 
@@ -108,6 +115,7 @@ router.put('/settings', validate(MaintenanceUpdateSchema), asyncHandler(async (r
     enabled: saved.enabled,
     message: saved.message,
     enabledAt: saved.enabledAt,
+    estimatedEndAt: saved.enabled ? saved.estimatedEndAt : null,
     updatedAt: saved.updatedAt,
   });
 }));

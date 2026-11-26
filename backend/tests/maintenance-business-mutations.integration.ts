@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { createServer } from 'node:http';
@@ -26,10 +26,15 @@ const ids = {
 
 let mutationCalls = 0;
 const gateCalls: string[] = [];
+const mutationOperations: string[] = [];
+let maintenanceEnabled = true;
+let settingsAuthorized = true;
+let failAuditWrites = false;
 const mutationMethods = new Set(['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany']);
 const modelNames = [
   'appSetting', 'item', 'inventory', 'stockMovement', 'auditLog', 'student', 'company',
   'employee', 'employeeAttendance', 'salaryEntry', 'user', 'role', 'session', 'permissionDefinition',
+  'userPreference',
   'rolePermissionDefault', 'userPermissionAssignment', 'userCompany', 'userCompanyPermission',
   'otherInvoice', 'otherInvoiceItem', 'sale', 'saleItem', 'stockAlert',
 ];
@@ -37,9 +42,22 @@ const db: Record<string, any> = {};
 for (const model of modelNames) {
   db[model] = new Proxy({}, {
     get: (_target, method: string) => async (...args: any[]) => {
-      if (mutationMethods.has(method)) mutationCalls += 1;
-      if (model === 'appSetting' && method === 'findUnique') return { value: { enabled: true } };
-      if (method === 'findMany') return [];
+      if (mutationMethods.has(method)) {
+        mutationCalls += 1;
+        mutationOperations.push(`${model}.${method}`);
+      }
+      if (model === 'auditLog' && method === 'create' && failAuditWrites) {
+        throw new Error('synthetic audit failure');
+      }
+      if (model === 'appSetting' && method === 'findUnique') {
+        return args[0]?.where?.key === 'global_maintenance' ? { value: { enabled: maintenanceEnabled } } : null;
+      }
+      if (model === 'appSetting' && method === 'upsert') return { value: args[0].update.value ?? args[0].create.value };
+      if (model === 'userPreference' && method === 'upsert') return { value: args[0].update.value ?? args[0].create.value };
+      if (method === 'findMany') {
+        if (model === 'employee' && args[0]?.where?.isActive) return [{ id: ids.employee }];
+        return [];
+      }
       if (method === 'count') return 0;
       if (method === 'findUnique' || method === 'findFirst') {
         if (model === 'company') return { id: ids.company, code: 'SYN', name: 'Synthetic', isActive: true, _count: { students: 0 } };
@@ -58,6 +76,10 @@ for (const model of modelNames) {
           return { id: actor ? ids.actor : ids.target, username: actor ? 'synthetic-admin' : 'synthetic', displayName: 'Synthetic User', isActive: true, roleId: actor ? 1 : 2, role: { id: actor ? 1 : 2, name } };
         }
         return null;
+      }
+      if (mutationMethods.has(method)) {
+        if (method === 'updateMany' || method === 'deleteMany') return { count: 1 };
+        return { id: 'synthetic-result', ...(args[0]?.data ?? {}) };
       }
       if (model === 'appSetting' && method === '$executeRaw') {
         const sql = String(args[0] ?? '');
@@ -84,7 +106,7 @@ mock.module(authUrl, { exports: {
   AuthRequest: class {},
 } });
 mock.module(authorizeUrl, { exports: {
-  authorize: () => (_req: any, _res: any, next: any) => next(),
+  authorize: () => (_req: any, res: any, next: any) => settingsAuthorized ? next() : res.status(403).json({ error: 'Forbidden' }),
   checkGlobalPermission: async () => ({ allowed: true }),
 } });
 mock.module(companyPermissionUrl, { exports: {
@@ -127,8 +149,10 @@ if (!address || typeof address === 'string') throw new Error('Mock HTTP server d
 const baseUrl = `http://127.0.0.1:${address.port}/api`;
 
 test('maintenance gate blocks remaining database mutation routes before persistent writes', async () => {
+  maintenanceEnabled = true;
   mutationCalls = 0;
   gateCalls.length = 0;
+  mutationOperations.length = 0;
   const userId = ids.target;
   const companyPermissions = {
     'students:view': 'inherit', 'students:edit': 'inherit', 'sales:create': 'inherit',
@@ -177,7 +201,115 @@ test('maintenance gate blocks remaining database mutation routes before persiste
   }
 
   assert.equal(gateCalls.length, requests.length);
-  assert.ok(gateCalls.every((sql) => sql === 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+  assert.deepEqual(gateCalls, requests.map((request) =>
+    ['/settings/business', '/settings/packing', '/settings/other-invoices'].includes(request.path)
+      ? 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'
+      : 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
   assert.equal(mutationCalls, 0, 'maintenance rejection must precede persistent delegate calls');
-  await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
 });
+
+test('maintenance-disabled password, permission, attendance, and settings transactions retain successful paths', async () => {
+  maintenanceEnabled = false;
+  mutationCalls = 0;
+  gateCalls.length = 0;
+  mutationOperations.length = 0;
+  const userId = ids.target;
+  const companyPermissions = {
+    'students:view': 'grant', 'students:edit': 'inherit', 'sales:create': 'inherit',
+    'sales:edit': 'inherit', 'sales:void': 'inherit',
+  };
+  const requests: Array<{ method: string; path: string; body?: unknown }> = [
+    { method: 'POST', path: `/users/${userId}/password`, body: { password: 'synthetic-password-2' } },
+    { method: 'PUT', path: `/permissions/${userId}/companies/${ids.company}`, body: { access: true, permissions: companyPermissions } },
+    { method: 'PUT', path: '/permissions/roles/user/defaults/sales:create', body: { effect: 'allow' } },
+    { method: 'PUT', path: `/permissions/users/${userId}/assignments/sales:create`, body: { effect: 'deny' } },
+    { method: 'DELETE', path: `/permissions/users/${userId}/assignments/sales:create` },
+    { method: 'PUT', path: '/attendance/bulk', body: { month: '2026-11', entries: [{ employeeId: ids.employee, date: '2026-11-01', status: 'FULL_DAY' }] } },
+    { method: 'PATCH', path: '/settings/business', body: { name: 'Synthetic Business' } },
+    { method: 'PATCH', path: '/settings/packing', body: { packingCharge: 12.5 } },
+    { method: 'PATCH', path: '/settings/other-invoices', body: { prefix: 'SYN' } },
+    { method: 'PATCH', path: '/settings/preferences', body: { itemView: 'grid', itemsPerRow: 4 } },
+  ];
+
+  for (const request of requests) {
+    const response = await fetch(`${baseUrl}${request.path}`, {
+      method: request.method,
+      headers: { 'content-type': 'application/json' },
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+    });
+    const responseText = await response.text();
+    assert.ok(response.status >= 200 && response.status < 300, `${request.method} ${request.path}: ${response.status} ${responseText}`);
+    if (request.path === '/settings/business') {
+      assert.deepEqual(JSON.parse(responseText), {
+        name: 'Synthetic Business', tagline: null, address: null, phone: null, email: null,
+      });
+    } else if (request.path === '/settings/packing') {
+      assert.deepEqual(JSON.parse(responseText), { packingCharge: 12.5 });
+    } else if (request.path === '/settings/other-invoices') {
+      assert.deepEqual(JSON.parse(responseText), {
+        prefix: 'SYN', salesPersonName: null, businessEmail: null, bankName: null,
+        bankAccountHolderName: null, bankAccountNumber: null, bankBranch: null, businessPhone: null,
+      });
+    }
+  }
+  assert.equal(gateCalls.length, requests.length);
+  assert.deepEqual(gateCalls, requests.map((request) =>
+    ['/settings/business', '/settings/packing', '/settings/other-invoices'].includes(request.path)
+      ? 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'
+      : 'LOCK TABLE public.app_settings IN ROW SHARE MODE'));
+  assert.ok(mutationOperations.includes('user.update'));
+  assert.ok(mutationOperations.includes('session.deleteMany'));
+  assert.ok(mutationOperations.includes('employeeAttendance.upsert'));
+  assert.ok(mutationOperations.includes('userCompany.upsert'));
+  assert.ok(mutationOperations.includes('rolePermissionDefault.upsert'));
+  assert.ok(mutationOperations.includes('userPermissionAssignment.upsert'));
+  assert.ok(mutationOperations.includes('userPreference.upsert'));
+  assert.ok(mutationOperations.filter((operation) => operation === 'auditLog.create').length >= 4);
+  maintenanceEnabled = true;
+});
+
+test('settings authorization and validation fail before gate acquisition', async () => {
+  maintenanceEnabled = false;
+  gateCalls.length = 0;
+  settingsAuthorized = false;
+  const denied = await fetch(`${baseUrl}/settings/business`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Synthetic Business' }),
+  });
+  assert.equal(denied.status, 403);
+  settingsAuthorized = true;
+  const invalid = await fetch(`${baseUrl}/settings/business`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '' }),
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(gateCalls.length, 0);
+  maintenanceEnabled = true;
+});
+
+test('settings audit failures reject all three owning callbacks after their upsert attempt', async () => {
+  maintenanceEnabled = false;
+  failAuditWrites = true;
+  gateCalls.length = 0;
+  mutationOperations.length = 0;
+  const requests = [
+    { path: '/settings/business', body: { name: 'Synthetic Business' } },
+    { path: '/settings/packing', body: { packingCharge: 12.5 } },
+    { path: '/settings/other-invoices', body: { prefix: 'SYN' } },
+  ];
+  try {
+    for (const request of requests) {
+      const response = await fetch(`${baseUrl}${request.path}`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request.body),
+      });
+      assert.equal(response.status, 500, `${request.path} must not return success after audit failure`);
+    }
+    assert.deepEqual(gateCalls, requests.map(() => 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE'));
+    assert.deepEqual(mutationOperations, requests.flatMap(() => ['appSetting.upsert', 'auditLog.create']));
+  } finally {
+    failAuditWrites = false;
+    maintenanceEnabled = true;
+  }
+});
+
+after(async () => new Promise<void>((resolveClose) => server.close(() => resolveClose())));

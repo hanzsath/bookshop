@@ -14,6 +14,7 @@ export interface MaintenanceTransactionOptions {
 }
 
 export const MAINTENANCE_BUSINESS_GATE_SQL = 'LOCK TABLE public.app_settings IN ROW SHARE MODE';
+export const MAINTENANCE_APP_SETTINGS_GATE_SQL = 'LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE';
 export const MAINTENANCE_SETTINGS_GATE_SQL = 'LOCK TABLE public.app_settings IN EXCLUSIVE MODE';
 const ACTIVATION_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '10s'";
 const RESTORE_LOCK_TIMEOUT_SQL = 'SET LOCAL lock_timeout = DEFAULT';
@@ -37,6 +38,9 @@ function executeFixedSql(tx: TransactionClient, statement: string): Promise<numb
   if (statement === MAINTENANCE_BUSINESS_GATE_SQL) {
     return tx.$executeRaw`LOCK TABLE public.app_settings IN ROW SHARE MODE`;
   }
+  if (statement === MAINTENANCE_APP_SETTINGS_GATE_SQL) {
+    return tx.$executeRaw`LOCK TABLE public.app_settings IN ROW EXCLUSIVE MODE`;
+  }
   if (statement === MAINTENANCE_SETTINGS_GATE_SQL) {
     return tx.$executeRaw`LOCK TABLE public.app_settings IN EXCLUSIVE MODE`;
   }
@@ -50,18 +54,33 @@ function executeFixedSql(tx: TransactionClient, statement: string): Promise<numb
 }
 
 export function createMaintenanceTransactionCoordinator(client: TransactionHost) {
-  async function withMaintenanceProtectedTransaction<T>(
+  async function withMaintenanceProtectedTransactionUsingGate<T>(
     operation: TransactionOperation<T>,
+    gate: typeof MAINTENANCE_BUSINESS_GATE_SQL | typeof MAINTENANCE_APP_SETTINGS_GATE_SQL,
     options?: MaintenanceTransactionOptions,
   ): Promise<T> {
     return client.$transaction(async (tx) => {
       // This must remain the first SQL command in the transaction. In particular,
       // do not add a SELECT or SELECT-based setting before this gate.
-      await executeFixedSql(tx, MAINTENANCE_BUSINESS_GATE_SQL);
+      await executeFixedSql(tx, gate);
       const state = await readMaintenanceState(tx);
       if (state.enabled) throw new MaintenanceActiveError();
       return operation(tx);
     }, options);
+  }
+
+  async function withMaintenanceProtectedTransaction<T>(
+    operation: TransactionOperation<T>,
+    options?: MaintenanceTransactionOptions,
+  ): Promise<T> {
+    return withMaintenanceProtectedTransactionUsingGate(operation, MAINTENANCE_BUSINESS_GATE_SQL, options);
+  }
+
+  async function withMaintenanceProtectedAppSettingsTransaction<T>(
+    operation: TransactionOperation<T>,
+    options?: MaintenanceTransactionOptions,
+  ): Promise<T> {
+    return withMaintenanceProtectedTransactionUsingGate(operation, MAINTENANCE_APP_SETTINGS_GATE_SQL, options);
   }
 
   async function withMaintenanceSettingsTransaction<T>(
@@ -92,13 +111,20 @@ export function createMaintenanceTransactionCoordinator(client: TransactionHost)
     }, txOptions);
   }
 
-  return { withMaintenanceProtectedTransaction, withMaintenanceSettingsTransaction };
+  return {
+    withMaintenanceProtectedTransaction,
+    withMaintenanceProtectedAppSettingsTransaction,
+    withMaintenanceSettingsTransaction,
+  };
 }
 
 const coordinator = createMaintenanceTransactionCoordinator(prisma);
 
 /** Ordinary business writes use the shared gate and fail closed while active. */
 export const withMaintenanceProtectedTransaction = coordinator.withMaintenanceProtectedTransaction;
+
+/** Protected ordinary writes that also mutate app_settings take ROW EXCLUSIVE up front. */
+export const withMaintenanceProtectedAppSettingsTransaction = coordinator.withMaintenanceProtectedAppSettingsTransaction;
 
 /** Future authorized settings code uses the exclusive gate; this grants no authorization. */
 export const withMaintenanceSettingsTransaction = coordinator.withMaintenanceSettingsTransaction;
