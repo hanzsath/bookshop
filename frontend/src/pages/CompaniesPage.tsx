@@ -25,6 +25,7 @@ import {
   IconWarning,
   IconDownload,
 } from '../components/icons';
+import './CompaniesPage.css';
 
 interface Company {
   id: string;
@@ -396,14 +397,14 @@ export default function CompaniesPage() {
   }, [editing, savingEdit]);
 
   return (
-    <div className="space-y-6">
+    <div className="companies-page space-y-6">
       <PageHeader
         title="Companies"
         subtitle="Manage student registration organizations."
       />
 
       {/* Summary */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="companies-summary-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
         <SummaryCard
           label="Total companies"
           value={rows.length.toLocaleString()}
@@ -450,7 +451,7 @@ export default function CompaniesPage() {
 
         <form
           onSubmit={submitCreate}
-          className="grid grid-cols-1 items-end gap-4 bg-white/70 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+          className="companies-create-form grid grid-cols-1 items-end gap-4 bg-white/70 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
         >
           <div>
             <label className="form-label" htmlFor="company-code">
@@ -523,7 +524,7 @@ export default function CompaniesPage() {
 
           <button
             type="submit"
-            className="btn-primary h-10"
+            className="btn-primary h-10 companies-create-submit"
             disabled={!canCreate}
           >
             <IconPlus size={16} />
@@ -546,7 +547,7 @@ export default function CompaniesPage() {
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <label className="relative block sm:w-64">
+            <label className="companies-search relative block sm:w-64">
               <IconSearch
                 size={16}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -638,7 +639,7 @@ export default function CompaniesPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base min-w-[760px]">
+            <table className="companies-table table-base min-w-[760px]">
               <thead>
                 <tr>
                   <th>Company</th>
@@ -672,7 +673,7 @@ export default function CompaniesPage() {
                           </div>
 
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-slate-900">
+                            <p className="company-name text-sm font-medium text-slate-900">
                               {company.name}
                             </p>
 
@@ -683,7 +684,7 @@ export default function CompaniesPage() {
                         </div>
                       </td>
 
-                      <td className="table-mono text-slate-500">
+                      <td className="company-code-cell table-mono text-slate-500">
                         {company.code}
                       </td>
 
@@ -700,7 +701,7 @@ export default function CompaniesPage() {
                       </td>
 
                       <td>
-                        <div className="flex flex-wrap items-center justify-end gap-1">
+                        <div className="companies-actions flex flex-wrap items-center justify-end gap-1">
                           {canExport && (
                             <button
                               type="button"
@@ -812,7 +813,7 @@ export default function CompaniesPage() {
                 {editing.code.slice(0, 2) || 'CO'}
               </div>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-900">
+                <p className="company-edit-name-preview text-sm font-semibold text-slate-900">
                   {editing.name || 'Company name'}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">
@@ -1013,7 +1014,7 @@ export default function CompaniesPage() {
                 </span>
 
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">
+                  <p className="company-export-name text-sm font-semibold text-slate-900">
                     {exportTarget.name}
                   </p>
 
@@ -1029,7 +1030,7 @@ export default function CompaniesPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="company-export-date-grid grid grid-cols-2 gap-3">
               <div>
                 <label className="form-label" htmlFor="export-from">
                   From

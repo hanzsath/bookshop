@@ -1,0 +1,25 @@
+.companies-page,
+.companies-page .companies-summary-grid > *,
+.companies-page .companies-create-form > *,
+.companies-page .companies-table td { min-width: 0; }
+
+.companies-page .company-name,
+.companies-page .company-code-cell,
+.companies-page .company-edit-name-preview,
+.companies-page .company-export-name { overflow-wrap: anywhere; }
+
+.companies-page .company-name { white-space: normal; line-height: 1.4; }
+
+.companies-page .companies-create-submit,
+.companies-page .companies-actions > button {
+  min-height: var(--height-control);
+  border-radius: var(--radius-control);
+}
+
+.companies-page .companies-actions > button[aria-label^="Export "],
+.companies-page .companies-actions > button[aria-label^="Delete "] {
+  min-width: var(--height-control);
+  padding-inline: var(--space-2);
+}
+
+.companies-page .company-export-date-grid > * { min-width: 0; }
