@@ -4,6 +4,12 @@
   box-shadow: var(--shadow-subtle);
 }
 
+/* Keep the drawer height usable where dynamic viewport units are unavailable. */
+.app-sidebar {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .sidebar-brand {
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);

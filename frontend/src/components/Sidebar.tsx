@@ -48,6 +48,7 @@ interface SidebarTooltip {
   label: string;
   top: number;
   left: number;
+  target: HTMLAnchorElement;
 }
 
 const WORKSPACE: NavItem[] = [
@@ -130,7 +131,7 @@ interface SidebarProps {
   setOpen: (value: boolean) => void;
   isMobile: boolean;
   mobileOpen: boolean;
-  onCloseMobile: () => void;
+  onCloseMobile: (restoreFocus?: boolean) => void;
 }
 
 export default function Sidebar({
@@ -230,7 +231,12 @@ export default function Sidebar({
   const showCollapsedTooltip = (label: string, target: HTMLAnchorElement) => {
     if (expanded || isMobile) return;
     const rect = target.getBoundingClientRect();
-    setTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 8 });
+    const tooltipWidth = Math.min(256, Math.max(0, window.innerWidth - 32));
+    const preferredLeft = rect.right + 8;
+    const left = preferredLeft + tooltipWidth <= window.innerWidth - 8
+      ? preferredLeft
+      : Math.max(8, rect.left - tooltipWidth - 8);
+    setTooltip({ label, top: rect.top + rect.height / 2, left, target });
   };
   const hideCollapsedTooltip = (target: HTMLAnchorElement, force = false) => {
     if (force) {
@@ -248,10 +254,22 @@ export default function Sidebar({
     setTooltip(null);
   }, [expanded, isMobile, location.pathname]);
 
+  useEffect(() => {
+    if (expanded || isMobile) return;
+    const dismissTooltip = () => setTooltip(null);
+    window.addEventListener('resize', dismissTooltip);
+    return () => window.removeEventListener('resize', dismissTooltip);
+  }, [expanded, isMobile]);
+
+  const visibleTooltip = tooltip?.target.isConnected ? tooltip : null;
+
   return (
     <>
       <aside
         aria-hidden={isMobile && !mobileOpen}
+        aria-modal={isMobile && mobileOpen ? true : undefined}
+        aria-label={isMobile && mobileOpen ? 'Main navigation' : undefined}
+        role={isMobile && mobileOpen ? 'dialog' : undefined}
         hidden={isMobile && !mobileOpen}
         className={`app-sidebar sidebar-shell relative z-40 flex h-dvh shrink-0 flex-col
         overflow-visible border-r transition-[width,background-color,border-color,transform]
@@ -321,7 +339,7 @@ export default function Sidebar({
           id="mobile-navigation-close"
           type="button"
           aria-label="Close navigation"
-          onClick={onCloseMobile}
+          onClick={() => onCloseMobile()}
           className="grid h-11 w-11 shrink-0 place-items-center rounded-lg
             text-slate-500 transition-colors hover:bg-white/80 hover:text-slate-800
             focus-visible:ring-2 focus-visible:ring-brand-500/50 sm:hidden"
@@ -345,7 +363,7 @@ export default function Sidebar({
             open={expanded}
             items={group.items}
             activeRoute={activeRoute}
-            onNavigate={isMobile ? onCloseMobile : undefined}
+            onNavigate={isMobile ? () => onCloseMobile(false) : undefined}
             {...tooltipHandlers}
           />
         ))}
@@ -358,7 +376,7 @@ export default function Sidebar({
               items={visibleSettingsItems}
               open={expanded}
               activeRoute={activeRoute}
-              onNavigate={isMobile ? onCloseMobile : undefined}
+              onNavigate={isMobile ? () => onCloseMobile(false) : undefined}
               {...tooltipHandlers}
             />
           ) : (
@@ -366,21 +384,21 @@ export default function Sidebar({
               items={visibleSettingsItems}
               open={expanded}
               activeRoute={activeRoute}
-              onNavigate={isMobile ? onCloseMobile : undefined}
+              onNavigate={isMobile ? () => onCloseMobile(false) : undefined}
               {...tooltipHandlers}
             />
           )
         )}
       </nav>
       </aside>
-      {tooltip && typeof document !== 'undefined' && createPortal(
+      {visibleTooltip && typeof document !== 'undefined' && createPortal(
         <div
           className="sidebar-tooltip"
           role="tooltip"
           aria-hidden="true"
-          style={{ top: tooltip.top, left: tooltip.left }}
+          style={{ top: visibleTooltip.top, left: visibleTooltip.left }}
         >
-          {tooltip.label}
+          {visibleTooltip.label}
         </div>,
         document.body,
       )}

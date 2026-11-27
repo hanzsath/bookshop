@@ -156,12 +156,55 @@ test('sidebar remains scrollable, print-hidden, reduced-motion aware, and below 
 test('existing mobile drawer close, escape, scroll restoration, and link-close behavior remain', async () => {
   const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
   const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
-  assert.match(layout, /event\.key === 'Escape'\) setMobileOpen\(false\)/);
+  assert.match(layout, /event\.key === 'Escape'[\s\S]*?setMobileOpen\(false\)/);
   assert.match(layout, /document\.body\.style\.overflow = 'hidden'/);
   assert.match(layout, /document\.body\.style\.overflow = previousOverflow/);
   assert.match(layout, /mobileWasOpen\.current && isMobile[\s\S]*?mobile-navigation-toggle[\s\S]*?\.focus\(\)/);
-  assert.match(sidebar, /onNavigate=\{isMobile \? onCloseMobile : undefined\}/);
+  assert.match(sidebar, /onNavigate=\{isMobile \? \(\) => onCloseMobile\(false\) : undefined\}/);
   assert.match(sidebar, /aria-label="Close navigation"/);
+});
+
+test('mobile drawer exposes modal semantics only while open and contains keyboard focus', async () => {
+  const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  assert.match(sidebar, /aria-modal=\{isMobile && mobileOpen \? true : undefined\}/);
+  assert.match(sidebar, /role=\{isMobile && mobileOpen \? 'dialog' : undefined\}/);
+  assert.match(sidebar, /aria-label=\{isMobile && mobileOpen \? 'Main navigation' : undefined\}/);
+  assert.match(layout, /mobile-navigation-close[\s\S]*?\.focus\(\)/);
+  assert.match(layout, /event\.key !== 'Tab'/);
+  assert.match(layout, /event\.shiftKey[\s\S]*?last\.focus\(\)/);
+  assert.match(layout, /!event\.shiftKey[\s\S]*?first\.focus\(\)/);
+  assert.match(layout, /querySelectorAll<HTMLElement>/);
+  assert.match(layout, /addEventListener\('focusin'/);
+  assert.match(layout, /removeEventListener\('focusin'/);
+});
+
+test('drawer cleanup, responsive close, scroll restoration, and the existing 640px boundary remain', async () => {
+  const layout = await readFile(new URL('../src/components/Layout.tsx', import.meta.url), 'utf8');
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const headerCss = await readFile(new URL('../src/components/Header.css', import.meta.url), 'utf8');
+  const sidebarCss = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  assert.match(layout, /matchMedia\('\(max-width: 639px\)'\)/);
+  assert.match(layout, /if \(!mediaQuery\.matches\) setMobileOpen\(false\)/);
+  assert.match(layout, /const previousOverflow = document\.body\.style\.overflow/);
+  assert.match(layout, /document\.body\.style\.overflow = previousOverflow/);
+  assert.match(layout, /tabIndex=\{-1\}/);
+  assert.match(sidebar, /w-\[min\(18rem,calc\(100vw-3rem\)\)\]/);
+  assert.match(headerCss, /@media \(max-width: 639px\)/);
+  assert.match(headerCss, /@media \(min-width: 640px\) and \(max-width: 1023px\)/);
+  assert.match(sidebarCss, /height: 100vh;\s*height: 100dvh;/);
+});
+
+test('collapsed tooltips stay within the viewport and dismiss after resize or target removal', async () => {
+  const sidebar = await readFile(new URL('../src/components/Sidebar.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/components/Sidebar.css', import.meta.url), 'utf8');
+  assert.match(sidebar, /const tooltipWidth = Math\.min\(256, Math\.max\(0, window\.innerWidth - 32\)\)/);
+  assert.match(sidebar, /Math\.max\(8, rect\.left - tooltipWidth - 8\)/);
+  assert.match(sidebar, /window\.addEventListener\('resize', dismissTooltip\)/);
+  assert.match(sidebar, /window\.removeEventListener\('resize', dismissTooltip\)/);
+  assert.match(sidebar, /tooltip\?\.target\.isConnected/);
+  assert.match(css, /z-index:\s*45/);
+  assert.match(css, /pointer-events:\s*none/);
 });
 
 test('sidebar keeps native link/button semantics and visible focus treatment', async () => {

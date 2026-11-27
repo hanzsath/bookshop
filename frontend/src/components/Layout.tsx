@@ -9,8 +9,11 @@ import './Layout.css';
 export default function Layout() {
   const [open, setOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
+  );
   const mobileWasOpen = useRef(false);
+  const restoreDrawerFocus = useRef(true);
   const mainRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
 
@@ -42,9 +45,10 @@ export default function Layout() {
 
   useEffect(() => {
     if (!mobileOpen) {
-      if (mobileWasOpen.current && isMobile) {
+      if (mobileWasOpen.current && isMobile && restoreDrawerFocus.current) {
         document.getElementById('mobile-navigation-toggle')?.focus();
       }
+      restoreDrawerFocus.current = true;
       mobileWasOpen.current = false;
       return;
     }
@@ -54,13 +58,57 @@ export default function Layout() {
     document.body.style.overflow = 'hidden';
     document.getElementById('mobile-navigation-close')?.focus();
 
+    const getDrawer = () => document.querySelector<HTMLElement>('.app-sidebar[aria-modal="true"]');
+    const getFocusableElements = (drawer: HTMLElement) =>
+      Array.from(drawer.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((element) =>
+        !element.hasAttribute('hidden') &&
+        element.getAttribute('aria-hidden') !== 'true' &&
+        element.getClientRects().length > 0,
+      );
+
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setMobileOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileOpen(false);
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const drawer = getDrawer();
+      if (!drawer) return;
+      const focusable = getFocusableElements(drawer);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        document.getElementById('mobile-navigation-close')?.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !drawer.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !drawer.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    function containProgrammaticFocus(event: FocusEvent) {
+      const drawer = getDrawer();
+      if (!drawer || drawer.contains(event.target as Node)) return;
+      document.getElementById('mobile-navigation-close')?.focus();
     }
 
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', containProgrammaticFocus);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('focusin', containProgrammaticFocus);
       document.body.style.overflow = previousOverflow;
     };
   }, [mobileOpen, isMobile]);
@@ -72,6 +120,7 @@ export default function Layout() {
           type="button"
           aria-label="Close navigation"
           onClick={() => setMobileOpen(false)}
+          tabIndex={-1}
           className="fixed inset-0 z-50 bg-slate-950/35 sm:hidden"
         />
       )}
@@ -80,7 +129,10 @@ export default function Layout() {
         setOpen={setOpen}
         isMobile={isMobile}
         mobileOpen={mobileOpen}
-        onCloseMobile={() => setMobileOpen(false)}
+        onCloseMobile={(restoreFocus = true) => {
+          restoreDrawerFocus.current = restoreFocus;
+          setMobileOpen(false);
+        }}
       />
 
       <div
