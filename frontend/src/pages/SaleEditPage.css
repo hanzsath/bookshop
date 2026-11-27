@@ -30,6 +30,13 @@
   border-radius: var(--radius-control);
 }
 
+.sale-edit-page .btn-primary,
+.sale-edit-page .btn-secondary,
+.sale-edit-page .btn-danger {
+  min-height: var(--height-control);
+  border-radius: var(--radius-control);
+}
+
 .sale-edit-remove {
   min-height: var(--height-control-sm);
 }
@@ -61,13 +68,22 @@
   padding: 0.75rem;
 }
 
+.sale-edit-line > div {
+  min-width: 0;
+}
+
+.sale-edit-line select {
+  max-width: 100%;
+  min-width: 0;
+}
+
 .sale-edit-line-actions {
   display: flex;
-  min-height: 2.25rem;
+  min-height: var(--height-control);
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
-  white-space: nowrap;
 }
 
 .sale-edit-summary {
@@ -75,6 +91,24 @@
   background: var(--color-surface-muted);
   padding: 1rem;
   font-variant-numeric: tabular-nums;
+}
+
+.sale-edit-summary > div {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.sale-edit-summary > div > :last-child {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.sale-edit-page :is(button, a, input, select, textarea):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 .sale-edit-actions {
