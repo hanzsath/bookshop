@@ -326,6 +326,32 @@
 .new-sale-page .sale-load-more:active:not(:disabled) { transform: scale(0.98); }
 .new-sale-page .sale-item-name { overflow-wrap: anywhere; }
 
+.new-sale-page .sale-student-selected p.truncate,
+.new-sale-page .sale-student-result p.truncate,
+.new-sale-page .sale-bill-line > div:first-child p.sinhala.truncate {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.new-sale-page .sale-bill-line button,
+.new-sale-page .sale-bill-line input,
+.new-sale-page .sale-search-clear,
+.new-sale-page .sale-load-more,
+.new-sale-page .sale-student-results > button:not(.sale-student-result),
+.new-sale-page [aria-label="Catalogue view"] button,
+.new-sale-page [aria-label="Items per row"] button {
+  min-height: var(--height-control);
+}
+
+.new-sale-page .sale-bill-line button,
+.new-sale-page .sale-bill-line input,
+.new-sale-page .sale-search-clear,
+.new-sale-page [aria-label="Items per row"] button {
+  min-width: var(--height-control);
+}
+
 .new-sale-page [class*="bg-indigo-"] { background-color: var(--color-primary-soft); }
 .new-sale-page [class~="bg-indigo-700"] { background-color: var(--color-primary); }
 .new-sale-page [class*="text-indigo-"] { color: var(--color-primary-text); }
