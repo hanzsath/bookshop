@@ -148,6 +148,7 @@ function makeLockedTransaction(state: {
   ): Promise<T> {
     let unlock: (() => void) | undefined;
     const tx = {
+      async $executeRaw() { return 1; },
       async $queryRaw() {
         lockRequests += 1;
         lockRequestWaiters.get(lockRequests)?.();
@@ -204,8 +205,6 @@ function makeLockedTransaction(state: {
         },
       },
       stockAlert: {
-        async findFirst() { return null; },
-        async create() {},
         async updateMany() { return { count: 0 }; },
       },
       stockMovement: {

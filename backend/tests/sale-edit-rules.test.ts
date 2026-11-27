@@ -451,6 +451,43 @@ test('sale edit transaction rollback restores inventory, sale, student, audit, a
   assert.deepEqual(state, original);
 });
 
+test('sale edit transaction rollback restores state when atomic stock alert insertion fails', async () => {
+  const state = {
+    inventory: { [itemA]: 1 },
+    stockMovements: [] as unknown[],
+    student: { studentNumber: '0012', barcode: null, fullName: 'Before' },
+    sale: { subtotal: 10, packingCharge: 0, grandTotal: 10, notes: null },
+    saleItems: [{ itemId: itemA, quantity: 1 }],
+    auditLogs: [] as unknown[],
+    payments: [{ id: 'payment-1', amount: '10.00' }],
+  };
+  const original = structuredClone(state);
+
+  await assert.rejects(
+    runMockTransaction(state, async (tx) => persistSaleEdit(tx as unknown as Prisma.TransactionClient, {
+      saleId: 'sale-id',
+      studentId: 'student-id',
+      saleNumber: 'INV-1',
+      userId: 'user-id',
+      student: { studentNumber: '0013', barcode: null, fullName: 'After' },
+      sale: { subtotal: 20, packingCharge: 0, grandTotal: 20, notes: null },
+      lines: [{
+        itemId: itemA,
+        quantity: 2,
+        unitCost: 5,
+        unitMarketPrice: null,
+        unitPrice: 10,
+        lineTotal: 20,
+      }],
+      adjustments: [{ itemId: itemA, quantityDelta: 1 }],
+      auditDetails: { before: {}, after: {} },
+    }), false, true),
+    /stock alert insert failure/,
+  );
+
+  assert.deepEqual(state, original);
+});
+
 function makePersistenceTx(state: {
   inventory: Record<string, number>;
   stockMovements: Array<{ itemId: string; quantityDelta: number; reason: string }>;
@@ -459,8 +496,12 @@ function makePersistenceTx(state: {
   saleItems: Array<Record<string, unknown>>;
   auditLogs: unknown[];
   payments: Array<{ id: string; amount: string }>;
-}, failAudit = false) {
+}, failAudit = false, failAlertInsert = false) {
   return {
+    async $executeRaw() {
+      if (failAlertInsert) throw new Error('stock alert insert failure');
+      return 1;
+    },
     inventory: {
       async updateMany(args: {
         where: { itemId: string; quantity?: { gte: number } };
@@ -486,8 +527,6 @@ function makePersistenceTx(state: {
       },
     },
     stockAlert: {
-      async findFirst() { return null; },
-      async create() {},
       async updateMany() { return { count: 0 }; },
     },
     stockMovement: {
@@ -525,9 +564,10 @@ async function runMockTransaction<T>(
   state: Parameters<typeof makePersistenceTx>[0],
   work: (tx: ReturnType<typeof makePersistenceTx>) => Promise<T>,
   failAudit = false,
+  failAlertInsert = false,
 ) {
   const draft = structuredClone(state);
-  const result = await work(makePersistenceTx(draft, failAudit));
+  const result = await work(makePersistenceTx(draft, failAudit, failAlertInsert));
   Object.assign(state, draft);
   return result;
 }

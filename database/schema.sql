@@ -177,11 +177,13 @@ CREATE TABLE stock_alerts (
     threshold_at_alert INTEGER NOT NULL,
     is_read BOOLEAN NOT NULL DEFAULT FALSE,
     resolved_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-    CONSTRAINT uq_unresolved_alert_per_item
-        UNIQUE (item_id) DEFERRABLE INITIALLY DEFERRED
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Resolved alerts are history. Only one unresolved alert may exist per item.
+CREATE UNIQUE INDEX uq_unresolved_alert_per_item
+    ON stock_alerts (item_id)
+    WHERE resolved_at IS NULL;
 
 CREATE INDEX idx_stock_alerts_unread ON stock_alerts (is_read) WHERE resolved_at IS NULL;
 

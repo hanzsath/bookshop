@@ -15,10 +15,21 @@ export async function syncStockAlert(
     return;
   }
 
-  const existing = await tx.stockAlert.findFirst({ where, select: { id: true } });
-  if (!existing) {
-    await tx.stockAlert.create({
-      data: { itemId, quantityAtAlert: quantity, thresholdAtAlert: lowStockThreshold },
-    });
-  }
+  // The partial unique index is the concurrency-safe source of truth. This
+  // preserves an existing unresolved alert and its original snapshot/read state.
+  await tx.$executeRaw`
+    INSERT INTO public.stock_alerts (
+      item_id,
+      quantity_at_alert,
+      threshold_at_alert
+    )
+    VALUES (
+      ${itemId}::uuid,
+      ${quantity},
+      ${lowStockThreshold}
+    )
+    ON CONFLICT (item_id)
+    WHERE resolved_at IS NULL
+    DO NOTHING
+  `;
 }

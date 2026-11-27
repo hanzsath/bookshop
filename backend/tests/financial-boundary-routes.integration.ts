@@ -34,6 +34,10 @@ for (const model of ['item', 'inventory', 'sale', 'saleItem', 'stockAlert', 'aud
   db[model] = new Proxy({}, { get: (_target, key: string) => db[`${model}.${String(key)}`] ?? defaults });
 }
 db.$queryRaw = async () => [];
+db.$executeRaw = async () => {
+  persistentMutationCalls += 1;
+  return 1;
+};
 db.$transaction = async (callback: (tx: unknown) => Promise<unknown>) => callback(db);
 
 const auth = async (req: any, res: any, next: any) => {

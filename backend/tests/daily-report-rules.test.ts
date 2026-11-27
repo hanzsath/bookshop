@@ -76,17 +76,14 @@ test('negative stock remains signed and is classified as critical in reports', (
 });
 
 test('negative inventory creates a low-stock alert with the signed quantity', async () => {
-  let created: unknown;
+  let inserted: unknown[] | undefined;
   const tx = {
-    stockAlert: {
-      async updateMany() { return { count: 0 }; },
-      async findFirst() { return null; },
-      async create({ data }: { data: unknown }) { created = data; },
+    async $executeRaw(_strings: TemplateStringsArray, ...values: unknown[]) {
+      inserted = values;
+      return 1;
     },
   } as unknown as Prisma.TransactionClient;
 
   await syncStockAlert(tx, { itemId: 'item-id', quantity: -3, lowStockThreshold: 10 });
-  assert.deepEqual(created, {
-    itemId: 'item-id', quantityAtAlert: -3, thresholdAtAlert: 10,
-  });
+  assert.deepEqual(inserted, ['item-id', -3, 10]);
 });
