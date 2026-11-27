@@ -36,6 +36,17 @@
   .bill-page .card { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
   .bill-page .bill-items .table-base tbody tr:hover { background: var(--color-surface-muted); }
   .bill-page .bill-actions .btn { min-height: var(--height-control); border-radius: var(--radius-control); }
+  .bill-page .bill-header h1 { overflow-wrap: anywhere; }
+  .bill-page .bill-parties h2,
+  .bill-page .bill-items h2,
+  .bill-page .bill-summary h2 { letter-spacing: -0.01em; }
+  .bill-page .bill-items .table-base tbody td:nth-child(2) { overflow-wrap: anywhere; }
+  .bill-page .bill-summary .bill-total-row { border-color: var(--color-border-strong); }
+  .bill-page .bill-actions .btn:focus-visible,
+  .bill-page > a:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
 }
 
 @media (max-width: 640px) {

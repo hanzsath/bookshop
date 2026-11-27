@@ -17,8 +17,13 @@
 .sales-page .btn-secondary { min-height: var(--height-control); border-radius: var(--radius-control); }
 
 .sales-overview-card {
+  min-width: 0;
   box-shadow: var(--shadow-card);
   transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+}
+
+.sales-overview-card > p {
+  overflow-wrap: anywhere;
 }
 
 .sales-overview-card:hover {
@@ -112,13 +117,24 @@
 }
 
 .sales-page .sales-filters { gap: 0.5rem; }
-.sales-page .sales-filters button { min-height: var(--height-control-sm); border-radius: var(--radius-control); }
+.sales-page .sales-filters button { min-height: var(--height-control); border-radius: var(--radius-control); }
 .sales-page .sales-actions-cell .sales-action--view,
 .sales-page .sales-actions-cell .sales-action--export,
 .sales-page .sales-actions-cell .sales-action--edit,
 .sales-page .sales-actions-cell .sales-action--void {
-  min-height: var(--height-control-sm);
+  min-height: var(--height-control);
+  min-width: var(--height-control);
   border-radius: var(--radius-control);
+}
+.sales-page .pagination-controls .btn-sm,
+.sales-page .pagination-page-size { min-height: var(--height-control); }
+.sales-page .sales-filters button:focus-visible,
+.sales-page .sales-actions-cell a:focus-visible,
+.sales-page .sales-actions-cell button:focus-visible,
+.sales-page .pagination-controls button:focus-visible,
+.sales-page .pagination-page-size:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 .sales-action--view { border-color: var(--color-border); background: var(--color-surface); color: var(--color-text-secondary); }
 .sales-action--view:hover { border-color: var(--color-border-strong); background: var(--color-surface-muted); }
