@@ -35,6 +35,16 @@ test('dashboard filters and charts expose accessible labels and the stylesheet s
   assert.match(css, /dashboard-chart-grid/);
 });
 
+test('dashboard presentation uses shared tokens, readable KPI hints, and minimum-size controls', async () => {
+  const css = await readFile(new URL('../src/pages/DashboardPage.css', import.meta.url), 'utf8');
+  assert.match(css, /\.dashboard-toolbar[^{]*\{[^}]*var\(--color-border-default\)/s);
+  assert.match(css, /\.dashboard-metric[^{]*\{[^}]*var\(--radius-card\)/s);
+  assert.match(css, /\.dashboard-metric-hint[^{]*\{[^}]*overflow-wrap:\s*anywhere/s);
+  assert.doesNotMatch(css.match(/\.dashboard-metric-hint\s*\{[^}]*\}/s)?.[0] ?? '', /text-overflow:\s*ellipsis|white-space:\s*nowrap/);
+  assert.match(css, /\.dashboard-filter select, \.dashboard-filter input\s*\{[^}]*min-height:\s*var\(--height-control\)/s);
+  assert.match(css, /\.dashboard-refresh\s*\{[^}]*min-height:\s*var\(--height-control\)/s);
+});
+
 test('dashboard chart dates are compact on axes and exact in tooltips using Colombo dates', () => {
   assert.equal(formatDashboardAxisLabel('03:00', ['00:00', '03:00']), '03:00');
   assert.match(formatDashboardAxisLabel('2026-11-24', ['2026-11-01', '2026-11-24']), /24 Nov/);
