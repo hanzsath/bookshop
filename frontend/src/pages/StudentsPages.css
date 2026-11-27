@@ -18,6 +18,23 @@
   -webkit-overflow-scrolling: touch;
 }
 
+.students-page .students-list-table { min-width: 32rem; }
+.student-detail-page .student-sales-history-table { min-width: 68rem; }
+
+.students-page input[aria-label="Search students by number, barcode or name"] { padding-right: 3.25rem; }
+.students-page button[aria-label="Clear search"] {
+  width: var(--height-control);
+  min-width: var(--height-control);
+  min-height: var(--height-control);
+  right: 0.125rem;
+}
+
+.students-page .students-list-table td:last-child .btn { min-height: var(--height-control); }
+.students-page .pagination-page-size { min-height: var(--height-control); }
+
+.student-detail-fields > div { min-width: 0; }
+.student-detail-fields p { overflow-wrap: anywhere; }
+
 .students-page .table-base tbody tr,
 .student-detail-page .table-base tbody tr { transition: background-color var(--motion-fast) ease; }
 .students-page .table-base tbody tr:hover,

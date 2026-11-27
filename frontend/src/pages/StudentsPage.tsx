@@ -150,7 +150,7 @@ export default function StudentsPage() {
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
             />
             <input
-              className="form-input pl-9 pr-9"
+              className="form-input pl-9 pr-12"
               placeholder="Student number, barcode or name..."
               aria-label="Search students by number, barcode or name"
               value={q}
@@ -200,7 +200,7 @@ export default function StudentsPage() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base">
+            <table className="table-base students-list-table">
               <thead>
                 <tr>
                   <th>Student Number</th>

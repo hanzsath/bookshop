@@ -89,7 +89,7 @@ export default function StudentDetailPage() {
       </div>
 
       <section className="card p-5 sm:p-6">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="student-detail-fields grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <p className="text-xs uppercase tracking-wide text-slate-400">Student number</p>
             <p className="mt-1 font-mono text-lg font-semibold text-slate-900">{student.studentNumber}</p>
@@ -138,7 +138,7 @@ export default function StudentDetailPage() {
           <div className="p-5 text-sm text-slate-500">No sales found for this student.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="table-base">
+            <table className="table-base student-sales-history-table">
               <thead>
                 <tr>
                   <th>Invoice</th>
