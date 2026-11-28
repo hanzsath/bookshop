@@ -15,6 +15,7 @@ import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import Badge from '../components/ui/Badge';
 import { useToast } from '../components/ui/Toast';
+import { sortEmployeesByNumber } from '../lib/employee-sort';
 import './EmployeesPage.css';
 import {
   IconPlus,
@@ -153,7 +154,7 @@ export default function EmployeesPage() {
         `/employees${query ? `?${query}` : ''}`,
       );
 
-      setRows(result);
+      setRows(sortEmployeesByNumber(result));
     } catch (error: unknown) {
       toast.error(getErrorMessage(error, 'Failed to load employees'));
     } finally {
