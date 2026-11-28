@@ -274,10 +274,13 @@ test('maintenance screen safely displays supplied message and honors reduced mot
   const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
   assert.match(page, /Service temporarily unavailable/);
-  assert.match(page, /Retry now/);
-  assert.match(page, /: message\}/);
+  assert.match(page, /Try again/);
+  assert.match(page, /: message;/);
+  assert.match(page, /<p className="maintenance-message">\{displayedMessage\}<\/p>/);
   assert.match(page, /onClick=\{\(\) => void handleLogout\(\)\}/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  assert.match(css, /white-space:\s*pre-wrap/);
+  assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
 });
 
 test('boundary only mounts permitted routes and preserves a single status poll', async () => {
@@ -325,7 +328,8 @@ test('superadmin warning uses the shared accessible modal and exact warning copy
   const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
   const modal = await readFile(new URL('../src/components/ui/Modal.tsx', import.meta.url), 'utf8');
   assert.match(page, /user\?\.role === 'superadmin'/);
-  assert.match(page, /Go to Dashboard/);
+  assert.match(page, /Administrator access/);
+  assert.match(page, /onGoToDashboard &&/);
   assert.match(page, /title="Maintenance Warning"/);
   assert.match(page, /The system is currently under maintenance\. You may inspect authorized records, but business data changes are temporarily disabled\./);
   assert.match(page, />Cancel<\/Button>/);

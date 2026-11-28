@@ -114,15 +114,47 @@ test('activation requires explicit operational confirmation and keeps the remind
   assert.match(source, /Confirm and enable/);
 });
 
-test('maintenance page exposes non-live countdown, expiry and unavailable ETA states with reduced motion', async () => {
+test('maintenance page exposes a stable countdown, expiry and unavailable ETA states with reduced motion', async () => {
   const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
+  const countdown = await readFile(new URL('../src/components/maintenance/MaintenanceCountdown.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
-  assert.match(page, /role="timer" aria-live="off"/);
-  assert.match(page, /Maintenance is taking a little longer than expected\./);
-  assert.match(page, /Thank you for your patience\./);
-  assert.match(page, /Estimated completion time is currently unavailable\./);
-  assert.match(page, /aria-valuenow={Math\.round\(progress\)\}/);
+  assert.match(countdown, /role="timer"/);
+  assert.match(countdown, /aria-live="off"/);
+  assert.match(countdown, /Just a little longer\.\.\./);
+  assert.match(countdown, /No completion estimate is available\./);
+  assert.match(countdown, /Sri Lanka time/);
   assert.match(page, /aria-hidden="true"/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
-  assert.match(css, /maintenance-countdown-unit/);
+  assert.match(css, /font-variant-numeric:\s*tabular-nums/);
+  assert.doesNotMatch(css, /maintenance-progress/);
+});
+
+test('maintenance illustration uses a decorative SVG and the requested gentle animation timings', async () => {
+  const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
+  const illustration = await readFile(new URL('../src/components/maintenance/MaintenanceIllustration.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/pages/MaintenancePage.css', import.meta.url), 'utf8');
+  assert.match(page, /<MaintenanceIllustration \/>/);
+  assert.match(illustration, /aria-hidden="true"/);
+  assert.match(illustration, /maintenance-calculator-eyes/);
+  assert.match(illustration, /maintenance-teacup/);
+  assert.match(illustration, /maintenance-steam/);
+  assert.match(css, /maintenance-calculator-float 4s/);
+  assert.match(css, /maintenance-calculator-blink 5s/);
+  assert.match(css, /maintenance-steam-rise 2\.8s/);
+  assert.match(css, /maintenance-sparkle-glow 3s/);
+  assert.match(css, /maintenance-status-pulse 2s/);
+  assert.match(css, /maintenance-page-enter 500ms/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.maintenance-steam[\s\S]*?animation: none/);
+});
+
+test('maintenance page displays configured copy as text and preserves the administrator bypass boundary', async () => {
+  const page = await readFile(new URL('../src/pages/MaintenancePage.tsx', import.meta.url), 'utf8');
+  const boundary = await readFile(new URL('../src/components/MaintenanceBoundary.tsx', import.meta.url), 'utf8');
+  assert.match(page, /: message;/);
+  assert.match(page, /<p className="maintenance-message">\{displayedMessage\}<\/p>/);
+  assert.match(page, /user\?\.role === 'superadmin' && availability === 'maintenance' && onGoToDashboard/);
+  assert.match(page, /handleLogout/);
+  assert.doesNotMatch(page, /dangerouslySetInnerHTML/);
+  assert.match(boundary, /<MaintenancePage/);
+  assert.match(boundary, /onGoToDashboard=\{user\?\.role === 'superadmin' \? goToDashboard : undefined\}/);
 });
