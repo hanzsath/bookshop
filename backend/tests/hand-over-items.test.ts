@@ -164,8 +164,18 @@ test('production streaming workbook writer readback verifies values, layout, tex
   assert.equal(result.getCell('A6').value, '1');
   assert.equal(result.getCell('A6').type, ExcelJS.ValueType.String);
   assert.equal(result.getCell('B7').value, '—');
+  assert.equal(result.getCell('B8').value, '00010');
   assert.equal(result.getCell('C6').value, 850);
-  assert.equal(result.getCell('E6').value, 0);
+  assert.equal(result.getCell('E6').value, null, 'missing item quantities are blank Excel cells');
+  assert.equal(result.getCell('E6').type, ExcelJS.ValueType.Null);
+  assert.equal(result.getCell('E6').formula, undefined);
+  assert.equal(result.getCell('D6').value, 4, 'purchased quantities remain numeric');
+  assert.equal(result.getCell('D6').type, ExcelJS.ValueType.Number);
+  assert.equal(result.getCell('D7').value, null, 'zero item quantities are blank Excel cells');
+  assert.equal(result.getCell('D7').type, ExcelJS.ValueType.Null);
+  assert.equal(result.getCell('E8').value, null);
+  assert.equal(result.getCell('A7').value, '002');
+  assert.equal(result.getCell('C7').value, 2450);
   assert.equal(result.getCell('E6').numFmt, '#,##0;[Red](#,##0);"—"');
   assert.equal(result.getCell('A9').value, 'TOTAL');
   assert.equal(result.getCell('B9').value, '3 Students');
@@ -176,6 +186,8 @@ test('production streaming workbook writer readback verifies values, layout, tex
   assert.equal(result.getCell('A5').fill.fgColor?.argb, 'FF285749');
   assert.equal(result.getCell('A6').fill.fgColor?.argb, 'FFFFFFFF');
   assert.equal(result.getCell('A7').fill.fgColor?.argb, 'FFE8F1F7');
+  assert.equal(result.getCell('E6').border.left?.style, 'thin');
+  assert.equal(result.getColumn(4).width, 16);
   assert.equal(result.views[0].ySplit, 5);
   assert.equal(result.views[0].xSplit, 3);
   assert.ok(result.autoFilter);

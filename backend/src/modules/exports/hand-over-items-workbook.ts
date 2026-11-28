@@ -67,7 +67,10 @@ export function addHandOverDataRow(sheet: ExcelJS.Worksheet, row: HandOverReport
     row.studentNumber,
     row.barcode ?? '—',
     row.amountWithPacking,
-    ...items.map(({ id }) => row.quantities[id] ?? 0),
+    ...items.map(({ id }) => {
+      const quantity = row.quantities[id];
+      return quantity == null || quantity === 0 ? null : quantity;
+    }),
   ]);
   excelRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
     cell.border = DATA_BORDER;
