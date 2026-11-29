@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
-import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Input from '../components/ui/Input';
@@ -31,11 +30,6 @@ import {
 } from './other-invoice-stock';
 
 const MAX_AMOUNT_CENTS = 999999999999n;
-const currency = new Intl.NumberFormat('en-LK', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
 interface CartLine {
   item: OtherInvoiceItemOption;
   quantity: string;
@@ -59,11 +53,6 @@ function formatCents(value: bigint): string {
   const whole = (value / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const fraction = (value % 100n).toString().padStart(2, '0');
   return `Rs. ${whole}.${fraction}`;
-}
-
-function formatMoney(value: string): string {
-  const amount = Number(value);
-  return `Rs. ${currency.format(Number.isFinite(amount) ? amount : 0)}`;
 }
 
 function localDateValue(): string {
@@ -589,7 +578,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     selectedLines.every((line) => !quantityError(line));
 
   return (
-    <div className="other-invoice-form-page space-y-5">
+    <div className="other-invoice-form-page other-invoice-create-page">
       <PageHeader
         title={isEditing ? `Edit Invoice ${invoiceNumber}` : 'New Others Invoice'}
         subtitle={isEditing
@@ -632,13 +621,14 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
         </div>
       )}
 
-      {!editLoading && !editLoadError && <form onSubmit={submitInvoice} aria-busy={submitting}>
-        <fieldset disabled={submitting} className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-w-0 space-y-5">
-            <section className="card p-4 sm:p-5">
-              <h2 className="section-title">Customer information</h2>
-              <p className="mt-1 text-sm text-slate-500">All customer fields are optional.</p>
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {!editLoading && !editLoadError && <form onSubmit={submitInvoice} aria-busy={submitting} className="other-invoice-create-form">
+        <fieldset disabled={submitting} className="other-invoice-create-layout">
+            <section className="other-invoice-customer-panel card">
+              <div className="other-invoice-customer-heading">
+                <h2 className="section-title">Customer information</h2>
+                <p>Optional</p>
+              </div>
+              <div className="other-invoice-customer-fields">
                 <Input
                   id="other-invoice-customer-name"
                   label="Customer or outlet name"
@@ -658,15 +648,15 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                   autoComplete="tel"
                   placeholder="Optional contact number"
                 />
-                <div className="sm:col-span-2">
+                <div className="other-invoice-address-field">
                   <label className="form-label" htmlFor="other-outlet-address">Outlet address</label>
                   <textarea
                     id="other-outlet-address"
-                    className="form-input min-h-20"
+                    className="form-input other-invoice-address-input"
                     value={outletAddress}
                     onChange={(event) => setOutletAddress(event.target.value)}
                     maxLength={1000}
-                    rows={2}
+                    rows={1}
                     placeholder="Optional delivery or outlet address"
                   />
                 </div>
@@ -681,14 +671,14 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
               </div>
             </section>
 
-            <section className="card overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
+            <div className="other-invoice-workspace">
+            <section className="other-invoice-catalogue-panel card">
+              <div className="other-invoice-panel-heading">
                 <div>
                   <h2 className="section-title">Item catalogue</h2>
-                  <p className="mt-1 text-sm text-slate-500">Only active items are available.</p>
+                  <p className="other-invoice-panel-caption">{items.length} active items</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <Badge tone="brand">{items.length} items</Badge>
+                <div className="flex items-center gap-2">
                   <div className="other-invoice-view-toggle" role="group" aria-label="Catalogue view">
                     <button type="button" aria-pressed={catalogueView === 'grid'} onClick={() => setCatalogueView('grid')}>Grid</button>
                     <button type="button" aria-pressed={catalogueView === 'list'} onClick={() => setCatalogueView('list')}>List</button>
@@ -696,22 +686,22 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5">
+              <div className="other-invoice-catalogue-content">
                 <div className="other-invoice-search-row">
                   <div className="relative min-w-0 flex-1">
                   <IconSearch
                     size={16}
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-[2.4rem] text-slate-400"
+                    className="pointer-events-none absolute left-3 top-2.5 text-slate-400"
                   />
                   <Input
                     id="other-invoice-item-search"
-                    label="Search items"
                     type="search"
                     value={itemQuery}
                     onChange={(event) => setItemQuery(event.target.value)}
                     className="pl-9"
-                    placeholder="Search by English/Sinhala name or SKU"
+                    placeholder="Search SKU or item name"
+                    aria-label="Search by SKU, Sinhala name or English name"
                   />
                   </div>
                   {itemQuery && <Button type="button" variant="ghost" size="sm" aria-label="Clear item search" onClick={() => setItemQuery('')}>Clear</Button>}
@@ -721,7 +711,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                   {itemsLoading ? (
                     <div className={`other-invoice-catalogue-grid ${catalogueView === 'list' ? 'is-list' : ''}`}>
                       {[0, 1, 2, 3].map((row) => (
-                        <div key={row} className="h-24 animate-pulse rounded-lg bg-slate-100" />
+                        <div key={row} className="other-invoice-catalogue-skeleton" />
                       ))}
                     </div>
                   ) : itemsError ? (
@@ -742,40 +732,28 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                       {orderedItems.map((item) => {
                         const selected = cart[item.id];
                         const unavailable = isOtherInvoiceStockUnavailable(item.stockQuantity);
-                        const outOfStock = item.stockQuantity === null || item.stockQuantity <= 0;
-                        const lowStock = !unavailable && item.lowStockThreshold != null && item.stockQuantity! <= item.lowStockThreshold;
                         const atLimit = Boolean(
                           selected && Number(selected.quantity) >= OTHER_INVOICE_MAX_ITEM_QUANTITY,
                         );
+                        const sinhalaName = item.nameSi?.trim() || `SKU ${item.sku}`;
 
                         return (
-                          <article key={item.id} className={`other-invoice-item-card ${catalogueView === 'list' ? 'is-list' : ''} ${unavailable ? 'is-unavailable' : lowStock ? 'is-low-stock' : ''} ${
-                            selected
-                              ? 'border-brand-300 bg-brand-50/40'
-                              : 'border-slate-200 hover:border-slate-300'
-                          }`}>
-                            <div className="min-w-0">
-                              <p className="font-mono text-[11px] text-slate-500">SKU {item.sku}</p>
-                              <p className="mt-0.5 break-words text-sm font-semibold text-slate-900">{item.nameEn}</p>
-                              {item.nameSi && <p className="sinhala mt-0.5 break-words text-xs text-slate-600">{item.nameSi}</p>}
-                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                                <span className="font-semibold tabular-nums text-slate-800">{formatMoney(item.sellingPrice)}</span>
-                                <span className={`font-medium ${outOfStock ? 'text-red-700' : lowStock ? 'text-amber-800' : 'text-emerald-700'}`}>
-                                  {outOfStock ? `Out of stock · ${item.stockQuantity ?? '—'} available` : lowStock ? `Low stock · ${item.stockQuantity} available` : `${item.stockQuantity} available`}
-                                </span>
-                              </div>
+                          <article key={item.id} className={`other-invoice-item-card ${catalogueView === 'list' ? 'is-list' : ''} ${selected ? 'is-selected' : ''}`}>
+                            <div className="other-invoice-catalogue-identity">
+                              <span className="other-invoice-sku">{item.sku}</span>
+                              <span className="sinhala other-invoice-sinhala-name" title={sinhalaName}>{sinhalaName}</span>
                             </div>
                             <Button
                               type="button"
                               variant={selected ? 'secondary' : 'primary'}
                               size="sm"
-                              aria-label={`Add ${item.nameEn}`}
-                              title={selected ? 'Add another' : 'Add item'}
+                              aria-label={selected ? `Add another ${sinhalaName} (SKU ${item.sku})` : `Add ${sinhalaName} (SKU ${item.sku})`}
+                              title={selected ? 'Add one more' : 'Add item'}
                               disabled={unavailable || atLimit}
                               onClick={() => addItem(item)}
-                              className="shrink-0"
+                              className="other-invoice-add-button"
                             >
-                              {selected ? <IconCheck size={15} /> : <IconPlus size={15} />}
+                              {selected ? <IconCheck size={14} /> : <IconPlus size={14} />}
                               {selected ? selected.quantity : 'Add'}
                             </Button>
                           </article>
@@ -787,22 +765,25 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
               </div>
             </section>
 
-            <section className="card overflow-hidden">
-              <div className="border-b border-slate-100 px-4 py-4 sm:px-5">
-                <h2 className="section-title">Invoice items</h2>
-                <p className="mt-1 text-sm text-slate-500">Edit quantities or remove items before submitting.</p>
+            <div className="other-invoice-billing-panel">
+            <section className="other-invoice-items-panel card">
+              <div className="other-invoice-panel-heading">
+                <div>
+                  <h2 className="section-title">Invoice items</h2>
+                  <p className="other-invoice-panel-caption">{totalQuantity} units · {selectedLines.length} lines</p>
+                </div>
               </div>
               {selectedLines.length === 0 ? (
-                <EmptyState icon={<IconBox size={28} />} title="No items added" description="Choose items from the catalogue to start this invoice." />
+                <div className="other-invoice-empty-cart">
+                  <IconBox size={23} aria-hidden="true" />
+                  <div><strong>No items yet</strong><span>Choose items from the catalogue.</span></div>
+                </div>
               ) : (
                 <>
-                  <div className="hidden grid-cols-[minmax(0,1fr)_120px_140px_40px] gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:grid">
-                    <span>Item</span>
-                    <span className="text-center">Quantity</span>
-                    <span className="text-right">Line total</span>
-                    <span className="sr-only">Actions</span>
+                  <div className="other-invoice-cart-header" aria-hidden="true">
+                    <span>Item</span><span>Qty</span><span>Line total</span><span />
                   </div>
-                  <div className="divide-y divide-slate-100">
+                  <div className="other-invoice-cart-list">
                   {selectedLines.map((line) => {
                     const issue = quantityError(line);
                     const unitCents = parseCents(line.snapshotUnitPrice ?? line.item.sellingPrice) ?? 0n;
@@ -810,116 +791,110 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                     const lineTotal = Number.isSafeInteger(quantity) && quantity > 0
                       ? unitCents * BigInt(quantity)
                       : 0n;
+                    const sinhalaName = line.item.nameSi?.trim() || `SKU ${line.item.sku}`;
 
                     return (
-                      <div key={line.item.id} className="other-invoice-cart-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_120px_140px_40px]">
-                        <div className="min-w-0">
-                          <p className="break-words text-sm font-semibold text-slate-900">{line.item.nameEn}</p>
-                          {line.item.nameSi && <p className="sinhala mt-0.5 break-words text-xs text-slate-600">{line.item.nameSi}</p>}
-                          <p className="mt-1 break-words font-mono text-xs text-slate-500">SKU {line.item.sku} · {formatMoney(line.snapshotUnitPrice ?? line.item.sellingPrice)} each</p>
+                      <div key={line.item.id} className="other-invoice-cart-row">
+                        <div className="other-invoice-cart-identity">
+                          <span className="other-invoice-sku">{line.item.sku}</span>
+                          <span className="sinhala other-invoice-sinhala-name" title={sinhalaName}>{sinhalaName}</span>
                         </div>
-                        <div className="w-24 sm:w-auto">
-                          <label className="sr-only" htmlFor={`quantity-${line.item.id}`}>Quantity for {line.item.nameEn}</label>
+                        <div className="other-invoice-quantity-control">
+                          <Button type="button" variant="secondary" size="sm" aria-label={`Decrease quantity for ${sinhalaName}`} onClick={() => {
+                            const currentQuantity = Number(line.quantity);
+                            changeQuantity(line.item.id, String(Number.isInteger(currentQuantity) ? Math.max(1, currentQuantity - 1) : 1));
+                          }}>−</Button>
                           <input
                             id={`quantity-${line.item.id}`}
-                            className={`form-input px-2 text-center tabular-nums ${issue ? 'error' : ''}`}
+                            className={`form-input other-invoice-quantity-input tabular-nums ${issue ? 'error' : ''}`}
                             type="number"
                             inputMode="numeric"
                             min={1}
                             max={OTHER_INVOICE_MAX_ITEM_QUANTITY}
                             step={1}
                             value={line.quantity}
+                            aria-label={`Quantity for ${sinhalaName}, SKU ${line.item.sku}`}
                             aria-invalid={Boolean(issue)}
                             onChange={(event) => changeQuantity(line.item.id, event.target.value)}
                           />
-                          {issue && <p className="mt-1 text-xs text-red-700">{issue}</p>}
+                          <Button type="button" variant="secondary" size="sm" aria-label={`Increase quantity for ${sinhalaName}`} disabled={Number(line.quantity) >= OTHER_INVOICE_MAX_ITEM_QUANTITY} onClick={() => {
+                            const currentQuantity = Number(line.quantity);
+                            changeQuantity(line.item.id, String(Number.isInteger(currentQuantity) ? Math.min(OTHER_INVOICE_MAX_ITEM_QUANTITY, currentQuantity + 1) : 1));
+                          }}>+</Button>
                         </div>
-                        <p className="col-start-1 row-start-2 text-sm font-semibold tabular-nums text-slate-900 sm:col-start-3 sm:row-start-1 sm:text-right">
+                        <p className="other-invoice-line-total tabular-nums">
                           {formatCents(lineTotal)}
                         </p>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="col-start-2 row-start-2 h-9 w-9 p-0 sm:col-start-4 sm:row-start-1"
-                          aria-label={`Remove ${line.item.nameEn}`}
+                          className="other-invoice-remove-button"
+                          aria-label={`Remove ${sinhalaName}, SKU ${line.item.sku}`}
                           title="Remove item"
                           onClick={() => removeItem(line.item.id)}
                         >
                           <IconTrash size={15} />
                         </Button>
+                        {issue && <p className="other-invoice-line-error" role="alert">{issue}</p>}
                       </div>
                     );
                   })}
                   </div>
                 </>
               )}
-              {willCreateNegativeStock && (
-                <p className="other-invoice-negative-stock-warning" role="status">
-                  This invoice will result in negative stock. You can continue creating the invoice.
-                </p>
-              )}
             </section>
-          </div>
-
-          <aside className="min-w-0 xl:sticky xl:top-4 xl:self-start">
-            <section className="card overflow-hidden">
-              <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-5">
+            <section className="other-invoice-summary-panel card">
+              <div className="other-invoice-panel-heading">
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">Invoice summary</h2>
-                  <p className="mt-1 text-sm text-slate-500">{totalQuantity} units across {selectedLines.length} lines</p>
+                  <h2 className="section-title">Invoice summary</h2>
+                  <p className="other-invoice-panel-caption">{totalQuantity} units across {selectedLines.length} lines</p>
                 </div>
-                <IconBox size={20} className="text-brand-600" />
+                <IconBox size={18} className="text-brand-600" />
               </div>
+              <div className="other-invoice-summary-content">
+                {willCreateNegativeStock && (
+                  <p className="other-invoice-negative-stock-warning" role="status">
+                    This invoice will result in negative stock. You can continue creating the invoice.
+                  </p>
+                )}
+                <div className="other-invoice-charge-fields">
+                  <Input
+                    id="other-invoice-discount"
+                    label="Discount (%)"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={discountPercent}
+                    error={!discountValid ? 'Use 0-100, up to 2 decimal places.' : undefined}
+                    onChange={(event) => setDiscountPercent(event.target.value)}
+                  />
+                  <Input
+                    id="other-invoice-packing-charge"
+                    label="Packing charge (Rs.)"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={packingCharge}
+                    error={!packingValid ? 'Enter a valid amount with up to 2 decimals.' : undefined}
+                    onChange={(event) => setPackingCharge(event.target.value)}
+                  />
+                </div>
 
-              <div className="space-y-4 p-4 sm:p-5">
-                <Input
-                  id="other-invoice-discount"
-                  label="Discount (%)"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={discountPercent}
-                  error={!discountValid ? 'Use 0-100, up to 2 decimal places.' : undefined}
-                  onChange={(event) => setDiscountPercent(event.target.value)}
-                />
-                <Input
-                  id="other-invoice-packing-charge"
-                  label="Packing charge (Rs.)"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  inputMode="decimal"
-                  value={packingCharge}
-                  error={!packingValid ? 'Enter a valid amount with up to 2 decimals.' : undefined}
-                  onChange={(event) => setPackingCharge(event.target.value)}
-                />
-
-                <dl className="space-y-3 border-t border-slate-100 pt-4 text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Items subtotal</dt>
-                    <dd className="font-medium tabular-nums text-slate-800">{formatCents(subtotalCents)}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Discount ({discountValid ? discountPercent : '0'}%)</dt>
-                    <dd className="font-medium tabular-nums text-slate-800">- {formatCents(discountAmountCents)}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Packing charge</dt>
-                    <dd className="font-medium tabular-nums text-slate-800">{formatCents(safePackingCents)}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
-                    <dt className="font-semibold text-slate-900">Grand total</dt>
-                    <dd className="text-lg font-bold tabular-nums text-slate-900">{formatCents(grandTotalCents)}</dd>
-                  </div>
+                <dl className="other-invoice-totals">
+                  <div><dt>Items subtotal</dt><dd>{formatCents(subtotalCents)}</dd></div>
+                  <div><dt>Discount ({discountValid ? discountPercent : '0'}%)</dt><dd>− {formatCents(discountAmountCents)}</dd></div>
+                  <div><dt>Packing charge</dt><dd>{formatCents(safePackingCents)}</dd></div>
+                  <div className="other-invoice-grand-total"><dt>Grand total</dt><dd key={grandTotalCents.toString()}>{formatCents(grandTotalCents)}</dd></div>
                 </dl>
 
-                {!isEditing && <div className="border-t border-slate-100 pt-4">
-                  <h3 className="text-sm font-semibold text-slate-900">Business identity</h3>
+                {!isEditing && <details className="other-invoice-business-details">
+                  <summary>{config?.businessName || 'Business identity'}</summary>
                   {configLoading ? (
-                    <div className="mt-3 space-y-2" aria-label="Loading business identity">
+                    <div className="mt-2 space-y-2" aria-label="Loading business identity">
                       <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
                       <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
                     </div>
@@ -931,22 +906,18 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                       </Button>
                     </div>
                   ) : config ? (
-                    <dl className="mt-3 space-y-2 text-sm">
-                      <div>
-                        <dt className="text-xs text-slate-500">Business</dt>
-                        <dd className="font-medium text-slate-800">{config.businessName}</dd>
-                      </div>
+                    <dl className="other-invoice-business-info">
                       {config.businessAddress && <div><dt className="text-xs text-slate-500">Address</dt><dd className="break-words text-slate-700">{config.businessAddress}</dd></div>}
                       <div><dt className="text-xs text-slate-500">Salesperson</dt><dd className="text-slate-700">{config.salesPersonName || 'Not configured'}</dd></div>
                       {config.businessEmail && <div><dt className="text-xs text-slate-500">Email</dt><dd className="break-words text-slate-700">{config.businessEmail}</dd></div>}
                       {config.businessPhone && <div><dt className="text-xs text-slate-500">Phone</dt><dd className="text-slate-700">{config.businessPhone}</dd></div>}
                     </dl>
                   ) : null}
-                </div>}
+                </details>}
 
-                {!isEditing && <section className="other-invoice-options border-t border-slate-100 pt-4" aria-labelledby="invoice-options-title">
-                  <h3 id="invoice-options-title" className="text-sm font-semibold text-slate-900">Invoice options</h3>
-                  <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+                {!isEditing && <section className="other-invoice-options" aria-labelledby="invoice-options-title">
+                  <h3 id="invoice-options-title">Invoice options</h3>
+                  <label className="other-invoice-bank-checkbox">
                     <input type="checkbox" checked={includeBankDetails} onChange={(event) => setIncludeBankDetails(event.target.checked)} />
                     <span>Include bank details on invoice</span>
                   </label>
@@ -969,17 +940,18 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                   ))}
                 </section>}
 
-                <Button type="submit" className="w-full justify-center" disabled={!canSubmit}>
+                <Button type="submit" className="other-invoice-submit-button" disabled={!canSubmit}>
                   {submitting
                     ? isEditing ? 'Saving invoice...' : 'Creating invoice...'
                     : isEditing ? 'Save changes' : 'Create invoice'}
                 </Button>
-                <p className="text-xs leading-5 text-slate-500">
+                <p className="other-invoice-submit-hint">
                   Prices and item quantities are verified when this invoice is saved.
                 </p>
               </div>
             </section>
-          </aside>
+            </div>
+            </div>
         </fieldset>
       </form>
       }
