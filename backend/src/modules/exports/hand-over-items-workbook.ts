@@ -2,12 +2,31 @@ import ExcelJS from 'exceljs';
 import type { Writable } from 'node:stream';
 import { handOverItemLabel, handOverTotalRow, type HandOverInput, type HandOverReport } from './hand-over-items.js';
 
-const BORDER_COLOR = 'FFD7E2DC';
+const BLACK = 'FF000000';
+const WHITE = 'FFFFFFFF';
+const FONT_NAME = 'Calibri';
 const DATA_BORDER = {
-  top: { style: 'thin' as const, color: { argb: BORDER_COLOR } },
-  left: { style: 'thin' as const, color: { argb: BORDER_COLOR } },
-  bottom: { style: 'thin' as const, color: { argb: BORDER_COLOR } },
-  right: { style: 'thin' as const, color: { argb: BORDER_COLOR } },
+  top: { style: 'thin' as const, color: { argb: BLACK } },
+  left: { style: 'thin' as const, color: { argb: BLACK } },
+  bottom: { style: 'thin' as const, color: { argb: BLACK } },
+  right: { style: 'thin' as const, color: { argb: BLACK } },
+};
+const HEADER_BORDER = {
+  top: { style: 'medium' as const, color: { argb: BLACK } },
+  left: { style: 'medium' as const, color: { argb: BLACK } },
+  bottom: { style: 'medium' as const, color: { argb: BLACK } },
+  right: { style: 'medium' as const, color: { argb: BLACK } },
+};
+const TOTAL_BORDER = {
+  top: { style: 'medium' as const, color: { argb: BLACK } },
+  left: { style: 'thin' as const, color: { argb: BLACK } },
+  bottom: { style: 'thin' as const, color: { argb: BLACK } },
+  right: { style: 'thin' as const, color: { argb: BLACK } },
+};
+const WHITE_FILL = {
+  type: 'pattern' as const,
+  pattern: 'solid' as const,
+  fgColor: { argb: WHITE },
 };
 
 export function configureHandOverWorksheet(
@@ -32,19 +51,20 @@ export function configureHandOverWorksheet(
   sheet.getColumn(2).numFmt = '@';
   sheet.getColumn(3).numFmt = '#,##0.00';
   for (let index = 4; index <= lastColumn; index += 1) {
-    sheet.getColumn(index).numFmt = '#,##0;[Red](#,##0);"—"';
+    sheet.getColumn(index).numFmt = '#,##0;(#,##0);0';
     sheet.getColumn(index).alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
   for (const [rowNumber, value, size] of [
-    [1, businessName || 'KUMARI ENTERPRISE', 17],
-    [2, 'HAND OVER ITEMS', 14],
+    [1, businessName || 'KUMARI ENTERPRISE', 18],
+    [2, 'HAND OVER ITEMS', 15],
     [3, `Company: ${companyName}`, 11],
   ] as const) {
     sheet.mergeCells(rowNumber, 1, rowNumber, lastColumn);
     const cell = sheet.getCell(rowNumber, 1);
     cell.value = value;
-    cell.font = { bold: rowNumber < 3, size, color: { argb: rowNumber === 1 ? 'FF285749' : 'FF263B32' } };
+    cell.font = { name: FONT_NAME, bold: rowNumber < 3, size, color: { argb: BLACK } };
+    cell.fill = WHITE_FILL;
     cell.alignment = { vertical: 'middle' };
     sheet.getRow(rowNumber).height = rowNumber === 1 ? 27 : 23;
   }
@@ -52,17 +72,23 @@ export function configureHandOverWorksheet(
   const headerRowNumber = 5;
   const headerRow = sheet.getRow(headerRowNumber);
   headerRow.values = headers;
-  headerRow.height = 38;
-  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
-  headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF285749' } };
-  headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-  headerRow.eachCell({ includeEmpty: true }, (cell) => { cell.border = DATA_BORDER; });
+  const wrappedHeaderLines = headers.reduce((maximum, header, index) => {
+    const width = sheet.getColumn(index + 1).width ?? 16;
+    return Math.max(maximum, Math.ceil(header.length / width));
+  }, 1);
+  headerRow.height = Math.max(42, wrappedHeaderLines * 18 + 10);
+  headerRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { name: FONT_NAME, bold: true, color: { argb: BLACK }, size: 12 };
+    cell.fill = WHITE_FILL;
+    cell.border = HEADER_BORDER;
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  });
 
   sheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
   return { headers, headerRowNumber, lastColumn };
 }
 
-export function addHandOverDataRow(sheet: ExcelJS.Worksheet, row: HandOverReport['rows'][number], items: HandOverReport['items'], rowIndex: number) {
+export function addHandOverDataRow(sheet: ExcelJS.Worksheet, row: HandOverReport['rows'][number], items: HandOverReport['items']) {
   const excelRow = sheet.addRow([
     row.studentNumber,
     row.barcode ?? '—',
@@ -73,13 +99,12 @@ export function addHandOverDataRow(sheet: ExcelJS.Worksheet, row: HandOverReport
     }),
   ]);
   excelRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
+    cell.font = { name: FONT_NAME, size: 11, color: { argb: BLACK } };
     cell.border = DATA_BORDER;
-    cell.fill = {
-      type: 'pattern', pattern: 'solid',
-      fgColor: { argb: rowIndex % 2 === 0 ? 'FFFFFFFF' : 'FFE8F1F7' },
-    };
-    if (columnNumber <= 2) cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    cell.fill = WHITE_FILL;
+    if (columnNumber <= 2) cell.alignment = { horizontal: 'center', vertical: 'middle' };
     if (columnNumber === 3) cell.alignment = { horizontal: 'right', vertical: 'middle' };
+    if (columnNumber >= 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
   excelRow.height = 21;
   excelRow.commit();
@@ -88,12 +113,12 @@ export function addHandOverDataRow(sheet: ExcelJS.Worksheet, row: HandOverReport
 export function addHandOverTotalRow(sheet: ExcelJS.Worksheet, report: HandOverReport) {
   const total = sheet.addRow(handOverTotalRow(report));
   total.height = 23;
-  total.font = { bold: true, color: { argb: 'FF203B31' } };
-  total.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCCE3D5' } };
-  total.alignment = { vertical: 'middle' };
   total.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
-    cell.border = DATA_BORDER;
+    cell.font = { name: FONT_NAME, bold: true, size: 12, color: { argb: BLACK } };
+    cell.fill = WHITE_FILL;
+    cell.border = TOTAL_BORDER;
     if (columnNumber === 1 || columnNumber === 2) cell.alignment = { horizontal: 'left', vertical: 'middle' };
+    if (columnNumber === 3) cell.alignment = { horizontal: 'right', vertical: 'middle' };
     if (columnNumber >= 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
   });
   // Amount with Packing is intentionally empty in the final row.
@@ -135,8 +160,8 @@ export async function writeHandOverWorkbook(
       column: configured.lastColumn,
     },
   };
-  report.rows.forEach((row, index) => {
-    addHandOverDataRow(sheet as unknown as ExcelJS.Worksheet, row, report.items, index);
+  report.rows.forEach((row) => {
+    addHandOverDataRow(sheet as unknown as ExcelJS.Worksheet, row, report.items);
   });
   addHandOverTotalRow(sheet as unknown as ExcelJS.Worksheet, report);
   sheet.commit();

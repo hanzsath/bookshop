@@ -176,21 +176,76 @@ test('production streaming workbook writer readback verifies values, layout, tex
   assert.equal(result.getCell('E8').value, null);
   assert.equal(result.getCell('A7').value, '002');
   assert.equal(result.getCell('C7').value, 2450);
-  assert.equal(result.getCell('E6').numFmt, '#,##0;[Red](#,##0);"—"');
+  assert.equal(result.getCell('E6').numFmt, '#,##0;(#,##0);0');
   assert.equal(result.getCell('A9').value, 'TOTAL');
   assert.equal(result.getCell('B9').value, '3 Students');
   assert.equal(result.getCell('C9').value, null);
   assert.equal(result.getCell('D9').value, 7);
   assert.equal(result.getCell('E9').value, 5);
-  assert.equal(result.getCell('A9').fill.fgColor?.argb, 'FFCCE3D5');
-  assert.equal(result.getCell('A5').fill.fgColor?.argb, 'FF285749');
+  assert.equal(result.getCell('A1').font.name, 'Calibri');
+  assert.equal(result.getCell('A1').font.size, 18);
+  assert.equal(result.getCell('A1').font.bold, true);
+  assert.equal(result.getCell('A1').font.color?.argb, 'FF000000');
+  assert.equal(result.getCell('A2').font.size, 15);
+  assert.equal(result.getCell('A3').font.size, 11);
+  assert.equal(result.getCell('A1').fill.fgColor?.argb, 'FFFFFFFF');
+  assert.equal(result.getCell('A5').font.size, 12);
+  assert.equal(result.getCell('A5').font.bold, true);
+  assert.equal(result.getCell('A5').font.color?.argb, 'FF000000');
+  assert.equal(result.getCell('A5').alignment.horizontal, 'center');
+  assert.equal(result.getCell('A5').alignment.vertical, 'middle');
+  assert.equal(result.getCell('A5').alignment.wrapText, true);
+  assert.ok((result.getRow(5).height ?? 0) >= 42);
+  assert.equal(result.getCell('A6').font.size, 11);
+  assert.equal(result.getCell('A6').font.color?.argb, 'FF000000');
   assert.equal(result.getCell('A6').fill.fgColor?.argb, 'FFFFFFFF');
-  assert.equal(result.getCell('A7').fill.fgColor?.argb, 'FFE8F1F7');
-  assert.equal(result.getCell('E6').border.left?.style, 'thin');
+  assert.equal(result.getCell('A6').alignment.horizontal, 'center');
+  assert.equal(result.getCell('C6').alignment.horizontal, 'right');
+  assert.equal(result.getCell('D6').alignment.horizontal, 'center');
+  assert.equal(result.getCell('A9').font.size, 12);
+  assert.equal(result.getCell('A9').font.bold, true);
+  assert.equal(result.getCell('A9').fill.fgColor?.argb, 'FFFFFFFF');
+  for (let row = 5; row <= 9; row += 1) {
+    for (let column = 1; column <= 5; column += 1) {
+      const cell = result.getCell(row, column);
+      assert.equal(cell.fill.fgColor?.argb, 'FFFFFFFF', `cell ${row},${column} has a white background`);
+      assert.equal(cell.font.color?.argb, 'FF000000', `cell ${row},${column} has black text`);
+      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+        assert.equal(cell.border[side]?.color?.argb, 'FF000000', `cell ${row},${column} ${side} border is black`);
+        const expectedStyle = row === 5 ? 'medium' : row === 9 && side === 'top' ? 'medium' : 'thin';
+        assert.equal(cell.border[side]?.style, expectedStyle, `cell ${row},${column} ${side} border width`);
+      }
+    }
+  }
+  assert.equal(result.getCell('F5').font, undefined, 'header styling stops at the selected report columns');
+  assert.equal(result.getCell('F5').fill, undefined);
+  assert.equal(result.getCell('F5').border, undefined);
+  assert.equal(result.properties.tabColor, undefined);
   assert.equal(result.getColumn(4).width, 16);
   assert.equal(result.views[0].ySplit, 5);
   assert.equal(result.views[0].xSplit, 3);
   assert.ok(result.autoFilter);
+  assert.equal(result.pageSetup.orientation, 'landscape');
+  assert.equal(result.pageSetup.fitToWidth, 1);
+  assert.equal(result.pageSetup.fitToHeight, 0);
+});
+
+test('long selected item headers wrap and receive enough row height without styling unused columns', async () => {
+  const report = fixture();
+  report.items[0].nameEn = 'A selected item with a deliberately long descriptive name that spans several lines';
+  const chunks: Buffer[] = [];
+  const output = new PassThrough();
+  output.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const outputDone = finished(output);
+  await writeHandOverWorkbook(output, input, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await outputDone;
+  const readBack = new ExcelJS.Workbook();
+  await readBack.xlsx.load(Buffer.concat(chunks));
+  const result = readBack.getWorksheet('Hand Over Items')!;
+  assert.equal(result.getCell('D5').value, 'A selected item with a deliberately long descriptive name that spans several lines');
+  assert.equal(result.getCell('D5').alignment.wrapText, true);
+  assert.ok((result.getRow(5).height ?? 0) > 42);
+  assert.equal(result.getCell('F5').fill, undefined);
 });
 
 test('Sinhala workbook header is Unicode and falls back to English for missing names', async () => {
