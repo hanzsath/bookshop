@@ -106,6 +106,15 @@
 .other-invoice-item-card.is-list > div > p:nth-child(2) { grid-column: 2; grid-row: 1; }
 .other-invoice-item-card.is-list > div > p:nth-child(3) { grid-column: 2; grid-row: 2; }
 .other-invoice-item-card.is-list > div > div { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+.other-invoice-negative-stock-warning {
+  margin: 12px 16px 16px;
+  border: 1px solid var(--color-warning-border, #fcd34d);
+  border-radius: 8px;
+  background: var(--color-warning-soft, #fffbeb);
+  padding: 10px 12px;
+  color: var(--color-warning-text, #92400e);
+  font-size: 13px;
+}
 
 .other-invoice-bank-preview {
   display: grid;

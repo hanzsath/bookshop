@@ -20,6 +20,7 @@ import {
   getOtherInvoiceRevision,
   getOtherInvoiceStockAdjustments,
 } from './edit-rules.js';
+import { applyOtherInvoiceInventoryAdjustment } from './inventory-adjustment.js';
 import {
   OtherInvoiceExcelExportQuerySchema,
   OtherInvoiceBulkExcelQuerySchema,
@@ -382,13 +383,9 @@ async function createInvoiceTransaction(
 
       // Lock existing inventory rows in stable order.
       const inventoryRows = await tx.$queryRaw<
-        Array<{
-          item_id: string;
-          quantity: number;
-          low_stock_threshold: number;
-        }>
+        Array<{ item_id: string }>
       >`
-        SELECT item_id, quantity, low_stock_threshold
+        SELECT item_id
         FROM public.inventory
         WHERE item_id IN (${Prisma.join(itemIds.map((itemId) => Prisma.sql`${itemId}::uuid`))})
         ORDER BY item_id
@@ -401,10 +398,6 @@ async function createInvoiceTransaction(
           409,
         );
       }
-
-      const inventoryById = new Map(
-        inventoryRows.map((row) => [row.item_id, row]),
-      );
 
       const items = await tx.item.findMany({
         where: {
@@ -430,21 +423,6 @@ async function createInvoiceTransaction(
       }
 
       const itemById = new Map(items.map((item) => [item.id, item]));
-
-      // Validate all requested quantities before writing anything.
-      for (const itemId of itemIds) {
-        const requested = quantities.get(itemId)!;
-        const inventory = inventoryById.get(itemId)!;
-
-        if (inventory.quantity < requested) {
-          const item = itemById.get(itemId)!;
-
-          throw new InvoiceError(
-            `Insufficient stock for ${item.sku}. Available: ${inventory.quantity}, requested: ${requested}`,
-            409,
-          );
-        }
-      }
 
       // Calculate all money using Decimal, not floating-point arithmetic.
       const maximumAmount = new Prisma.Decimal('9999999999.99');
@@ -593,40 +571,21 @@ async function createInvoiceTransaction(
 
       // Deduct stock and record movements.
       for (const line of lines) {
-        const deduction = await tx.inventory.updateMany({
-          where: {
-            itemId: line.itemId,
-            quantity: { gte: line.quantity },
-          },
-          data: {
-            quantity: { decrement: line.quantity },
-          },
+        const adjusted = await applyOtherInvoiceInventoryAdjustment(tx, {
+          itemId: line.itemId,
+          quantityDelta: -line.quantity,
+          reason: 'sale',
+          referenceId: invoice.id,
+          createdBy: userId,
+          note: `Others invoice ${invoiceNumber}`,
         });
 
-        if (deduction.count !== 1) {
+        if (!adjusted) {
           throw new InvoiceError(
-            `Stock changed while creating invoice for ${line.skuSnapshot}. Please retry.`,
+            `Inventory record is missing for ${line.skuSnapshot}. No changes were committed.`,
             409,
           );
         }
-
-        await tx.stockMovement.create({
-          data: {
-            itemId: line.itemId,
-            quantityDelta: -line.quantity,
-            reason: 'sale',
-            referenceId: invoice.id,
-            createdBy: userId,
-            note: `Others invoice ${invoiceNumber}`,
-          },
-        });
-
-        const previousInventory = inventoryById.get(line.itemId)!;
-        await syncStockAlert(tx, {
-          itemId: line.itemId,
-          quantity: previousInventory.quantity - line.quantity,
-          lowStockThreshold: previousInventory.low_stock_threshold,
-        });
       }
 
       await tx.auditLog.create({
@@ -751,9 +710,6 @@ async function updateInvoiceTransaction(
         );
       }
 
-      const inventoryById = new Map(
-        lockedInventory.map((row) => [row.item_id, row]),
-      );
       const catalogueItems = await tx.item.findMany({
         where: { id: { in: itemIds } },
         select: {
@@ -839,44 +795,22 @@ async function updateInvoiceTransaction(
 
       const adjustments = getOtherInvoiceStockAdjustments(previous.items, lines);
       for (const adjustment of adjustments) {
-        const inventory = inventoryById.get(adjustment.itemId)!;
-        const updated = adjustment.quantityDelta > 0
-          ? await tx.inventory.updateMany({
-              where: { itemId: adjustment.itemId },
-              data: { quantity: { increment: adjustment.quantityDelta } },
-            })
-          : await tx.inventory.updateMany({
-              where: {
-                itemId: adjustment.itemId,
-                quantity: { gte: -adjustment.quantityDelta },
-              },
-              data: { quantity: { decrement: -adjustment.quantityDelta } },
-            });
+        const item = catalogueById.get(adjustment.itemId);
+        const updated = await applyOtherInvoiceInventoryAdjustment(tx, {
+          itemId: adjustment.itemId,
+          quantityDelta: adjustment.quantityDelta,
+          reason: 'other_invoice_edit',
+          referenceId: id,
+          createdBy: userId,
+          note: `Others invoice ${previous.invoiceNumber} edited`,
+        });
 
-        if (updated.count !== 1) {
-          const item = catalogueById.get(adjustment.itemId);
+        if (!updated) {
           throw new InvoiceError(
-            `Insufficient stock for ${item?.sku ?? 'an invoice item'}. No changes were committed.`,
+            `Inventory record is missing for ${item?.sku ?? 'an invoice item'}. No changes were committed.`,
             409,
           );
         }
-
-        await tx.stockMovement.create({
-          data: {
-            itemId: adjustment.itemId,
-            quantityDelta: adjustment.quantityDelta,
-            reason: 'other_invoice_edit',
-            referenceId: id,
-            createdBy: userId,
-            note: `Others invoice ${previous.invoiceNumber} edited`,
-          },
-        });
-
-        await syncStockAlert(tx, {
-          itemId: adjustment.itemId,
-          quantity: inventory.quantity + adjustment.quantityDelta,
-          lowStockThreshold: inventory.low_stock_threshold,
-        });
       }
 
       const before = {

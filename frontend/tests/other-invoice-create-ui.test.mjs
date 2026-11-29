@@ -28,5 +28,6 @@ test('catalogue view switching is accessible and does not replace invoice select
   assert.match(source, /setCatalogueView\('list'\)/);
   assert.match(source, /window\.localStorage\.setItem\('other-invoice-catalogue-view', catalogueView\)/);
   assert.match(source, /function addItem\(item: OtherInvoiceItemOption\)/);
-  assert.match(source, /stockQuantity === null \|\| item\.stockQuantity < 1/);
+  assert.match(source, /isOtherInvoiceStockUnavailable\(item\.stockQuantity\)/);
+  assert.match(source, /disabled=\{unavailable \|\| atLimit\}/);
 });

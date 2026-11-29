@@ -24,6 +24,11 @@ import type {
   OtherInvoiceItemOption,
 } from '../types/otherInvoice';
 import { compareHandOverItemSku } from './hand-over-items-model';
+import {
+  isOtherInvoiceStockUnavailable,
+  OTHER_INVOICE_MAX_ITEM_QUANTITY,
+  willOtherInvoiceResultInNegativeStock,
+} from './other-invoice-stock';
 
 const MAX_AMOUNT_CENTS = 999999999999n;
 const currency = new Intl.NumberFormat('en-LK', {
@@ -372,6 +377,9 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   const grandTotalCents = subtotalCents - discountAmountCents + safePackingCents;
 
   const selectedLines = Object.values(cart);
+  const willCreateNegativeStock = selectedLines.some((line) =>
+    willOtherInvoiceResultInNegativeStock(line.item.stockQuantity, line.quantity),
+  );
   const orderedItems = useMemo(() => [...items].sort(compareHandOverItemSku), [items]);
   const bankDetailsConfigured = Boolean(
     config?.bankName?.trim() && config.bankAccountHolderName?.trim() && config.bankAccountNumber?.trim(),
@@ -390,15 +398,14 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   }, 0);
 
   function addItem(item: OtherInvoiceItemOption) {
-    if (item.stockQuantity === null || item.stockQuantity < 1) return;
+    if (isOtherInvoiceStockUnavailable(item.stockQuantity)) return;
 
     setCart((current) => {
       const line = current[item.id];
       const snapshotUnitPrice = line?.snapshotUnitPrice ?? originalUnitPricesRef.current[item.id];
       const currentValue = line ? Number(line.quantity) : 0;
       const currentQuantity = Number.isInteger(currentValue) ? currentValue : 0;
-      const maximumQuantity = Math.min(item.stockQuantity!, 1000000);
-      if (currentQuantity >= maximumQuantity) return current;
+      if (currentQuantity >= OTHER_INVOICE_MAX_ITEM_QUANTITY) return current;
 
       return {
         ...current,
@@ -433,13 +440,10 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   function quantityError(line: CartLine): string | null {
     const quantity = Number(line.quantity);
     if (!Number.isInteger(quantity) || quantity < 1) return 'Enter a whole quantity of at least 1.';
-    if (quantity > 1000000) return 'Maximum quantity per item is 1,000,000.';
+    if (quantity > OTHER_INVOICE_MAX_ITEM_QUANTITY) return 'Maximum quantity per item is 1,000,000.';
     if (line.inventoryRefreshError) return line.inventoryRefreshError;
-    if (line.item.stockQuantity === null || line.item.stockQuantity < 1) {
+    if (isOtherInvoiceStockUnavailable(line.item.stockQuantity)) {
       return 'Remove and re-add this item before submitting.';
-    }
-    if (quantity > line.item.stockQuantity) {
-      return 'Enter a lower quantity for this item.';
     }
     return null;
   }
@@ -737,11 +741,11 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                     <div className={`other-invoice-catalogue-grid ${catalogueView === 'list' ? 'is-list' : ''}`}>
                       {orderedItems.map((item) => {
                         const selected = cart[item.id];
-                        const unavailable = item.stockQuantity === null || item.stockQuantity < 1;
+                        const unavailable = isOtherInvoiceStockUnavailable(item.stockQuantity);
+                        const outOfStock = item.stockQuantity === null || item.stockQuantity <= 0;
                         const lowStock = !unavailable && item.lowStockThreshold != null && item.stockQuantity! <= item.lowStockThreshold;
-                        const maximumQuantity = Math.min(item.stockQuantity ?? 0, 1000000);
                         const atLimit = Boolean(
-                          selected && Number(selected.quantity) >= maximumQuantity,
+                          selected && Number(selected.quantity) >= OTHER_INVOICE_MAX_ITEM_QUANTITY,
                         );
 
                         return (
@@ -756,8 +760,8 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                               {item.nameSi && <p className="sinhala mt-0.5 break-words text-xs text-slate-600">{item.nameSi}</p>}
                               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                                 <span className="font-semibold tabular-nums text-slate-800">{formatMoney(item.sellingPrice)}</span>
-                                <span className={`font-medium ${unavailable ? 'text-red-700' : lowStock ? 'text-amber-800' : 'text-emerald-700'}`}>
-                                  {unavailable ? 'Out of stock' : lowStock ? `Low stock · ${item.stockQuantity} available` : `${item.stockQuantity} available`}
+                                <span className={`font-medium ${outOfStock ? 'text-red-700' : lowStock ? 'text-amber-800' : 'text-emerald-700'}`}>
+                                  {outOfStock ? `Out of stock · ${item.stockQuantity ?? '—'} available` : lowStock ? `Low stock · ${item.stockQuantity} available` : `${item.stockQuantity} available`}
                                 </span>
                               </div>
                             </div>
@@ -822,7 +826,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                             type="number"
                             inputMode="numeric"
                             min={1}
-                            max={Math.min(line.item.stockQuantity ?? 1000000, 1000000)}
+                            max={OTHER_INVOICE_MAX_ITEM_QUANTITY}
                             step={1}
                             value={line.quantity}
                             aria-invalid={Boolean(issue)}
@@ -849,6 +853,11 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                   })}
                   </div>
                 </>
+              )}
+              {willCreateNegativeStock && (
+                <p className="other-invoice-negative-stock-warning" role="status">
+                  This invoice will result in negative stock. You can continue creating the invoice.
+                </p>
               )}
             </section>
           </div>

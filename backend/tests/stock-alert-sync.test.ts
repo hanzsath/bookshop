@@ -180,19 +180,22 @@ test('bootstrap schema and incremental migration describe one compatible partial
 
 test('all stock-changing modules retain their existing synchronization call sites', async () => {
   const root = new URL('../src/modules/', import.meta.url);
-  const [sales, edit, voiding, stock, invoices] = await Promise.all([
+  const [sales, edit, voiding, stock, invoices, invoiceInventory] = await Promise.all([
     readFile(new URL('sales/routes.ts', root), 'utf8'),
     readFile(new URL('sales/sale-edit-persistence.ts', root), 'utf8'),
     readFile(new URL('sales/sale-transactions.ts', root), 'utf8'),
     readFile(new URL('stock/routes.ts', root), 'utf8'),
     readFile(new URL('other-invoices/routes.ts', root), 'utf8'),
+    readFile(new URL('other-invoices/inventory-adjustment.ts', root), 'utf8'),
   ]);
 
   assert.match(sales, /recordSaleStockDeduction\(tx[\s\S]*?syncStockAlert\(tx, inv\)/);
   assert.match(edit, /reconcileSaleEditInventory\([\s\S]*?syncStockAlert\(tx, inventory\)/);
   assert.match(voiding, /inventory\.updateMany\([\s\S]*?syncStockAlert\(tx, inventory\)/);
   assert.equal((stock.match(/syncStockAlert\(tx,/g) ?? []).length, 2);
-  assert.equal((invoices.match(/syncStockAlert\(tx,/g) ?? []).length, 3);
+  assert.equal((invoices.match(/applyOtherInvoiceInventoryAdjustment\(tx,/g) ?? []).length, 2);
+  assert.match(invoices, /syncStockAlert\(tx, inventory\)/);
+  assert.match(invoiceInventory, /syncStockAlert\(tx, inventory\)/);
   assert.match(stock, /prisma\.\$transaction\(async \(tx\)/);
   assert.match(invoices, /prisma\.\$transaction\(/);
 });
