@@ -86,6 +86,17 @@ export function isMaintenanceExempt(method: string, path: string): boolean {
   // This is the sole existing n8n endpoint. It is read-only and retains its
   // independent bearer-token authentication inside the route.
   if (verb === 'GET' && routePath === '/automation/stock/daily-report') return true;
+  if (verb === 'GET' && [
+    '/automation/reports/stock',
+    '/automation/reports/stock-distribution',
+    '/automation/reports/stock-additions',
+    '/automation/reports/stock-valuation',
+    '/automation/reports/digest',
+    '/automation/reports/stock/pdf',
+    '/automation/reports/stock-distribution/pdf',
+    '/automation/reports/stock-additions/pdf',
+    '/automation/reports/stock-valuation/pdf',
+  ].includes(routePath)) return true;
   return false;
 }
 

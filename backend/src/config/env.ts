@@ -9,6 +9,11 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   AUTOMATION_API_TOKEN: z.string().min(32).optional(),
+  AUTOMATION_VALUATION_API_TOKEN: z.string().min(32).optional(),
 });
 
-export const env = EnvSchema.parse(process.env);
+export const env = EnvSchema.superRefine((value, context) => {
+  if (value.AUTOMATION_API_TOKEN && value.AUTOMATION_VALUATION_API_TOKEN && value.AUTOMATION_API_TOKEN === value.AUTOMATION_VALUATION_API_TOKEN) {
+    context.addIssue({ code: 'custom', path: ['AUTOMATION_VALUATION_API_TOKEN'], message: 'Valuation token must be separate from the operational token' });
+  }
+}).parse(process.env);

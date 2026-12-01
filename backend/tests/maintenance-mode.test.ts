@@ -144,8 +144,14 @@ test('health, auth, public status and the exact read-only n8n route are exempt o
     ['GET', '/auth/me'], ['GET', '/maintenance/status'],
     ['GET', '/maintenance/settings'], ['PUT', '/maintenance/settings'],
     ['GET', '/automation/stock/daily-report'],
+    ['GET', '/automation/reports/stock'], ['GET', '/automation/reports/stock-distribution'],
+    ['GET', '/automation/reports/stock-additions'], ['GET', '/automation/reports/stock-valuation'],
+    ['GET', '/automation/reports/digest'],
+    ['GET', '/automation/reports/stock/pdf'], ['GET', '/automation/reports/stock-distribution/pdf'],
+    ['GET', '/automation/reports/stock-additions/pdf'], ['GET', '/automation/reports/stock-valuation/pdf'],
   ]) assert.equal(isMaintenanceExempt(method, path), true);
   assert.equal(isMaintenanceExempt('POST', '/automation/stock/daily-report'), false);
+  assert.equal(isMaintenanceExempt('POST', '/automation/reports/stock'), false);
   assert.equal(isMaintenanceExempt('GET', '/automation/other'), false);
   assert.equal(isMaintenanceExempt('POST', '/sales'), false);
 });
