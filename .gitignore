@@ -99,3 +99,6 @@ temp/
 /frontend/dist.failed-*/
 /backend/dist.previous/
 /frontend/dist.previous/
+/backend/.g8-2cd-rollback-*/
+/frontend/dist.predeploy-*/
+/frontend/dist.staging-*/
