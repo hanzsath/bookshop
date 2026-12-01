@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const DashboardPeriodObjectSchema = z.object({
-  range: z.enum(['today', 'this_week', 'this_month', 'custom']).default('this_month'),
+  range: z.enum(['last_3_months', 'today', 'this_week', 'this_month', 'custom']).default('last_3_months'),
   from: z.string().optional(),
   to: z.string().optional(),
 }).strict();
@@ -83,6 +83,14 @@ export function resolveDashboardPeriod(
     const sinceMonday = (weekday + 6) % 7;
     from = addDays(today, -sinceMonday);
     to = addDays(from, 6);
+  } else if (query.range === 'last_3_months') {
+    const currentMonthStart = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+    const firstMonthStart = new Date(currentMonthStart);
+    firstMonthStart.setUTCMonth(firstMonthStart.getUTCMonth() - 2);
+    from = firstMonthStart.toISOString().slice(0, 10);
+    const nextMonthStart = new Date(currentMonthStart);
+    nextMonthStart.setUTCMonth(nextMonthStart.getUTCMonth() + 1);
+    to = addDays(nextMonthStart.toISOString().slice(0, 10), -1);
   } else {
     from = `${today.slice(0, 7)}-01`;
     const nextMonth = new Date(`${from}T00:00:00Z`);
@@ -91,6 +99,7 @@ export function resolveDashboardPeriod(
   }
 
   const labels = {
+    last_3_months: 'Last 3 Months',
     today: 'Today',
     this_week: 'This Week',
     this_month: 'This Month',
@@ -105,4 +114,14 @@ export function resolveDashboardPeriod(
     endExclusive: colomboMidnightUtc(addDays(to, 1)),
     timezone: 'Asia/Colombo',
   };
+}
+
+/** Limit activity queries and completed date series to dates observed as of `now`. */
+export function observedDashboardEnd(
+  period: ResolvedDashboardPeriod,
+  now = new Date(),
+): { to: string; endExclusive: Date } {
+  const today = colomboDate(now);
+  const to = period.to > today ? today : period.to;
+  return { to, endExclusive: colomboMidnightUtc(addDays(to, 1)) };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatDashboardAxisLabel } from './dashboard-formatters';
 
-export type DashboardRange = 'today' | 'this_week' | 'this_month' | 'custom';
+export type DashboardRange = 'last_3_months' | 'today' | 'this_week' | 'this_month' | 'custom';
 
 export function DashboardMetric({ label, value, hint, tone = 'blue', icon }: {
   label: string;
@@ -42,7 +42,7 @@ export function DashboardRangeFilter({ range, from, to, onRange, onFrom, onTo }:
   return <div className="dashboard-filter" aria-label="Dashboard date range">
     <label className="dashboard-range-select"><span className="sr-only">Date range</span>
       <select value={range} onChange={(event) => onRange(event.target.value as DashboardRange)}>
-        <option value="today">Today</option><option value="this_week">This Week</option><option value="this_month">This Month</option><option value="custom">Custom Range</option>
+        <option value="last_3_months">Last 3 Months</option><option value="today">Today</option><option value="this_week">This Week</option><option value="this_month">This Month</option><option value="custom">Custom Range</option>
       </select>
     </label>
     {range === 'custom' && <div className="dashboard-custom-dates">

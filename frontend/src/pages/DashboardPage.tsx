@@ -74,7 +74,7 @@ function colomboToday(): string {
 }
 
 function useDashboardPeriod(): [PeriodState, (next: Partial<PeriodState>) => void] {
-  const [period, setPeriod] = useState<PeriodState>(() => ({ range: 'this_month', from: '', to: colomboToday() }));
+  const [period, setPeriod] = useState<PeriodState>(() => ({ range: 'last_3_months', from: '', to: colomboToday() }));
   return [period, (next) => setPeriod((current) => ({ ...current, ...next }))];
 }
 

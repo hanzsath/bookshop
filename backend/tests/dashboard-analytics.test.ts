@@ -1,7 +1,40 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { DashboardPeriodSchema, resolveDashboardPeriod } from '../src/modules/dashboard/dashboard-period.js';
+import { DashboardPeriodSchema, observedDashboardEnd, resolveDashboardPeriod } from '../src/modules/dashboard/dashboard-period.js';
+
+test('Last 3 Months defaults and spans the current plus previous two Colombo calendar months', () => {
+  assert.equal(DashboardPeriodSchema.parse({}).range, 'last_3_months');
+
+  const december = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'last_3_months' }), new Date('2026-11-30T18:30:00.000Z'));
+  assert.equal(december.label, 'Last 3 Months');
+  assert.equal(december.from, '2026-10-01');
+  assert.equal(december.to, '2026-12-31');
+  assert.equal(december.startInclusive.toISOString(), '2026-09-30T18:30:00.000Z');
+  assert.equal(december.endExclusive.toISOString(), '2026-12-31T18:30:00.000Z');
+
+  const january = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'last_3_months' }), new Date('2027-01-15T00:00:00.000Z'));
+  assert.equal(january.from, '2026-11-01');
+  assert.equal(january.to, '2027-01-31');
+
+  const february = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'last_3_months' }), new Date('2027-02-10T00:00:00.000Z'));
+  assert.equal(february.from, '2026-12-01');
+  assert.equal(february.to, '2027-02-28');
+  const leapFebruary = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'last_3_months' }), new Date('2028-02-10T00:00:00.000Z'));
+  assert.equal(leapFebruary.to, '2028-02-29');
+});
+
+test('future dates are not included as completed activity or chart zeroes', () => {
+  const period = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'last_3_months' }), new Date('2026-11-30T18:30:00.000Z'));
+  const observed = observedDashboardEnd(period, new Date('2026-11-30T18:30:00.000Z'));
+  assert.equal(period.to, '2026-12-31');
+  assert.equal(observed.to, '2026-12-01');
+  assert.equal(observed.endExclusive.toISOString(), '2026-12-01T18:30:00.000Z');
+
+  const futureCustom = resolveDashboardPeriod(DashboardPeriodSchema.parse({ range: 'custom', from: '2026-12-10', to: '2026-12-20' }), new Date('2026-11-30T18:30:00.000Z'));
+  const clipped = observedDashboardEnd(futureCustom, new Date('2026-11-30T18:30:00.000Z'));
+  assert.equal(clipped.to, '2026-12-01');
+});
 
 test('Today uses Asia/Colombo calendar boundaries, including UTC date rollover', () => {
   const query = DashboardPeriodSchema.parse({ range: 'today' });
@@ -51,6 +84,10 @@ test('dashboard contracts separate operational and financial access at the backe
   assert.match(service, /s\.voided_at/);
   assert.match(service, /'Unknown \/ Legacy'/);
   assert.doesNotMatch(service, /s\.created_at/);
+  assert.match(service, /observedDashboardEnd\(period, now\)/);
+  assert.match(service, /registeredStudents: students/);
+  assert.match(service, /companies,/);
+  assert.match(service, /inventoryAttention,/);
   assert.match(salePersistence, /data: input\.sale/);
   assert.doesNotMatch(salePersistence.slice(salePersistence.indexOf('await tx.sale.update'), salePersistence.indexOf('await tx.saleItem.createMany')), /createdBy|completedAt/);
 });

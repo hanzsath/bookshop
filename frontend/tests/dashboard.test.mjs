@@ -11,6 +11,30 @@ test('dashboard renders separate operational and superadmin experiences', async 
   assert.match(page, /selectedUserId \? \{ dailyUserId: selectedUserId \}/);
 });
 
+test('Last 3 Months is the fresh Dashboard default and preserves explicit filter selection on refresh', async () => {
+  const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
+  const components = await readFile(new URL('../src/components/DashboardAnalytics.tsx', import.meta.url), 'utf8');
+  assert.match(page, /useState<PeriodState>\(\(\) => \(\{ range: 'last_3_months'/);
+  assert.match(page, /new URLSearchParams\(\{ range: period\.range/);
+  assert.match(page, /refresh=\{\(\) => setRefresh\(\(n\) => n \+ 1\)\}/);
+  assert.match(components, /<option value="last_3_months">Last 3 Months<\/option>/);
+  assert.match(components, /<option value="today">Today<\/option>/);
+  assert.match(components, /<option value="this_week">This Week<\/option>/);
+  assert.match(components, /<option value="this_month">This Month<\/option>/);
+  assert.match(components, /<option value="custom">Custom Range<\/option>/);
+  assert.match(page, /range: 'last_3_months', from: '', to: colomboToday\(\)/);
+});
+
+test('three-month daily charts use adaptive labels and leave future dates to the backend cutoff', async () => {
+  const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
+  const charts = await readFile(new URL('../src/components/DashboardAnalytics.tsx', import.meta.url), 'utf8');
+  assert.match(charts, /labels\.length <= 8[\s\S]*index % Math\.ceil\(labels\.length \/ 7\)/);
+  assert.match(page, /dailyTrend/);
+  const analytics = await readFile(new URL('../../backend/src/modules/dashboard/analytics.ts', import.meta.url), 'utf8');
+  assert.match(analytics, /dailyTrend: completeDailySeries\(daily, period\.from, observed\.to\)/);
+  assert.match(analytics, /weeklyTrend: completeWeeklySeries\(weekly, period\.from, observed\.to\)/);
+});
+
 test('operational dashboard does not render revenue or invoice monetary values', async () => {
   const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
   const operational = page.slice(page.indexOf('function OperationalDashboard()'), page.indexOf('function SuperadminDashboard()'));

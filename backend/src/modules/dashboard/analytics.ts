@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { checkGlobalPermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
-import { resolveDashboardPeriod, type DashboardPeriodQuery } from './dashboard-period.js';
+import { observedDashboardEnd, resolveDashboardPeriod, type DashboardPeriodQuery } from './dashboard-period.js';
 
 type CountRow = { count: number; students: number };
 type HourRow = { hour: number; salesCount: number };
@@ -71,50 +71,53 @@ export async function getOperationalDashboard(
   now = new Date(),
 ) {
   const period = resolveDashboardPeriod(query, now);
+  const observed = observedDashboardEnd(period, now);
   const scoped = companyFilter(companyIds);
   const currentDay = resolveDashboardPeriod({ range: 'today' }, now);
   const currentWeek = resolveDashboardPeriod({ range: 'this_week' }, now);
+  const observedDay = observedDashboardEnd(currentDay, now);
+  const observedWeek = observedDashboardEnd(currentWeek, now);
   const [companyAggregate, personalPeriod, today, week, hourly, weekly, firstLast, recent, canViewInventory] = await Promise.all([
     prisma.$queryRaw<CountRow[]>(Prisma.sql`
       SELECT COUNT(*)::int AS count, COUNT(DISTINCT s.student_id)::int AS students
       FROM sales s WHERE s.status = 'completed'
-        ${dateFilter(period.startInclusive, period.endExclusive)} ${scoped}
+        ${dateFilter(period.startInclusive, observed.endExclusive)} ${scoped}
     `),
     prisma.$queryRaw<CountRow[]>(Prisma.sql`
       SELECT COUNT(*)::int AS count, COUNT(DISTINCT s.student_id)::int AS students
       FROM sales s WHERE s.status = 'completed' AND s.created_by = ${user.id}::uuid
-        ${dateFilter(period.startInclusive, period.endExclusive)} ${scoped}
+        ${dateFilter(period.startInclusive, observed.endExclusive)} ${scoped}
     `),
     prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
       SELECT COUNT(*)::int AS count FROM sales s WHERE s.status = 'completed'
-        AND s.created_by = ${user.id}::uuid ${dateFilter(currentDay.startInclusive, currentDay.endExclusive)} ${scoped}
+        AND s.created_by = ${user.id}::uuid ${dateFilter(currentDay.startInclusive, observedDay.endExclusive)} ${scoped}
     `),
     prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
       SELECT COUNT(*)::int AS count FROM sales s WHERE s.status = 'completed'
-        AND s.created_by = ${user.id}::uuid ${dateFilter(currentWeek.startInclusive, currentWeek.endExclusive)} ${scoped}
+        AND s.created_by = ${user.id}::uuid ${dateFilter(currentWeek.startInclusive, observedWeek.endExclusive)} ${scoped}
     `),
     prisma.$queryRaw<HourRow[]>(Prisma.sql`
       SELECT EXTRACT(HOUR FROM s.completed_at AT TIME ZONE 'Asia/Colombo')::int AS hour,
         COUNT(*)::int AS "salesCount"
       FROM sales s WHERE s.status = 'completed' AND s.created_by = ${user.id}::uuid
-        ${dateFilter(period.startInclusive, period.endExclusive)} ${scoped}
+        ${dateFilter(period.startInclusive, observed.endExclusive)} ${scoped}
       GROUP BY 1 ORDER BY 1
     `),
     prisma.$queryRaw<DateRow[]>(Prisma.sql`
       SELECT TO_CHAR((s.completed_at AT TIME ZONE 'Asia/Colombo')::date, 'YYYY-MM-DD') AS date,
         COUNT(*)::int AS "salesCount"
       FROM sales s WHERE s.status = 'completed' AND s.created_by = ${user.id}::uuid
-        ${dateFilter(currentWeek.startInclusive, currentWeek.endExclusive)} ${scoped}
+        ${dateFilter(currentWeek.startInclusive, observedWeek.endExclusive)} ${scoped}
       GROUP BY 1 ORDER BY 1
     `),
     prisma.$queryRaw<Array<{ first: Date | null; last: Date | null; hours: number }>>(Prisma.sql`
       SELECT MIN(s.completed_at) AS first, MAX(s.completed_at) AS last,
         COUNT(DISTINCT DATE_TRUNC('hour', s.completed_at AT TIME ZONE 'Asia/Colombo'))::int AS hours
       FROM sales s WHERE s.status = 'completed' AND s.created_by = ${user.id}::uuid
-        ${dateFilter(period.startInclusive, period.endExclusive)} ${scoped}
+        ${dateFilter(period.startInclusive, observed.endExclusive)} ${scoped}
     `),
     prisma.sale.findMany({
-      where: { status: 'completed', completedAt: { gte: period.startInclusive, lt: period.endExclusive }, companyId: { in: companyIds } },
+      where: { status: 'completed', completedAt: { gte: period.startInclusive, lt: observed.endExclusive }, companyId: { in: companyIds } },
       orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
       take: 8,
       select: {
@@ -139,7 +142,7 @@ export async function getOperationalDashboard(
       completedSalesInPeriod: personalPeriod[0]?.count ?? 0,
       uniqueStudentsServedInPeriod: personalPeriod[0]?.students ?? 0,
       hourlyActivity: Array.from({ length: 24 }, (_, hour) => ({ hour, salesCount: hourly.find((row) => row.hour === hour)?.salesCount ?? 0 })),
-      mondayToSunday: completeDailySeries(weekly, currentWeek.from, currentWeek.to),
+      mondayToSunday: completeDailySeries(weekly, currentWeek.from, observedWeek.to),
       firstSaleAt: firstLast[0]?.first?.toISOString() ?? null,
       lastSaleAt: firstLast[0]?.last?.toISOString() ?? null,
       distinctSalesHours: firstLast[0]?.hours ?? 0,
@@ -167,8 +170,9 @@ export async function getSuperadminDashboard(
   now = new Date(),
 ) {
   const period = resolveDashboardPeriod(query, now);
-  const periodFilterSql = dateFilter(period.startInclusive, period.endExclusive);
-  const voidDateFilter = dateFilter(period.startInclusive, period.endExclusive, 's.voided_at');
+  const observed = observedDashboardEnd(period, now);
+  const periodFilterSql = dateFilter(period.startInclusive, observed.endExclusive);
+  const voidDateFilter = dateFilter(period.startInclusive, observed.endExclusive, 's.voided_at');
   const [sales, voids, students, served, sellers, companies, hourly, daily, weekly, byUser, byCompany, dailyUserActivity, inventoryAttention] = await Promise.all([
     prisma.$queryRaw<Array<{ count: number; revenue: number }>>(Prisma.sql`
       SELECT COUNT(*)::int AS count, COALESCE(SUM(s.grand_total), 0)::float8 AS revenue
@@ -217,7 +221,7 @@ export async function getSuperadminDashboard(
       SELECT c.id::text AS "companyId", c.name AS "companyName", COUNT(s.id)::int AS "salesCount",
         COALESCE(SUM(s.grand_total), 0)::float8 AS revenue
       FROM companies c LEFT JOIN sales s ON s.company_id = c.id AND s.status = 'completed'
-        AND s.completed_at >= ${period.startInclusive} AND s.completed_at < ${period.endExclusive}
+        AND s.completed_at >= ${period.startInclusive} AND s.completed_at < ${observed.endExclusive}
       GROUP BY c.id, c.name ORDER BY revenue DESC, c.name COLLATE "C" ASC
       LIMIT ${MAX_PERFORMANCE_COMPANIES + 1} OFFSET ${companyOffset}
     `),
@@ -253,12 +257,12 @@ export async function getSuperadminDashboard(
       inventoryAttention,
     },
     hourlyActivity: Array.from({ length: 24 }, (_, hour) => ({ hour, salesCount: hourly.find((row) => row.hour === hour)?.salesCount ?? 0 })),
-    dailyTrend: completeDailySeries(daily, period.from, period.to),
-    weeklyTrend: completeWeeklySeries(weekly, period.from, period.to),
+    dailyTrend: completeDailySeries(daily, period.from, observed.to),
+    weeklyTrend: completeWeeklySeries(weekly, period.from, observed.to),
     userPerformance: performanceRows,
     userPerformanceHasMore: byUser.length > MAX_PERFORMANCE_SELLERS,
     selectedUserDailyActivity: dailyUserId
-      ? completeDailySeries(dailyUserActivity, period.from, period.to)
+      ? completeDailySeries(dailyUserActivity, period.from, observed.to)
       : null,
     companyPerformance: byCompany.slice(0, MAX_PERFORMANCE_COMPANIES),
     companyPerformanceHasMore: byCompany.length > MAX_PERFORMANCE_COMPANIES,
