@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { api } from './api';
 import { getServiceAvailability, isExpectedMaintenanceApiError } from './maintenance';
 import { useToast } from '../components/ui/Toast';
@@ -18,7 +18,9 @@ interface CompanyCtx {
   companies: Company[];
   active: Company | null;
   loading: boolean;
-  setActive: (id: string) => void;
+  activeRevision: number;
+  setActive: (id: string) => number;
+  registerActiveCompanyChangeGuard: (guard: (next: Company) => boolean) => () => void;
   reload: () => Promise<void>;
 }
 
@@ -33,8 +35,10 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
     () => localStorage.getItem(STORAGE_KEY)
   );
   const [loading, setLoading] = useState(true);
+  const [activeRevision, setActiveRevision] = useState(0);
   const maintenanceBlocked = useRef(false);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
+  const companyChangeGuards = useRef(new Set<(next: Company) => boolean>());
 
   async function reload() {
     try {
@@ -104,15 +108,29 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('bookshop:maintenance-status', onAvailability);
   }, [user?.role]);
 
-  function setActive(id: string) {
+  const setActive = useCallback((id: string) => {
+    if (id === activeId) return activeRevision;
+    const next = companies.find((company) => company.id === id && company.isActive);
+    if (!next) return activeRevision;
+    for (const guard of companyChangeGuards.current) {
+      if (!guard(next)) return activeRevision;
+    }
     setActiveId(id);
     localStorage.setItem(STORAGE_KEY, id);
-  }
+    const nextRevision = activeRevision + 1;
+    setActiveRevision(nextRevision);
+    return nextRevision;
+  }, [activeId, activeRevision, companies]);
+
+  const registerActiveCompanyChangeGuard = useCallback((guard: (next: Company) => boolean) => {
+    companyChangeGuards.current.add(guard);
+    return () => { companyChangeGuards.current.delete(guard); };
+  }, []);
 
   const active = companies.find((c) => c.id === activeId) ?? null;
 
   return (
-    <Ctx.Provider value={{ companies, active, loading, setActive, reload }}>
+    <Ctx.Provider value={{ companies, active, loading, activeRevision, setActive, registerActiveCompanyChangeGuard, reload }}>
       {children}
     </Ctx.Provider>
   );

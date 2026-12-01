@@ -1,10 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { selectStudentLookupMatch } from '../lib/student-lookup';
 import './NewSalePage.css';
 import { DEFAULT_ITEM_COLOR, getItemTextColor } from '../lib/item-colors';
 import { useCompany } from '../lib/company';
+import { useAuth } from '../lib/auth';
+import BillingCompanyConfirmationModal from '../components/BillingCompanyConfirmationModal';
+import {
+  isBillingCompanyConfirmationCurrent,
+  isEligibleBillingCompany,
+  type BillingCompanyConfirmation,
+} from '../lib/billing-company-confirmation';
 import { companyColor, initials } from '../lib/companyColor';
 import { getStudentDisplayName } from '../lib/student-name';
 import { defaultStudentMode, resolveStudentModeForCompany, type StudentMode } from '../lib/sale-student-mode';
@@ -78,7 +85,89 @@ function getCreateError(reason: unknown): string {
 }
 
 export default function NewSalePage() {
-  const { active, loading } = useCompany();
+  const navigate = useNavigate();
+  const { companies, active, loading, activeRevision, setActive } = useCompany();
+  const { user } = useAuth();
+  const eligibleCompanies = useMemo(() => companies.filter(isEligibleBillingCompany), [companies]);
+  const authorizationKey = eligibleCompanies.map((company) => company.id).sort().join('|');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(() =>
+    active && eligibleCompanies.some((company) => company.id === active.id) ? active.id : null,
+  );
+  const [confirmation, setConfirmation] = useState<BillingCompanyConfirmation | null>(null);
+  const [pendingCompanyId, setPendingCompanyId] = useState<string | null>(null);
+  const [switchingCompany, setSwitchingCompany] = useState(false);
+  const confirmingRef = useRef(false);
+
+  useEffect(() => {
+    const activeIsEligible = active && eligibleCompanies.some((company) => company.id === active.id);
+    const pendingSelectionIsConfirmed = Boolean(
+      pendingCompanyId && active?.id === pendingCompanyId &&
+      eligibleCompanies.some((company) => company.id === pendingCompanyId),
+    );
+
+    setSelectedCompanyId(activeIsEligible ? active.id : null);
+    if (pendingSelectionIsConfirmed && active && user?.id) {
+      setConfirmation({ companyId: active.id, userId: user.id, activeRevision });
+    } else {
+      setConfirmation(null);
+    }
+    setPendingCompanyId(null);
+    setSwitchingCompany(false);
+    confirmingRef.current = false;
+  }, [active?.id, activeRevision, authorizationKey, user?.id]);
+
+  const isConfirmed = isBillingCompanyConfirmationCurrent({
+    confirmation,
+    userId: user?.id,
+    activeCompanyId: active?.id,
+    activeRevision,
+    eligibleCompanies,
+  });
+
+  function continueWithSelectedCompany() {
+    if (confirmingRef.current || loading || !user?.id) return;
+    const selected = eligibleCompanies.find((company) => company.id === selectedCompanyId);
+    if (!selected) return;
+    confirmingRef.current = true;
+
+    if (selected.id === active?.id) {
+      setConfirmation({ companyId: selected.id, userId: user.id, activeRevision });
+      confirmingRef.current = false;
+      return;
+    }
+
+    setSwitchingCompany(true);
+    setPendingCompanyId(selected.id);
+    const revision = setActive(selected.id);
+    if (revision === activeRevision) {
+      setPendingCompanyId(null);
+      setSwitchingCompany(false);
+      confirmingRef.current = false;
+    }
+  }
+
+  return (
+    <>
+      {isConfirmed && <NewSaleBillingForm />}
+      <BillingCompanyConfirmationModal
+        open={!isConfirmed}
+        companies={eligibleCompanies}
+        active={active}
+        selectedCompanyId={selectedCompanyId}
+        loading={loading}
+        switching={switchingCompany}
+        onSelect={(companyId) => {
+          if (eligibleCompanies.some((company) => company.id === companyId)) setSelectedCompanyId(companyId);
+        }}
+        onContinue={continueWithSelectedCompany}
+        onCancel={() => navigate('/sales', { replace: true })}
+      />
+    </>
+  );
+}
+
+function NewSaleBillingForm() {
+  const { active, loading, registerActiveCompanyChangeGuard } = useCompany();
   const canRegisterStudent = active?.permissions?.includes('students:edit') ?? false;
   const toast = useToast();
 
@@ -146,6 +235,37 @@ export default function NewSalePage() {
   const [studentAttempted, setStudentAttempted] = useState(false);
 
   const [packingCharge, setPackingCharge] = useState('0.00');
+  const [packingChargeTouched, setPackingChargeTouched] = useState(false);
+
+  const defaultPackingCharge = active?.packingChargeEnabled && active.packingCharge != null
+    ? formatCents(parseMoneyToCents(active.packingCharge))
+    : '0.00';
+  const hasUnfinishedSale = Object.keys(lines).length > 0 ||
+    Object.keys(selectedItemSnapshots).length > 0 ||
+    Boolean(newStudent.studentNumber.trim() || newStudent.barcode.trim() || existingSearch.trim() || existingSelected) ||
+    packingChargeTouched;
+  const unfinishedSaleRef = useRef(false);
+  unfinishedSaleRef.current = hasUnfinishedSale;
+  const saleBusyRef = useRef(false);
+  saleBusyRef.current = busy;
+
+  useLayoutEffect(() => registerActiveCompanyChangeGuard((nextCompany) => {
+    if (nextCompany.id === active?.id) return true;
+    if (saleBusyRef.current) {
+      setErr('Wait for the invoice operation to finish before switching companies.');
+      return false;
+    }
+    if (!unfinishedSaleRef.current) return true;
+    return window.confirm('This sale has unsaved changes. Discard them and switch companies?');
+  }), [active?.id, registerActiveCompanyChangeGuard]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (studentSearchRef.current) studentSearchRef.current.focus();
+      else document.getElementById('student-number')?.focus();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!createdSale) return;
@@ -325,6 +445,7 @@ export default function NewSalePage() {
         : '0.00';
 
     setPackingCharge(defaultPacking);
+    setPackingChargeTouched(false);
   }, [
     active?.id,
     loading,
@@ -608,6 +729,7 @@ export default function NewSalePage() {
         ? formatCents(parseMoneyToCents(active.packingCharge))
         : '0.00',
     );
+    setPackingChargeTouched(false);
 
     setExistingSelected(null);
     setExistingSearch('');
@@ -1057,6 +1179,7 @@ export default function NewSalePage() {
 
                   <input
                     id="student-number"
+                    ref={studentSearchRef}
                     className={`form-input ${studentAttempted && !newStudent.studentNumber.trim() ? 'error' : ''}`}
                     aria-invalid={studentAttempted && !newStudent.studentNumber.trim()}
                     aria-describedby={studentAttempted && !newStudent.studentNumber.trim() ? 'student-number-error' : undefined}
@@ -1616,6 +1739,7 @@ export default function NewSalePage() {
                         value={packingCharge}
                         onChange={(event) => {
                           setPackingCharge(event.target.value);
+                          setPackingChargeTouched(true);
                           setErr(null);
                         }}
                         disabled={busy}

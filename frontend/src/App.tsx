@@ -68,7 +68,13 @@ function CompanyPermissionOnly({ permission, children }: {
   permission: 'students:edit' | 'sales:create';
   children: React.ReactNode;
 }) {
-  const { active } = useCompany();
+  const { active, companies, loading } = useCompany();
+  if (permission === 'sales:create') {
+    if (!loading && !companies.some((company) => company.isActive && company.permissions?.includes(permission))) {
+      return <Navigate to="/" replace />;
+    }
+    return <>{children}</>;
+  }
   if (active && !active.permissions?.includes(permission)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
