@@ -8,6 +8,7 @@ import { authorize, authorizeAnyCompany } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { manualStockDecreaseMutation } from './manual-stock-rules.js';
+import { calculateStockInResult } from './stock-in-rules.js';
 import { createStockAdditionPdfHandler } from './stock-addition-report.js';
 
 const router = Router();
@@ -75,7 +76,7 @@ const MovementSchema = z.union([
     expectedQuantity: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }).strict(),
   MovementFields.extend({
-    quantityDelta: z.coerce.number().int().min(-2_147_483_647).max(2_147_483_647).refine((v) => v !== 0, {
+    quantityDelta: z.number().int().min(-2_147_483_647).max(2_147_483_647).refine((v) => v !== 0, {
       message: 'Quantity cannot be zero',
     }),
   }).strict(),
@@ -114,14 +115,20 @@ router.post(
         inv = await tx.inventory.update({ where: { itemId }, data: { quantity: input.quantity } });
       } else if (input.quantityDelta > 0) {
         quantityDelta = input.quantityDelta;
-        inv = await tx.inventory.upsert({
+        // Upsert with a no-op update obtains the row lock. The range check and
+        // increment then happen against that locked value within this transaction.
+        const current = await tx.inventory.upsert({
           where: { itemId },
-          create: {
-            itemId,
-            quantity: quantityDelta,
-            lowStockThreshold: 10,
-          },
-          update: { quantity: { increment: quantityDelta } },
+          create: { itemId, quantity: 0, lowStockThreshold: 10 },
+          update: { quantity: { increment: 0 } },
+        });
+        const resultingQuantity = calculateStockInResult(current.quantity, quantityDelta);
+        if (resultingQuantity === null) {
+          throw Object.assign(new Error('Stock increase exceeds the supported inventory range.'), { status: 400 });
+        }
+        inv = await tx.inventory.update({
+          where: { itemId },
+          data: { quantity: { increment: quantityDelta } },
         });
       } else {
         quantityDelta = input.quantityDelta;

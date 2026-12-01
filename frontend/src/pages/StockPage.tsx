@@ -22,6 +22,7 @@ import {
   IconDownload,
 } from '../components/icons';
 import Button from '../components/ui/Button';
+import { isSupportedStockInResult } from '../lib/stock-in-rules';
 
 interface StockItem {
   id: string;
@@ -372,7 +373,10 @@ export default function StockPage() {
       return;
     }
 
-    if (!Number.isSafeInteger(current + delta) || current + delta < 0 || current + delta > MAX_STOCK_QUANTITY) {
+    const resultingQuantityIsSupported = direction === 'in'
+      ? isSupportedStockInResult(current, quantity)
+      : Number.isSafeInteger(current + delta) && current + delta >= 0 && current + delta <= MAX_STOCK_QUANTITY;
+    if (!resultingQuantityIsSupported) {
       setAdjustError('The resulting stock quantity is outside the supported range.');
       return;
     }
@@ -1028,6 +1032,13 @@ export default function StockPage() {
                   Confirm the stock decrease to <strong className="tabular-nums">{previewQuantity.toLocaleString()}</strong> units.
                 </span>
               </label>
+            )}
+
+            {adjust.direction === 'in' && previewQuantity < 0 && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                <IconWarning size={17} className="mt-0.5 shrink-0" />
+                <span>Stock will remain negative after this adjustment.</span>
+              </div>
             )}
 
             {adjustError && (
