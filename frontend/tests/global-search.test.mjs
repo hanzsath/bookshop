@@ -29,8 +29,8 @@ test('invoice suggestions show identifier labels and never render student names'
 
 test('search remains debounced, bounded, and ignores stale responses', async () => {
   const source = await readFile(new URL('../src/components/GlobalSearch.tsx', import.meta.url), 'utf8');
-  assert.match(source, /limit:\s*'8'/);
-  assert.match(source, /}, 220\)/);
+  assert.match(source, /limit:\s*isViewer\s*\?\s*'10'\s*:\s*'8'/);
+  assert.match(source, /submitImmediatelyRef\.current\s*\?\s*0\s*:\s*220\)/);
   assert.match(source, /requestId !== requestIdRef\.current/);
   assert.match(source, /clearTimeout\(timer\)/);
   assert.match(source, /params\.set\('companyId', active\.id\)/);

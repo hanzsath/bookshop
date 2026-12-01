@@ -84,6 +84,23 @@ test('authentication accepts a valid session and preserves the request identity 
   });
 });
 
+test('a request authenticated by the Viewer boundary is not looked up twice by the mounted router', async () => {
+  let lookups = 0;
+  const middleware = createAuthenticate(async () => {
+    lookups += 1;
+    return {
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { id: 'viewer-id', username: 'viewer', displayName: 'Viewer', isActive: true, role: { name: 'viewer' } },
+    };
+  });
+  const req = makeRequest();
+  const res = makeResponse();
+  await middleware(req, res.response as never, () => undefined);
+  await middleware(req, res.response as never, () => undefined);
+  assert.equal(lookups, 1);
+  assert.equal(req.user?.role, 'viewer');
+});
+
 test('authentication rejects invalid or revoked sessions with no matching database record', async () => {
   const middleware = createAuthenticate(async () => null);
   const req = makeRequest();

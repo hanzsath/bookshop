@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from './authenticate.js';
 import { prisma } from '../config/database.js';
+import { viewerCompanyPermissionAllowed, viewerGlobalPermissionAllowed } from './viewer-access.js';
 import {
   evaluateAnyCompanyPermission,
   evaluateGlobalPermission,
@@ -66,6 +67,7 @@ export async function checkAnyLegacyCompanyPermission(
   },
 ): Promise<boolean> {
   if (!COMPANY_SCOPED_PERMISSIONS.has(permission)) return false;
+  if (role === 'viewer' && !viewerCompanyPermissionAllowed(permission)) return false;
   if (role === 'superadmin') return true;
 
   const memberships = await findMembershipEffects(userId, permission);
@@ -82,6 +84,9 @@ export async function checkGlobalPermission(
   role: string,
   permission: string,
 ): Promise<PermissionDecision> {
+  if (role === 'viewer' && !viewerGlobalPermissionAllowed(permission)) {
+    return { allowed: false, reason: 'default-deny' };
+  }
   if (isPermissionEvaluatorEnabled()) {
     return evaluateGlobalPermission(userId, permission);
   }

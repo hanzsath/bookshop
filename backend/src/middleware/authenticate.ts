@@ -61,7 +61,12 @@ export function createSessionLookup(
 export function createAuthenticate(
   findSession: (tokenHash: string) => Promise<SessionRecord | null>,
 ) {
+  const authenticatedRequests = new WeakSet<Request>();
   return async function authenticateWithLookup(req: AuthRequest, res: Response, next: NextFunction) {
+    if (authenticatedRequests.has(req)) {
+      next();
+      return;
+    }
     try {
       const token = req.cookies?.session_token;
       if (!token) return res.status(401).json({ error: 'Not authenticated' });
@@ -79,6 +84,7 @@ export function createAuthenticate(
         displayName: session.user.displayName,
         role: session.user.role.name,
       };
+      authenticatedRequests.add(req);
       return next();
     } catch (error) {
       return next(error);

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import {
   IconChevronRight,
   IconDownload,
@@ -125,6 +126,7 @@ function Detail({
 }
 
 export default function BillPage() {
+  const { user } = useAuth();
   const { id } = useParams();
   const toast = useToast();
 
@@ -359,7 +361,7 @@ export default function BillPage() {
             Edit Sale
           </Link>
         )}
-        <button
+        {user?.role !== 'viewer' && <button
           type="button"
           onClick={handleExport}
           disabled={exporting}
@@ -367,7 +369,7 @@ export default function BillPage() {
         >
           <IconDownload size={15} />
           {exporting ? 'Exporting…' : 'Export PDF'}
-        </button>
+        </button>}
       </footer>
     </div>
   );

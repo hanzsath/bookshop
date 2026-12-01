@@ -115,7 +115,7 @@ function makeSource(overrides: Partial<PermissionDataSource> = {}) {
   };
 }
 
-test('global decisions match the existing static role map for all roles and permissions', async () => {
+test('global role decisions match the role map except Viewer is capped to no global grants', async () => {
   const fixture = makeSource();
   const evaluator = createPermissionEvaluator(fixture.source);
   const roles = ['superadmin', 'admin', 'user', 'viewer'];
@@ -127,7 +127,7 @@ test('global decisions match the existing static role map for all roles and perm
       if (companyPermissions.has(permission) || permission === 'users:manage') continue;
       if (allowedRoles.includes(role)) fixture.grantRole(roleId, permission);
       const actual = await evaluator.evaluateGlobal(userId, permission);
-      assert.equal(actual.allowed, allowedRoles.includes(role), `${role} ${permission}`);
+      assert.equal(actual.allowed, role === 'viewer' ? false : allowedRoles.includes(role), `${role} ${permission}`);
     }
   }
 });
@@ -142,10 +142,10 @@ test('items:view is granted to all default roles while items:edit stays limited 
     if (PERMISSIONS['items:view'].includes(role)) fixture.grantRole(roleId, 'items:view');
     if (PERMISSIONS['items:edit'].includes(role)) fixture.grantRole(roleId, 'items:edit');
 
-    assert.equal((await evaluator.evaluateGlobal(userId, 'items:view')).allowed, true, role);
+    assert.equal((await evaluator.evaluateGlobal(userId, 'items:view')).allowed, role !== 'viewer', role);
     assert.equal(
       (await evaluator.evaluateGlobal(userId, 'items:edit')).allowed,
-      PERMISSIONS['items:edit'].includes(role),
+      role !== 'viewer' && PERMISSIONS['items:edit'].includes(role),
       role,
     );
   }
@@ -154,6 +154,28 @@ test('items:view is granted to all default roles while items:edit stays limited 
   fixture.grantRole(deniedRole, 'items:view');
   fixture.setUserEffect('items-explicit-deny', 'items:view', 'deny');
   assert.equal((await evaluator.evaluateGlobal('items-explicit-deny', 'items:view')).allowed, false);
+});
+
+test('Viewer ceiling overrides custom global and company grants while preserving company-scoped student view', async () => {
+  const fixture = makeSource();
+  const evaluator = createPermissionEvaluator(fixture.source);
+  const roleId = fixture.addUser('viewer-custom', 'viewer');
+  fixture.grantRole(roleId, 'items:view');
+  fixture.grantRole(roleId, 'sales:create');
+  fixture.setUserEffect('viewer-custom', 'items:view', 'allow');
+  fixture.addMembership('viewer-custom', {
+    'students:view': 'grant',
+    'students:edit': 'grant',
+    'sales:create': 'grant',
+    'sales:edit': 'grant',
+    'sales:void': 'grant',
+  });
+
+  assert.equal((await evaluator.evaluateGlobal('viewer-custom', 'items:view')).allowed, false);
+  assert.equal((await evaluator.evaluateCompany('viewer-custom', 'students:view', companyId)).allowed, true);
+  for (const permission of ['students:edit', 'sales:create', 'sales:edit', 'sales:void']) {
+    assert.equal((await evaluator.evaluateCompany('viewer-custom', permission, companyId)).allowed, false, permission);
+  }
 });
 
 test('company defaults match the static role map for all roles when membership exists', async () => {

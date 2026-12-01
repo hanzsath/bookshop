@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { filterSidebarItemsForRole, resolveActiveSidebarRoute } from '../src/components/sidebar-navigation.ts';
 
+const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
+
 const routes = [
   { to: '/', end: true, name: 'Dashboard' },
   { to: '/sales/new', end: true, name: 'New Sale' },
@@ -61,10 +63,14 @@ test('standard user omits Settings, Stock, and Companies regardless of explicit 
   assert.equal(resolveActiveSidebarRoute('/companies', visible), null);
 });
 
-test('superadmin, admin, and viewer retain unchanged visibility; remaining user permissions stay visible', () => {
-  for (const role of ['superadmin', 'admin', 'viewer']) {
+test('superadmin and admin retain unchanged visibility; Viewer sees only Sales and Students', () => {
+  for (const role of ['superadmin', 'admin']) {
     assert.deepEqual(filterSidebarItemsForRole(routes, role), routes, role);
   }
+  assert.deepEqual(
+    filterSidebarItemsForRole(routes, 'viewer').map(({ to }) => to),
+    ['/sales', '/students'],
+  );
   const customUserLinks = filterSidebarItemsForRole([
     { to: '/settings' }, { to: '/audit' }, { to: '/stock' }, { to: '/users' },
   ], 'user');
@@ -83,6 +89,30 @@ test('active route selection considers only filtered entries in both sidebar ren
   }
   assert.match(sidebar, /!item\.permission \|\| hasPermission\(user, item\.permission\)/);
   assert.match(sidebar, /if \(items\.length === 0\) return null/);
+});
+
+test('Viewer frontend route boundary permits only Sales and Students list/detail routes', async () => {
+  const { isViewerFrontendPathAllowed } = await import('../src/components/sidebar-navigation.ts');
+  const allowed = ['/sales', '/students', '/sales/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '/students/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const denied = ['/', '/dashboard', '/companies', '/items', '/stock', '/sales/new', '/sales/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/edit', '/students/new', '/reports', '/exports', '/users', '/settings'];
+  for (const path of allowed) assert.equal(isViewerFrontendPathAllowed(path), true, path);
+  for (const path of denied) assert.equal(isViewerFrontendPathAllowed(path), false, path);
+});
+
+test('Viewer UI shows search, hides write, invoice PDF and alert actions, and retains account/company controls', async () => {
+  const [app, sales, bill, header] = await Promise.all([
+    read('../src/App.tsx'), read('../src/pages/SalesPage.tsx'),
+    read('../src/pages/BillPage.tsx'), read('../src/components/Header.tsx'),
+  ]);
+  assert.match(app, /<ViewerRouteBoundary>[\s\S]*<Layout \/>[\s\S]*<\/ViewerRouteBoundary>/);
+  assert.match(sales, /actions=\{!isViewer &&/);
+  assert.match(sales, /\{!isViewer && <button[\s\S]*Download bill PDF/);
+  assert.match(bill, /\{user\?\.role !== 'viewer' && <button[\s\S]*Export PDF/);
+  assert.match(header, /<GlobalSearch \/>/);
+  assert.doesNotMatch(header, /!isViewer && <div[\s\S]*<GlobalSearch \/>/);
+  assert.match(header, /!isViewer && <Link[\s\S]*to="\/alerts"/);
+  assert.match(header, /Account menu/);
+  assert.match(header, /Switch company/);
 });
 
 test('New Sale has an indigo inactive quick-action style and only receives current-page state when active', async () => {

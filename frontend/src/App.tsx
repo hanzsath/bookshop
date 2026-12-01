@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { CompanyProvider, useCompany } from './lib/company';
 import { hasPermission } from './lib/permissions';
@@ -9,6 +9,7 @@ import { ToastProvider } from './components/ui/Toast';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import MaintenanceBoundary from './components/MaintenanceBoundary';
+import { isViewerFrontendPathAllowed } from './components/sidebar-navigation';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const AlertsPage = lazy(() => import('./pages/AlertsPage'));
@@ -41,6 +42,15 @@ function Protected({ children }: { children: React.ReactNode }) {
   if (loading) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
   if (!user) return <Navigate to="/login" replace />;
   return <CompanyProvider>{children}</CompanyProvider>;
+}
+
+function ViewerRouteBoundary({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { pathname } = useLocation();
+  if (user?.role === 'viewer' && !isViewerFrontendPathAllowed(pathname)) {
+    return <Navigate to="/sales" replace />;
+  }
+  return <>{children}</>;
 }
 
 function AdminOnly({ children }: { children: React.ReactNode }) {
@@ -90,7 +100,9 @@ export default function App() {
           <Route
             element={
               <Protected>
-                <Layout />
+                <ViewerRouteBoundary>
+                  <Layout />
+                </ViewerRouteBoundary>
               </Protected>
             }
           >

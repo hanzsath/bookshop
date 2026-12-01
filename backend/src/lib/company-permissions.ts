@@ -4,6 +4,7 @@ import {
   evaluateCompanyPermission,
   isPermissionEvaluatorEnabled,
 } from './permission-evaluator.js';
+import { viewerCompanyPermissionAllowed } from '../middleware/viewer-access.js';
 
 export const COMPANY_OVERRIDEABLE_PERMISSIONS = [
   'students:view',
@@ -29,6 +30,7 @@ export async function hasCompanyPermission({
   companyId,
   permission,
 }: CompanyPermissionInput): Promise<boolean> {
+  if (role === 'viewer' && !viewerCompanyPermissionAllowed(permission)) return false;
   if (isPermissionEvaluatorEnabled()) {
     return (await evaluateCompanyPermission(userId, permission, companyId)).allowed;
   }

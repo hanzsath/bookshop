@@ -47,11 +47,21 @@ test('company selection policy, context ownership, and empty-state behavior rema
 
 test('search contract and request lifecycle remain unchanged', () => {
   assert.match(search, /params\.set\('companyId', active\.id\)/);
-  assert.match(search, /}, 220\)/);
+  assert.match(search, /submitImmediatelyRef\.current \? 0 : 220/);
   assert.match(search, /controller\.abort\(\)/);
   assert.match(search, /requestId !== requestIdRef\.current/);
   assert.match(search, /navigate\(`\/sales\/\$\{hit\.id\}`\)/);
-  assert.match(search, /Student number or barcode/);
+  assert.match(search, /Search barcode or student number/);
+  assert.match(search, /setSubmitVersion/);
+  assert.match(search, /Show more invoices/);
+  assert.match(search, /Clear search/);
+});
+
+test('Viewer header exposes invoice lookup on desktop and through the existing mobile search control', () => {
+  assert.match(source, /<div className="header-search-slot hidden min-w-0 sm:block">\s*<GlobalSearch \/>/);
+  assert.match(source, /aria-label=\{mobileSearchOpen \? 'Close search' : 'Open search'\}/);
+  assert.match(source, /mobileSearchOpen && \([\s\S]*?<GlobalSearch \/>/);
+  assert.match(source, /!isViewer && <Link[\s\S]*to="\/alerts"/);
 });
 
 test('alerts, calculator, profile, logout, and mobile navigation controls remain', () => {

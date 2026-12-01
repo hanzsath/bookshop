@@ -11,6 +11,11 @@ export function useAlertsCount() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (user?.role === 'viewer') {
+      setCount(0);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     let serviceAvailability: ServiceAvailability = 'unknown';
     let requestController: AbortController | null = null;

@@ -13,35 +13,41 @@ import {
   IconSearch,
   IconReceipt,
   IconChevronRight,
+  IconX,
 } from './icons';
+import { useAuth } from '../lib/auth';
 
 interface SaleHit {
   kind: 'sale';
   id: string;
   saleNumber: string;
-  grandTotal: number;
+  grandTotal: number | string;
   status: string;
   createdAt: string;
   student: {
-    id: string;
-    fullName: string;
     studentNumber: string;
     barcode: string | null;
-    company: { code: string; name: string };
   };
 }
 
 interface SearchResults {
   sales: SaleHit[];
+  total?: number;
+  hasMore?: boolean;
+  truncated?: boolean;
 }
 
 export default function GlobalSearch() {
   const navigate = useNavigate();
   const { active } = useCompany();
+  const { user } = useAuth();
+  const isViewer = user?.role === 'viewer';
 
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
+  const paginationControllerRef = useRef<AbortController | null>(null);
+  const submitImmediatelyRef = useRef(false);
 
   const inputId = useId();
   const listboxId = useId();
@@ -53,6 +59,8 @@ export default function GlobalSearch() {
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [isMac, setIsMac] = useState(false);
+  const [submitVersion, setSubmitVersion] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const flatHits: SaleHit[] = results?.sales ?? [];
 
@@ -127,6 +135,9 @@ export default function GlobalSearch() {
     setSearchError(false);
 
     const controller = new AbortController();
+    paginationControllerRef.current?.abort();
+    paginationControllerRef.current = null;
+    setLoadingMore(false);
 
     if (!active?.id) {
       setResults({ sales: [] });
@@ -138,10 +149,12 @@ export default function GlobalSearch() {
       try {
         const params = new URLSearchParams({
           q: query,
-          limit: '8',
+          limit: isViewer ? '10' : '8',
         });
 
         params.set('companyId', active.id);
+
+        if (isViewer) params.set('offset', '0');
 
         const data = await api.get<SearchResults>(
           `/search?${params.toString()}`,
@@ -162,19 +175,23 @@ export default function GlobalSearch() {
           setLoading(false);
         }
       }
-    }, 220);
+    }, submitImmediatelyRef.current ? 0 : 220);
+    submitImmediatelyRef.current = false;
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [q, active?.id]);
+  }, [q, active?.id, isViewer, submitVersion]);
 
   // Reset results and keyboard selection when the company changes.
   useEffect(() => {
     setResults(null);
     setHighlight(0);
     setSearchError(false);
+    paginationControllerRef.current?.abort();
+    paginationControllerRef.current = null;
+    setLoadingMore(false);
   }, [active?.id]);
 
   function closeSearch() {
@@ -182,7 +199,34 @@ export default function GlobalSearch() {
     setQ('');
     setResults(null);
     setSearchError(false);
+    setLoadingMore(false);
+    paginationControllerRef.current?.abort();
+    paginationControllerRef.current = null;
     inputRef.current?.blur();
+  }
+
+  async function loadMore() {
+    if (!isViewer || !active?.id || !results?.hasMore || loadingMore) return;
+    const companyId = active.id;
+    const query = q.trim();
+    const requestId = requestIdRef.current;
+    const controller = new AbortController();
+    paginationControllerRef.current?.abort();
+    paginationControllerRef.current = controller;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({ q: query, companyId, limit: '10', offset: String(results.sales.length) });
+      const data = await api.get<SearchResults>(`/search?${params.toString()}`, { signal: controller.signal });
+      if (controller.signal.aborted || requestId !== requestIdRef.current || active?.id !== companyId) return;
+      setResults((current) => current && current.sales.length === results.sales.length
+        ? { ...data, sales: [...current.sales, ...data.sales] }
+        : current);
+    } catch {
+      if (!controller.signal.aborted && requestId === requestIdRef.current) setSearchError(true);
+    } finally {
+      if (paginationControllerRef.current === controller) paginationControllerRef.current = null;
+      if (!controller.signal.aborted) setLoadingMore(false);
+    }
   }
 
   function goTo(hit: SaleHit) {
@@ -204,12 +248,22 @@ export default function GlobalSearch() {
       event.preventDefault();
       setHighlight((current) => Math.max(current - 1, 0));
     } else if (event.key === 'Enter') {
-      if (!showDropdown || flatHits.length === 0 || loading) return;
-
       event.preventDefault();
-
-      const selected = flatHits[highlight];
-      if (selected) goTo(selected);
+      if (loading) {
+        if (isViewer && q.trim()) {
+          submitImmediatelyRef.current = true;
+          setSubmitVersion((version) => version + 1);
+        }
+        return;
+      }
+      const selected = showDropdown ? flatHits[highlight] : undefined;
+      if (selected) {
+        goTo(selected);
+      } else if (isViewer && q.trim()) {
+        submitImmediatelyRef.current = true;
+        setOpen(true);
+        setSubmitVersion((version) => version + 1);
+      }
     }
   }
 
@@ -277,7 +331,7 @@ export default function GlobalSearch() {
               timeZone: 'Asia/Colombo',
             }).format(new Date(sale.createdAt))}
             {' · Rs '}
-            {sale.grandTotal.toLocaleString('en-LK', {
+            {Number(sale.grandTotal).toLocaleString('en-LK', {
               minimumFractionDigits: 2,
               maximumFractionDigits: 2,
             })}
@@ -330,7 +384,7 @@ export default function GlobalSearch() {
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          placeholder="Student number or barcode..."
+          placeholder={isViewer ? 'Search barcode or student number...' : 'Student number or barcode...'}
           className="global-search-input peer h-11 w-full rounded-xl
             border border-slate-200/90 bg-slate-50/80
             py-2 pl-10 pr-16 text-sm text-slate-800
@@ -342,7 +396,19 @@ export default function GlobalSearch() {
             focus:ring-4 focus:ring-brand-500/10"
         />
 
-        <kbd
+          {q ? <button
+            type="button"
+            aria-label="Clear search"
+            title="Clear search"
+            onClick={() => {
+              setQ('');
+              setResults(null);
+              setSearchError(false);
+              setOpen(true);
+              inputRef.current?.focus();
+            }}
+            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+          ><IconX size={15} /></button> : <kbd
           aria-hidden="true"
           className="pointer-events-none absolute right-2.5
             top-1/2 -translate-y-1/2 rounded-md
@@ -351,7 +417,7 @@ export default function GlobalSearch() {
             shadow-sm"
         >
           {shortcut}
-        </kbd>
+          </kbd>}
       </div>
 
       {showDropdown && (
@@ -439,6 +505,18 @@ export default function GlobalSearch() {
                 </div>
               )}
             </div>
+          )}
+
+          {isViewer && !loading && !searchError && results?.hasMore && (
+            <div className="border-t border-slate-100 px-3 py-2 text-center">
+              <button type="button" onClick={() => void loadMore()} disabled={loadingMore}
+                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-60">
+                {loadingMore ? 'Loading more…' : 'Show more invoices'}
+              </button>
+            </div>
+          )}
+          {isViewer && !loading && results?.truncated && (
+            <p className="border-t border-slate-100 px-3 py-2 text-center text-[11px] text-slate-500">Result limit reached. Refine the identifier to see more invoices.</p>
           )}
 
           <div className="flex items-center gap-3 border-t

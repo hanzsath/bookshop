@@ -4,11 +4,23 @@ export interface SidebarRoute {
 }
 
 const STANDARD_USER_HIDDEN_ROUTES = new Set(['/settings', '/stock', '/companies']);
+const VIEWER_ALLOWED_ROUTES = new Set(['/sales', '/students']);
 
 /** These links are omitted for standard users, independent of any custom grants. */
 export function filterSidebarItemsForRole<T extends SidebarRoute>(items: readonly T[], role?: string | null): T[] {
+  if (role === 'viewer') {
+    return items.filter((item) => VIEWER_ALLOWED_ROUTES.has(normalizeSidebarPath(item.to)));
+  }
   if (role !== 'user') return [...items];
   return items.filter((item) => !STANDARD_USER_HIDDEN_ROUTES.has(normalizeSidebarPath(item.to)));
+}
+
+const UUID_PATH_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+const VIEWER_DETAIL_PATH = new RegExp(`^/(sales|students)/${UUID_PATH_SEGMENT}$`, 'i');
+
+export function isViewerFrontendPathAllowed(path: string): boolean {
+  const pathname = normalizeSidebarPath(path);
+  return pathname === '/sales' || pathname === '/students' || VIEWER_DETAIL_PATH.test(pathname);
 }
 
 export function normalizeSidebarPath(path: string): string {

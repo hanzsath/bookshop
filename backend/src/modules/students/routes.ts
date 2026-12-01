@@ -10,6 +10,7 @@ import { PaginationQuerySchema } from '../../lib/pagination.js';
 import { OptionalSearchTextSchema } from '../../lib/query-bounds.js';
 import { findStudentNumberConflict } from './student-identity.js';
 import { studentPageOrderQuery } from './student-order.js';
+import { projectViewerStudent } from './viewer-student-projection.js';
 
 const router = Router();
 router.use(authenticate);
@@ -241,7 +242,7 @@ router.get('/:id', asyncHandler(async (req: AuthRequest, res) => {
     });
   }
 
-  res.json(student);
+  res.json(req.user!.role === 'viewer' ? projectViewerStudent(student) : student);
 }));
 
 // ----------------------------------------------------------------

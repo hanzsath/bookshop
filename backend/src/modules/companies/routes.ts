@@ -7,6 +7,7 @@ import { authorize } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { assignActiveUsersToCompany } from '../../lib/company-assignments.js';
+import { projectViewerCompany } from './viewer-company-projection.js';
 
 const router = Router();
 router.use(authenticate);
@@ -84,7 +85,10 @@ router.get('/', asyncHandler(async (req: AuthRequest, res) => {
       return { ...company, permissions: keys.filter((_, index) => decisions[index]) };
     }),
   );
-  res.json(accessibleCompanies.filter((company) => company !== null));
+  const result = accessibleCompanies.filter((company) => company !== null);
+  res.json(req.user!.role === 'viewer'
+    ? result.map((company) => projectViewerCompany(company))
+    : result);
 }));
 
 router.post('/', authorize('companies:edit'), validate(CreateSchema), asyncHandler(async (req, res) => {

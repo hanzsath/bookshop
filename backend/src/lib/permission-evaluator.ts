@@ -165,6 +165,7 @@ export function createPermissionEvaluator(source: PermissionDataSource) {
     companyId: string | null | undefined,
   ): Promise<PermissionDecision> {
     if (permission.scope !== 'company') return decision(false, 'scope-mismatch');
+    if (user.role.name === 'viewer' && permission.key !== 'students:view') return decision(false, 'default-deny');
     if (!companyId) return decision(false, 'missing-company-id');
     if (!UUID_PATTERN.test(companyId)) return decision(false, 'invalid-company-id');
 
@@ -201,6 +202,7 @@ export function createPermissionEvaluator(source: PermissionDataSource) {
     const { permission } = permissionResult;
 
     if (permission.scope !== 'global') return decision(false, 'scope-mismatch');
+    if (user.role.name === 'viewer') return decision(false, 'default-deny');
     if (isProtected(permission)) return protectedDecision(user.role.name);
 
     const assignment = await source.findUserAssignment(user.id, permission.id);

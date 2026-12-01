@@ -29,6 +29,7 @@ import dashboardRoutes from './modules/dashboard/routes.js';
 import maintenanceRoutes from './modules/maintenance/routes.js';
 import { createMaintenanceModeMiddleware } from './middleware/maintenance-mode.js';
 import { prisma } from './config/database.js';
+import { viewerApiBoundary } from './middleware/viewer-access.js';
 
 export const app = express();
 
@@ -49,6 +50,9 @@ app.use('/api/auth', authRoutes);
 // the global business API is gated.
 app.use('/api/maintenance', maintenanceRoutes);
 app.use(createMaintenanceModeMiddleware((args) => prisma.appSetting.findUnique(args)));
+// Restrict Viewer sessions to read-only Sales/Students APIs after auth and
+// maintenance gates, while leaving auth, maintenance and bearer automation APIs intact.
+app.use('/api', viewerApiBoundary);
 app.use('/api/companies', companyRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/items', itemRoutes);

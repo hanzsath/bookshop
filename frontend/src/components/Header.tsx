@@ -50,6 +50,7 @@ export default function Header({
   const activeColor = active ? companyColor(active.code) : null;
   const displayName = user?.displayName || 'User';
   const role = user?.role || 'Staff';
+  const isViewer = user?.role === 'viewer';
   const availableCompanies = companies.filter((company) => company.isActive);
   const safeCompanyActiveIndex = Math.min(
     companyActiveIndex,
@@ -451,7 +452,7 @@ export default function Header({
         </div>
 
         {/* Alerts */}
-        <Link
+        {!isViewer && <Link
           to="/alerts"
           aria-label={
             alertCount > 0
@@ -494,7 +495,7 @@ export default function Header({
               {alertCount > 99 ? '99+' : alertCount}
             </span>
           )}
-        </Link>
+        </Link>}
 
         {/* Account menu */}
         <div

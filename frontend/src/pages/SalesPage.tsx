@@ -63,8 +63,9 @@ const PAGE_SIZE_OPTIONS = [20, 50, 100];
 const DEFAULT_PAGE_SIZE = 50;
 
 export default function SalesPage() {
-  const { active, loading } = useCompany();
   const { user } = useAuth();
+  const isViewer = user?.role === 'viewer';
+  const { active, loading } = useCompany();
   const toast = useToast();
   const showCompletedSalesValue = canShowCompletedSalesValue(user);
 
@@ -257,7 +258,12 @@ export default function SalesPage() {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
 
-  if (!active) return <Navigate to="/" replace />;
+  if (!active) {
+    if (isViewer) {
+      return <div className="p-8 text-sm text-slate-500">No active company access is available for this account.</div>;
+    }
+    return <Navigate to="/" replace />;
+  }
 
   const filterOptions: {
     key: Filter;
@@ -277,7 +283,7 @@ export default function SalesPage() {
       <PageHeader
         title={`Sales — ${active.name}`}
         subtitle="Bills and sales history for this company."
-        actions={
+        actions={!isViewer && (
           <Link
             to="/sales/new"
             className="btn-primary inline-flex items-center gap-2"
@@ -285,7 +291,7 @@ export default function SalesPage() {
             <IconPlus size={16} />
             New sale
           </Link>
-        }
+        )}
       />
 
       {/* Overview */}
@@ -528,7 +534,7 @@ export default function SalesPage() {
                             View
                           </Link>
 
-                          <button
+                          {!isViewer && <button
                             type="button"
                             className={`${actionButtonClass} sales-action--export disabled:cursor-wait disabled:opacity-60`}
                             onClick={() => void exportBill(sale)}
@@ -538,7 +544,7 @@ export default function SalesPage() {
                           >
                             <IconPrint size={14} />
                             {exportingSaleId === sale.id ? 'Exporting' : 'Print'}
-                          </button>
+                          </button>}
 
                           {sale.canEdit && !isVoid && (
                             <Link
