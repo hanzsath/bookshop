@@ -6,6 +6,14 @@ export const DUMMY_PASSWORD_HASH =
   '$argon2id$v=19$m=65536,t=3,p=4$4kvWmepNqZavMo+yqnIysg$E8RFG3SpMTAy4D604IEJnTw+v/K57UU8eMLbC4i/VYw';
 
 export type PasswordVerifier = (hash: string, password: string) => Promise<boolean>;
+export type PasswordHasher = (password: string) => Promise<string>;
+
+export async function hashAccountPassword(
+  password: string,
+  hash: PasswordHasher = (value) => argon2.hash(value),
+): Promise<string> {
+  return hash(password);
+}
 
 export async function verifyLoginCredentials(
   user: { passwordHash: string; isActive: boolean } | null,

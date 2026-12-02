@@ -2,17 +2,18 @@ import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import argon2 from 'argon2';
 import { prisma } from '../../config/database.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
-import { revokeSessionsOnAccountStateChange } from '../../lib/auth-security.js';
+import { hashAccountPassword, revokeSessionsOnAccountStateChange } from '../../lib/auth-security.js';
 import { assignUserToActiveCompanies } from '../../lib/company-assignments.js';
 import { deleteUserIfUnreferenced, getUserDeletionConflictResponse } from './user-deletion.js';
+import { INITIALIZATION_ADVISORY_LOCK } from '../../installation/system-initialization-service.js';
+import { CreateUserSchema } from './user-rules.js';
 
 async function lockAccountChanges(tx: Prisma.TransactionClient, actorId: string) {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(814637, 1)::text`;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${INITIALIZATION_ADVISORY_LOCK.namespace}, ${INITIALIZATION_ADVISORY_LOCK.key})::text`;
   const actor = await tx.user.findFirst({
     where: { id: actorId, isActive: true, role: { name: 'superadmin' } },
     select: { id: true },
@@ -38,25 +39,13 @@ router.get('/', asyncHandler(async (_req, res) => {
 }));
 
 // ---- POST /api/users — create ----
-const CreateSchema = z.object({
-  username: z
-    .string()
-    .min(3)
-    .max(80)
-    .regex(/^[a-zA-Z0-9._-]+$/, 'Letters, numbers, dot, underscore, dash only'),
-  password: z.string().min(8).max(200),
-  displayName: z.string().min(1).max(150),
-  email: z.string().email().max(254).optional().nullable().or(z.literal('')),
-  roleName: z.enum(['superadmin', 'admin', 'user', 'viewer']),
-});
-
-router.post('/', validate(CreateSchema), asyncHandler(async (req: AuthRequest, res) => {
+router.post('/', validate(CreateUserSchema), asyncHandler(async (req: AuthRequest, res) => {
   const { username, password, displayName, email, roleName } = req.body;
 
   const role = await prisma.role.findUnique({ where: { name: roleName } });
   if (!role) return res.status(400).json({ error: 'Invalid role' });
 
-  const passwordHash = await argon2.hash(password);
+  const passwordHash = await hashAccountPassword(password);
 
   try {
     const user = await prisma.$transaction(async (tx) => {
@@ -175,7 +164,7 @@ router.post('/:id/password', validate(PasswordSchema), asyncHandler(async (req: 
   const target = await prisma.user.findUnique({ where: { id } });
   if (!target) return res.status(404).json({ error: 'User not found' });
 
-  const passwordHash = await argon2.hash(req.body.password);
+  const passwordHash = await hashAccountPassword(req.body.password);
   await prisma.$transaction([
     prisma.user.update({ where: { id }, data: { passwordHash } }),
     prisma.session.deleteMany({ where: { userId: id } }),

@@ -6,8 +6,22 @@ import {
 import { SYSTEM_DEFINITION_CATALOG } from './system-definitions.js';
 
 export interface InitializationTransaction {
-  acquireInitializationLock(): Promise<void>;
+  acquireInitializationLock(lock: Readonly<{ namespace: number; key: number }>): Promise<void>;
   readVerifiedEvidence(): Promise<InitializationEvidence>;
+}
+
+/** Shares the account-management transaction lock already used for user mutations. */
+export const INITIALIZATION_ADVISORY_LOCK = Object.freeze({ namespace: 814637, key: 1 });
+
+export async function verifySystemInitializationInTransaction(
+  tx: InitializationTransaction,
+  expectedBaseline: { id: string; version: number; sha256: string },
+) {
+  await tx.acquireInitializationLock(INITIALIZATION_ADVISORY_LOCK);
+  const evidence = await tx.readVerifiedEvidence();
+  const plan = planSystemInitialization(evidence, expectedBaseline, SYSTEM_DEFINITION_CATALOG);
+  if (plan.action === 'refuse') throw new SystemInitializationRefused(plan);
+  return plan;
 }
 
 export interface InitializationAdapter {
@@ -29,10 +43,6 @@ export class SystemInitializationRefused extends Error {
 /** Read-only guarded verification; migrations own all mandatory role/permission writes. */
 export async function verifySystemInitialization({ adapter, expectedBaseline }: InitializationServiceOptions) {
   return adapter.transaction(async (tx) => {
-    await tx.acquireInitializationLock();
-    const evidence = await tx.readVerifiedEvidence();
-    const plan = planSystemInitialization(evidence, expectedBaseline, SYSTEM_DEFINITION_CATALOG);
-    if (plan.action === 'refuse') throw new SystemInitializationRefused(plan);
-    return plan;
+    return verifySystemInitializationInTransaction(tx, expectedBaseline);
   });
 }
