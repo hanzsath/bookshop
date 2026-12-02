@@ -164,12 +164,12 @@ test('PDF HTTP handler uses one supplied snapshot, emits safe headers, and never
   assert.equal(status, 200);
   assert.equal(headers['content-type'], 'application/pdf');
   assert.equal(headers['cache-control'], 'private, no-store, max-age=0');
-  assert.equal(headers['content-disposition'], 'attachment; filename="Kumari_Stock_Report_2026-11-30.pdf"');
+  assert.equal(headers['content-disposition'], 'attachment; filename="Bookshop_Stock_Report_2026-11-30.pdf"');
   assert.ok(Buffer.isBuffer(body));
 });
 
 test('PDF filenames use only the report date and fixed safe prefixes', () => {
-  assert.equal(inventoryPdfFilename('valuation', '2026-11-30'), 'Kumari_Stock_Valuation_2026-11-30.pdf');
+  assert.equal(inventoryPdfFilename('valuation', '2026-11-30'), 'Bookshop_Stock_Valuation_2026-11-30.pdf');
   assert.throws(() => inventoryPdfFilename('stock', '../secrets'));
 });
 

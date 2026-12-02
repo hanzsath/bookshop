@@ -332,7 +332,7 @@ test('PDF branding preserves logo aspect ratio and larger header content paginat
     marketPriceSnapshot: null,
   }));
   const data = documentData({
-    businessName: 'KUMARI ENTERPRISE',
+    businessName: 'Synthetic Bookshop',
     businessAddress: `ව්‍යාපාරික ලිපිනය ${'Main Road Colombo '.repeat(12)}`,
     businessPhone: '0111234567',
     businessEmail: 'business@example.com',
@@ -373,7 +373,7 @@ test('PDF branding preserves logo aspect ratio and larger header content paginat
 
 test('PDF applies the requested typography sizes and keeps signature labels in the reserved block', async () => {
   const pdf = await renderOtherInvoicePdf(documentData({
-    businessName: 'KUMARI ENTERPRISE',
+    businessName: 'Synthetic Bookshop',
     businessAddress: 'Main Road, Colombo',
     customerName: 'Customer Name',
     outletAddress: 'Customer Address',

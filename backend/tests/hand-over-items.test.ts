@@ -150,14 +150,14 @@ test('production streaming workbook writer readback verifies values, layout, tex
   const output = new PassThrough();
   output.on('data', (chunk: Buffer) => chunks.push(chunk));
   const outputDone = finished(output);
-  await writeHandOverWorkbook(output, input, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await writeHandOverWorkbook(output, input, report, 'Synthetic Bookshop', 'Alpha Company');
   await outputDone;
   const bytes = Buffer.concat(chunks);
   const readBack = new ExcelJS.Workbook();
   await readBack.xlsx.load(bytes);
   const result = readBack.getWorksheet('Hand Over Items')!;
   assert.equal(readBack.worksheets.length, 1);
-  assert.equal(result.getCell('A1').value, 'KUMARI ENTERPRISE');
+  assert.equal(result.getCell('A1').value, 'Synthetic Bookshop');
   assert.equal(result.getCell('A2').value, 'HAND OVER ITEMS');
   assert.equal(result.getCell('A3').value, 'Company: Alpha Company');
   assert.deepEqual(result.getRow(5).values.slice(1), ['Student Number', 'Barcode', 'Amount with Packing', '80 Page Book', 'Pencil']);
@@ -237,7 +237,7 @@ test('long selected item headers wrap and receive enough row height without styl
   const output = new PassThrough();
   output.on('data', (chunk: Buffer) => chunks.push(chunk));
   const outputDone = finished(output);
-  await writeHandOverWorkbook(output, input, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await writeHandOverWorkbook(output, input, report, 'Synthetic Bookshop', 'Alpha Company');
   await outputDone;
   const readBack = new ExcelJS.Workbook();
   await readBack.xlsx.load(Buffer.concat(chunks));
@@ -255,7 +255,7 @@ test('Sinhala workbook header is Unicode and falls back to English for missing n
   const output = new PassThrough();
   output.on('data', (chunk: Buffer) => chunks.push(chunk));
   const outputDone = finished(output);
-  await writeHandOverWorkbook(output, sinhalaInput, report, 'KUMARI ENTERPRISE', 'Alpha Company');
+  await writeHandOverWorkbook(output, sinhalaInput, report, 'Synthetic Bookshop', 'Alpha Company');
   await outputDone;
   const bytes = Buffer.concat(chunks);
   const readBack = new ExcelJS.Workbook();
@@ -281,7 +281,7 @@ async function serveHandOverDownload(
       },
       loadSnapshot: async (requestedInput) => {
         assert.equal(requestedInput.companyId, companyId);
-        return { report: fixture(), businessName: 'KUMARI ENTERPRISE' };
+        return { report: fixture(), businessName: 'Synthetic Bookshop' };
       },
       ...(writeWorkbook ? { writeWorkbook } : {}),
     }),

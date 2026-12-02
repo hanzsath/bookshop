@@ -10,10 +10,10 @@ import { syntheticBranding, syntheticPdfReports } from './fixtures/inventory-rep
 const outputDirectory = '/tmp/bookshop-management-r3-preview';
 await mkdir(outputDirectory, { recursive: true });
 const outputs = [
-  ['Kumari_Stock_Report_2026-11-30.pdf', await renderStockPdf(syntheticPdfReports.stock, syntheticBranding)],
-  ['Kumari_Stock_Distribution_2026-11-30.pdf', await renderDistributionPdf(syntheticPdfReports.distribution, syntheticBranding)],
-  ['Kumari_Stock_Additions_2026-11-30.pdf', await renderAdditionsPdf(syntheticPdfReports.additions, syntheticBranding)],
-  ['Kumari_Stock_Valuation_2026-11-30.pdf', await renderValuationPdf(createValuationPdfProjection(syntheticPdfReports), syntheticBranding)],
+  ['SyntheticBookshop_Stock_Report_2026-11-30.pdf', await renderStockPdf(syntheticPdfReports.stock, syntheticBranding)],
+  ['SyntheticBookshop_Stock_Distribution_2026-11-30.pdf', await renderDistributionPdf(syntheticPdfReports.distribution, syntheticBranding)],
+  ['SyntheticBookshop_Stock_Additions_2026-11-30.pdf', await renderAdditionsPdf(syntheticPdfReports.additions, syntheticBranding)],
+  ['SyntheticBookshop_Stock_Valuation_2026-11-30.pdf', await renderValuationPdf(createValuationPdfProjection(syntheticPdfReports), syntheticBranding)],
 ] as const;
 for (const [filename, buffer] of outputs) {
   const path = join(outputDirectory, filename);

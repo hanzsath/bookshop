@@ -31,3 +31,9 @@ test('catalogue view switching is accessible and does not replace invoice select
   assert.match(source, /isOtherInvoiceStockUnavailable\(item\.stockQuantity\)/);
   assert.match(source, /disabled=\{unavailable \|\| atLimit\}/);
 });
+
+test('new Other Invoices require configured business identity and explain the missing setting', () => {
+  assert.match(source, /businessNameMissing = !isEditing && Boolean\(config && !config\.businessName\.trim\(\)\)/);
+  assert.match(source, /!businessNameMissing/);
+  assert.match(source, /Configure the business name in Settings before creating an Other Invoice/);
+});

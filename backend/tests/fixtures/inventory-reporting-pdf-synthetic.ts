@@ -43,4 +43,4 @@ export const syntheticPdfReports = calculateReports(syntheticPdfData, {
   generatedAt: '2026-11-30T16:30:01.000Z', reportDate: '2026-11-30',
 });
 
-export const syntheticBranding: PdfBranding = { name: 'Kumari Enterprise', tagline: null, address: null, phone: null, email: null, logo: null };
+export const syntheticBranding: PdfBranding = { name: 'Synthetic Bookshop', tagline: null, address: null, phone: null, email: null, logo: null };
