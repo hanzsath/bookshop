@@ -7,7 +7,7 @@
 | Prisma cannot load its native engine | Use a supported Node/container platform and the OpenSSL runtime expected by the backend Containerfile. |
 | Login is rejected | Check the instance's Turnstile site/secret pair and hostname, then use the instance's secure administrator recovery process. No default credential exists in this documentation. |
 | Blank database does not start the app | This repository lacks a verified empty-schema bootstrap and first-admin process. Stop; do not stack historical SQL/migrations or run seed against production. Ask the owner/developer to resolve the documented bootstrap limitation. |
-| `db:seed` fails | The inspected seed source has inconsistent variable names around the password hash. Do not retry on a live or valuable database. |
+| `db:seed` reports that it is retired | This is intentional. The command exits before opening a database connection. Fresh installation and first-administrator creation remain unsupported; do not retry using old seed code. |
 | Sinhala text is missing in a PDF | Check that deployed backend assets include the Noto Sans Sinhala font described under `backend/assets/fonts`; verify the target export in a safe test instance. |
 | Build or test differs by Node version | Use Node 24, matching both Containerfiles, and the committed lockfile with `npm ci`. Do not upgrade dependencies as an ad-hoc fix. |
 

@@ -19,6 +19,6 @@ Names below were traced to `backend/src/config/env.ts`, application source and `
 
 Advanced permission switches `PERMISSION_MANAGEMENT_ENABLED` and `PERMISSION_EVALUATOR_ENABLED` are read directly from `process.env` in source and default to off when unset. They are rollout gates, not general user configuration; enabling them requires the relevant migrations, parity review and owner-approved validation. The checked-in example lists these switches, but `env.ts` does not validate them.
 
-`SATH_ADMIN_PASSWORD` is referenced by the seed script, but the seed contains inconsistent variable names and is not a supported reliable administrator-creation procedure. Do not set or use it until that code path is corrected and validated separately.
+`SATH_ADMIN_PASSWORD` is not a supported configuration option. The legacy seed is retired and no administrator-creation command is currently available. Do not provide passwords to seed scripts or command-line arguments.
 
 Timezone behavior is handled in application code (report/date UI includes Asia/Colombo behavior); no supported application `TZ` setting is defined by the backend environment schema. Do not infer that changing host timezone is a supported substitute.

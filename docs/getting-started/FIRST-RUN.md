@@ -19,4 +19,4 @@ An administrator should configure company settings and access deliberately. Star
 
 ## Known first-run limitation
 
-The current seed source contains variable-name inconsistencies and must not be used as evidence that the first administrator can be created. S0 did not run any initialization command or access a database. This step remains an owner decision and acceptance blocker for a novice-friendly public installation.
+The legacy seed has been retired and exits without opening a database connection. S0C.4's catalog and verifier are source-only and provide no database adapter, runnable initializer, or first-administrator path. No initialization command or database was used during S0C.4. This remains an owner decision and acceptance blocker for a novice-friendly public installation.

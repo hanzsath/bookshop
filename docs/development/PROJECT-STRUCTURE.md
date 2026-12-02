@@ -5,7 +5,8 @@ backend/                 Express API, Prisma schema/migrations, backend tests
   src/config/            Environment, Prisma and runtime configuration
   src/middleware/        Authentication, authorization, validation and errors
   src/modules/           Domain routes, rules, queries and output projections
-  prisma/                Prisma schema, migrations and seed source
+  prisma/                Prisma schema, historical migrations and retired seed shim
+  src/installation/      Database-free initialization catalog, planner and injected verifier
   tests/                 Database-free tests plus explicitly named integration tools
 frontend/                React/Vite application and database-free tests
   src/components/        Shell, shared UI and reusable behavior

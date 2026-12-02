@@ -38,7 +38,7 @@ Start with [`docs/getting-started/README.md`](docs/getting-started/README.md). R
 
 ## Requirements and quick start
 
-Node.js 24 and npm are the versions used by the checked-in container definitions. PostgreSQL 16 is used by the example Compose file. Follow the installation guide for exact, environment-specific steps. **Fresh database bootstrap and initial administrator provisioning are not currently documented as a complete tested path**; see the installation limitation before running migration or seed commands. Never run initialization against a database containing existing business data.
+Node.js 24 and npm are the versions used by the checked-in container definitions. PostgreSQL 16 is used by the example Compose file. Follow the installation guide for exact, environment-specific steps. **Fresh database bootstrap and initial administrator provisioning remain unsupported and unverified.** The legacy seed command is retired; S0C.4 provides only source-level catalog verification, not an executable initializer. Never run initialization against an existing database.
 
 For the frontend-only database-free regression suite, from `frontend/` after dependencies are already available, run `npm test`. This does not start the application or access a database.
 

@@ -12,7 +12,7 @@ The container example is a local topology, not a turnkey installer. `deployment/
 
 S0C.1 compared the current models, standalone schema, SQL changes and Prisma migrations. S0C.2 selected an architecture: apply a versioned pre-first-migration prerequisite schema to an explicitly verified empty database, then execute the preserved Prisma history normally. S0C.3 authored a versioned prerequisite schema, checksums/attestation template and three forward reconciliation migrations without executing them. PostgreSQL verification and an explicit safe bootstrap runner do not exist; fresh installation therefore remains **unverified and unsupported**. See the [S0C.1 schema coverage register](../installation/S0C1-SCHEMA-COVERAGE.md), [S0C.2 migration strategy](../installation/S0C2-MIGRATION-STRATEGY.md), [ledger contract](../installation/S0C2-MIGRATION-LEDGER-CONTRACT.md), and [S0C.3 schema and validation record](../installation/S0C3-PREREQUISITE-SCHEMA.md). These documents are not install instructions.
 
-Although `backend/package.json` defines `db:generate`, `db:migrate`, `db:push` and `db:seed`, none is documented here as a verified empty-database bootstrap. In particular, static inspection found inconsistent identifier casing in `backend/prisma/seed.ts` around the admin password/hash variables; do not rely on it to provision the initial administrator. Owner/developer action is required to establish and test a canonical empty-database schema and administrator provisioning process in an isolated environment.
+The legacy seed command has been retired and fails closed without opening a database connection. S0C.4 adds a versioned source catalog and guarded, read-only initialization verification contract, but no production adapter or bootstrap runner exists. Fresh installation and first-administrator provisioning remain unsupported and unverified. Do not treat `db:generate`, `db:migrate`, `db:push`, or the retired seed notice as a complete installation procedure.
 
 ## Repository and dependency setup (when bootstrap is resolved)
 
@@ -21,7 +21,7 @@ Although `backend/package.json` defines `db:generate`, `db:migrate`, `db:push` a
 3. Configure a new, isolated PostgreSQL 16 instance and the backend variables in [Configuration](CONFIGURATION.md). Never point a first-run command at production or an existing database.
 4. Choose and verify one canonical schema initialization path with the project owner. Do not combine the SQL snapshot, historical standalone SQL and every migration without a reviewed plan.
 5. Generate Prisma Client using `npm run db:generate` from `backend/` after a valid schema is available.
-6. Provision a first administrator only through a reviewed supported mechanism. The current seed script is not reliable as inspected; do not assume seed credentials.
+6. First-administrator provisioning is not yet supported; do not invent seed credentials or use the retired seed path.
 7. Start the API with `npm run dev` from `backend/` and frontend with `npm run dev` from `frontend/` for development. Ensure API/CORS and frontend routing are configured for the chosen origin.
 8. For a production frontend artifact, `npm run build` in `frontend/` runs TypeScript build checks and Vite. Backend `npm run build` compiles TypeScript. Production process management and HTTPS are deployment-specific; see [Deployment](../administration/DEPLOYMENT.md).
 
@@ -33,4 +33,4 @@ The development server, build and database commands above are derived from packa
 
 ## Upgrade warning
 
-Fresh installation and upgrading an existing deployment are different procedures. Before an upgrade, identify the exact current schema and release, create and verify backups under your own operations policy, review migration notes, and test against an isolated copy. Never run `prisma db push`, migrations, seed scripts or standalone SQL against an existing production database based only on this guide. See [Upgrading](../administration/UPGRADING.md).
+Fresh installation and upgrading an existing deployment are different procedures. Before an upgrade, identify the exact current schema and release, create and verify backups under your own operations policy, review migration notes, and test against an isolated copy. Never run `prisma db push`, migrations, seed scripts or standalone SQL against an existing production database based only on this guide. See [Upgrading](../administration/UPGRADING.md). See the [S0C.4 initialization contract](../installation/S0C4-INITIALIZATION-CONTRACT.md) for the current source-level status; it is not an executable bootstrap procedure.
