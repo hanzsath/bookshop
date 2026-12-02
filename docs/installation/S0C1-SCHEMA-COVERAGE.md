@@ -4,9 +4,9 @@
 
 This register is a static comparison of `backend/prisma/schema.prisma`, `database/schema.sql`, the 13 checked-in Prisma migrations, standalone SQL files, and database-facing application source. It is not a canonical baseline and must not be executed. S0C.1 did not connect to a database or validate SQL against PostgreSQL.
 
-A canonical SQL baseline is **blocked pending migration-history design**. The intended current structure can largely be reconstructed, but there is no safe source-established tracking procedure that lets a full-final-state baseline coexist with the existing Prisma migration history: multiple historical migrations would immediately attempt to add columns/tables/constraints that a final-state baseline must already contain. Automatically resolving all historical migrations as applied is specifically not approved. This register records the conflicts; it does not prescribe that shortcut.
+A canonical SQL baseline was **blocked pending migration-history design at the S0C.1 review**. The intended current structure could largely be reconstructed, but a full-final-state baseline could not safely coexist with the existing Prisma migration history: multiple historical migrations would immediately attempt to add columns/tables/constraints that a final-state baseline would already contain. Automatically resolving all historical migrations as applied was not approved. This register records the historical conflicts; it does not prescribe that shortcut.
 
-S0C.2 later selected a different path: a pre-first-migration prerequisite baseline followed by normal execution of the preserved 13 migrations, with a separate checksum marker. The SQL artifact and PG16 validation remain pending; this register is still not executable. See [S0C.2 strategy](S0C2-MIGRATION-STRATEGY.md).
+S0C.2 selected a pre-first-migration prerequisite baseline followed by normal execution of the preserved 13 migrations, with a separate checksum marker. S0C.3 authored that source artifact, a manifest and forward reconciliation migrations. They have not been executed or verified on PostgreSQL; do not treat them as a supported install procedure until the isolated PG16 checks pass. See [S0C.2 strategy](S0C2-MIGRATION-STRATEGY.md) and [S0C.3 implementation status](S0C3-PREREQUISITE-SCHEMA.md).
 
 ## Coverage key
 
