@@ -1,9 +1,9 @@
-# M10 — Rollback and recovery
+# M10 — Rollback guidance
 
-No deployment was performed during this finalization task. The owner identifies `frontend/dist.backup-sidebar-20261202-085121` as the pre-sidebar-fix frontend backup; read-only inspection confirms the directory exists and contains 58 files, but no restore or hash verification was performed. The companion `frontend/dist.previous-sidebar-20261202-085150` is retained. The isolated `/tmp/bookshop-ui-m9-*` and `/tmp/bookshop-ui-m10-build` directories are validation outputs, not deployment backups.
+No rollback is requested or performed by this document.
 
-The owner's deployment rollback procedure and artifact location should be confirmed before a production rollback is attempted. Do not overwrite production files based on the isolated build directories.
+For a frontend release issue, follow the deploying owner's approved release procedure and use a verified prior frontend artifact. Confirm the artifact belongs to the intended release before promotion. Preserve the failed release for diagnosis and do not overwrite or delete retained backups during investigation.
 
-Local M10 and BUG-UI-001 commits exist and have not been pushed. If source rollback is requested, inspect the selected commit's file list and dependencies, then revert only that scoped commit; do not use `git reset`, `git clean`, blanket checkout/restore, or revert earlier M0–M9 and unrelated work. The owner-provided backup may be used only through the separately approved deployment recovery procedure; do not overwrite production files from this local review.
+BUG-UI-001 and BUG-UI-002 are frontend-only changes. A source rollback should be scoped to the relevant reviewed commit and must not revert unrelated work. Do not copy an isolated build directly over a live deployment. Any deployment, service operation or production rollback requires separate owner authorization.
 
-Publication remains pending; no remote recovery action is required. Preserve the existing worktree and private evidence while the owner resolves publication scope.
+Database, backend and schema changes require their own release-specific rollback plan; reverting frontend files does not reverse those changes. No production artifact identifiers or private recovery paths are published here.

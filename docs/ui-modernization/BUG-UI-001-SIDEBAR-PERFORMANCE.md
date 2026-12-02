@@ -6,7 +6,7 @@
 
 The owner reported that sidebar collapse and expansion felt laggy and visually uneven in the deployed application. The existing sidebar design was accepted and remains unchanged.
 
-The owner later confirmed deployment and acceptance of the sidebar fix. The owner reports the production frontend build processed 157 modules in 4.95 seconds and production HTTPS returned HTTP 200. These are owner-provided release facts, not an independently measured sidebar performance trace.
+The owner later confirmed deployment and acceptance of the sidebar fix. Deployment details are retained privately; this is not an independently measured sidebar performance trace.
 
 ## Source-confirmed causes
 
@@ -45,4 +45,4 @@ The source establishes the removed parent rerender path and that chart-width upd
 
 ## Rollback
 
-The owner has approved and accepted the deployed fix. If a later source rollback is authorized, revert only the scoped BUG-UI-001 commit after inspecting its file list, or restore only the documented changed files. Preserve all other commits and local files. The owner identifies `frontend/dist.backup-sidebar-20261202-085121` as the retained pre-fix backup; presence is verified read-only, contents are not hash-verified. Follow the separately approved deployment recovery procedure before any production restore.
+The owner has approved and accepted the deployed fix. If a later source rollback is authorized, revert only the scoped BUG-UI-001 commit after inspecting its file list, or restore only the documented changed files. Preserve all other commits and local files. A prior frontend backup was retained locally; its identifier and location are omitted from this public record. Follow the separately approved deployment recovery procedure before any production restore.

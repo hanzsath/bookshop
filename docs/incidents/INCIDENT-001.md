@@ -4,7 +4,7 @@
 
 The Bookshop API returned HTTP 500 during sale creation. Prisma reported
 `P2002` for `stock_alerts.item_id` while the sale transaction was committing.
-The production error log contained 12 such entries. The client could not
+The client could not
 complete affected sales while the incident was active.
 
 ## Root cause
@@ -56,46 +56,29 @@ The change preserves the callers' transaction boundaries and inventory
 locking. It does not change sale, stock or invoice calculations, negative-stock
 policy, or API contracts.
 
-## Verification and production deployment
+## Historical verification
 
 The reviewed database-free backend regression suite passed 322 tests, with no
 failures or skips. Backend TypeScript validation passed. These tests use mocks
 and source assertions; they are not PostgreSQL lifecycle or concurrency tests.
 
-In the production maintenance window, the only pending migration was applied
-with `prisma migrate deploy --schema prisma/schema.prisma`. PostgreSQL reported
-the migration successful. The old constraint was absent afterward; the new
-index was verified unique, valid, ready, immediate, keyed on `item_id`, and
-predicated on `resolved_at IS NULL`.
-
-Before and after migration, `stock_alerts` contained 7 rows (6 resolved and 1
-unresolved), with zero duplicate unresolved groups. Its deterministic
-fingerprint was unchanged. Counts and fingerprints for inventory, stock
-movements, sales, sale items, students, items and audit logs were also
-unchanged.
-
-The backend was built in isolation and promoted. Only `bookshop-api` was
-restarted. `/api/health` returned HTTP 200 with `{"ok":true}`; maintenance
-remained enabled, the frontend and unrelated services remained unchanged, and
-the API stayed stable for more than 60 seconds. The owner subsequently
-confirmed manual acceptance passed and the system was working without errors.
-
-The owner accepted the existing latest backup and explicitly waived the backup
-freshness timestamp requirement for this correction. No additional backup or
-restore was performed.
+At the time, the report recorded a successful production migration, application
+release and owner acceptance. Those are historical reports, not a claim that
+the current production schema, deployment or application state has been
+independently verified. Detailed production verification and record-integrity
+evidence is retained privately and is not included in this public summary.
 
 ## Rollback
 
 The verified previous backend artifact is preserved at:
 
-`backend/dist.rollback-incident001e-20261127-184127`
-
-If application rollback is needed, preserve the failed backend artifact, restore
-this directory as `backend/dist`, and restart only `bookshop-api`. Keep the
-corrected partial unique index in place. Do not automatically restore the old
-unconditional constraint or restore business records: repeated alert history
-may contain multiple rows for an item, making the old uniqueness rule
-incompatible without deleting or merging history.
+If application rollback is needed, use the reviewed prior backend release
+through the deployment owner's release procedure. Keep the corrected partial
+unique index in place. Do not automatically restore the old unconditional
+constraint or alter business records: repeated alert history may contain
+multiple rows for an item, making the old uniqueness rule incompatible without
+deleting or merging history. The specific rollback artifact identifier is
+retained only in the private evidence copy.
 
 ## Remaining testing limitation
 
