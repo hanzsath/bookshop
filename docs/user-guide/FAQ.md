@@ -18,7 +18,7 @@ Some current profit views do not include all salary or expense data. Preserve an
 
 ### Can I use public source code as I wish?
 
-MIT has been selected by the owner, but its license file is pending confirmation of the copyright holder and licensing authority. Public visibility alone grants no reuse rights. See [license status](../publication/LICENSE-STATUS.md).
+Project-owned code is licensed under MIT. Third-party assets keep their own terms. See [LICENSE](../../LICENSE) and the [license status](../publication/LICENSE-STATUS.md).
 
 ### Where do I report a security issue?
 

@@ -4,7 +4,7 @@
 
 - [x] Root README links to task-specific guides.
 - [x] Configuration names traced to source/Compose.
-- [x] No license chosen without owner approval.
+- [x] Owner-selected MIT License and copyright attribution recorded.
 - [x] Fresh-install and seed limitations stated.
 - [x] Compose example uses obvious replacement placeholders.
 - [x] Dump/backup/generated-report ignore patterns reviewed.
@@ -17,7 +17,6 @@
 - [ ] Complete line-by-line human review and owner approval of the 22 outgoing mixed-scope commits; S0's path inventory and focused source review do not certify every line.
 - [ ] Resolve the empty-database schema bootstrap and first administrator workflow in an isolated approved environment, then update installation instructions from verified steps.
 - [ ] Decide whether the compact Other Invoice card omission of English item name, price and stock indicators is accepted.
-- [ ] Owner selects/approves license and confirms ownership/third-party asset terms.
 - [ ] Confirm the owner still intends the GitHub repository to remain public and approves the treatment of existing public production-specific evidence; re-run a secret/privacy scan on the exact publication range.
 
 ## Future publication procedure (not executed)
