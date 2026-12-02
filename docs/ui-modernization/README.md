@@ -80,9 +80,10 @@ This directory records the frontend baseline and modernization work. Source refe
 - [M10 Git publication](M10-GIT-PUBLICATION.md)
 - [M10 rollback](M10-ROLLBACK.md)
 - [BUG-UI-001 sidebar performance](BUG-UI-001-SIDEBAR-PERFORMANCE.md)
+- [BUG-UI-002 Edit Sale Add item](BUG-UI-002-EDIT-SALE-ADD-ITEM.md)
 
 ## Scope and guardrails
 
 M1 established the light-theme styling foundation, M2 refined the shell/navigation, M3 refined shared UI primitives, M4 modernized dashboard presentation, M5 modernized New Sale and Bill detail, M6 refined sales/students/items/stock, M7 refined reports/administration, M8 refined remaining pages, and M9 completed source-level accessibility, motion, CSS and performance refinement. No M0–M9 dependency change was made. The owner confirms production deployment and visual acceptance, including BUG-UI-001 sidebar behavior; this is not formal browser coverage or measured runtime performance. Private audit and production evidence is retained locally and excluded from commits. Do not push without a separate review of destination visibility and all outgoing commits. Preserve existing behavior, authorization, company scoping, financial calculations and warnings, payroll and attendance rules, exports, invoice printing, authentication and maintenance workflows, and Sinhala/English workflows.
 
-Finding statuses: **VERIFIED** means directly visible in checked-in source or package metadata; **PARTIALLY VERIFIED** means source gives evidence but runtime behavior is not established; **UNVERIFIED** needs a safe runtime/browser or deployment check; **NOT APPLICABLE** means outside the frontend audit; **BLOCKED** means evidence could not be collected within the read-only scope.
+BUG-UI-002's Add item correction is committed as `620f1a4`, deployed and owner-accepted per the owner-provided baseline; its last source regression validation was 307 passed, 0 failed. Browser visual verification was not independently performed. Finding statuses: **VERIFIED** means directly visible in checked-in source or package metadata; **PARTIALLY VERIFIED** means source gives evidence but runtime behavior is not established; **UNVERIFIED** needs a safe runtime/browser or deployment check; **NOT APPLICABLE** means outside the frontend audit; **BLOCKED** means evidence could not be collected within the read-only scope.

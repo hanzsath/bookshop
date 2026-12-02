@@ -34,6 +34,7 @@ Start with [`docs/getting-started/README.md`](docs/getting-started/README.md). R
 - [Security reporting](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
+- [Repository readiness review](docs/publication/S0-REPOSITORY-REVIEW.md)
 
 ## Requirements and quick start
 

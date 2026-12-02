@@ -6,6 +6,8 @@
 
 M0–M9 source work and BUG-UI-001 are complete. The owner confirms production deployment and accepts the current appearance and sidebar behavior; see [owner acceptance](M10-OWNER-ACCEPTANCE.md). The owner-reported deployment build processed 157 modules in 4.95 seconds; production HTTPS returned HTTP 200 and both named PM2 services were online per the owner. Those production observations were not independently repeated here. No new UI or production changes were made in this finalization task.
 
+BUG-UI-002 was subsequently implemented in local commit `620f1a4`; the owner reports that fix deployed and accepted. Its database-free frontend regression baseline is 307 passed, 0 failed. That result is separate from the earlier M10 302-test baseline and is not a new production build or smoke-check claim.
+
 ## Automated validation
 
 - Frontend tests: **302 passed, 0 failed** (latest owner-provided baseline; this finalization task changes documentation and Git ignore metadata only).
