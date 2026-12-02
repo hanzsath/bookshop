@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useCompany } from '../lib/company';
@@ -89,6 +89,8 @@ export default function SaleEditPage() {
 
   const [sale, setSale] = useState<SaleDetail | null>(null);
   const [items, setItems] = useState<ItemOption[]>([]);
+  const [itemCatalogueLoaded, setItemCatalogueLoaded] = useState(false);
+  const [addItemMessage, setAddItemMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -100,6 +102,7 @@ export default function SaleEditPage() {
   const [notes, setNotes] = useState('');
   const [packingCharge, setPackingCharge] = useState('0');
   const [lines, setLines] = useState<LineState[]>([]);
+  const focusAddedLineRef = useRef(false);
 
   useEffect(() => {
     let ignore = false;
@@ -127,6 +130,7 @@ export default function SaleEditPage() {
         );
         if (ignore) return;
         setItems(itemResult);
+        setItemCatalogueLoaded(true);
         setLines(
           saleResult.items.map((line) => ({
             itemId: line.itemId,
@@ -149,6 +153,15 @@ export default function SaleEditPage() {
     };
   }, [active, id, toast]);
 
+  useEffect(() => {
+    if (!focusAddedLineRef.current || lines.length === 0) return;
+    focusAddedLineRef.current = false;
+    const itemSelect = document.getElementById(`sale-edit-item-${lines.length - 1}`);
+    if (!(itemSelect instanceof HTMLSelectElement)) return;
+    itemSelect.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
+    itemSelect.focus({ preventScroll: true });
+  }, [lines.length]);
+
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
 
   function adjustLine(index: number, patch: Partial<LineState>) {
@@ -156,15 +169,19 @@ export default function SaleEditPage() {
   }
 
   function addLine() {
-    const defaultItem = items[0];
-    setLines((current) => [
-      ...current,
-      {
-        itemId: defaultItem?.id ?? '',
-        quantity: 1,
-        unitPrice: defaultItem?.sellingPrice ?? '0',
-      },
-    ]);
+    if (!itemCatalogueLoaded) {
+      setAddItemMessage('The item list is unavailable. Reload the sale before adding an item.');
+      return;
+    }
+    if (items.length === 0) {
+      setAddItemMessage('No eligible items are available to add to this sale.');
+      return;
+    }
+
+    setAddItemMessage('');
+    clearError();
+    focusAddedLineRef.current = true;
+    setLines((current) => [...current, { itemId: '', quantity: 1, unitPrice: '0' }]);
   }
 
   function removeLine(index: number) {
@@ -343,6 +360,8 @@ export default function SaleEditPage() {
             </div>
             <button type="button" onClick={addLine} className="btn-secondary btn-sm">Add item</button>
           </div>
+
+          {addItemMessage && <p className="sale-edit-item-message" role="status" aria-live="polite">{addItemMessage}</p>}
 
           {lines.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500">No items selected.</div>
