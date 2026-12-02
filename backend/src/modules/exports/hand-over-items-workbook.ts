@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import type { Writable } from 'node:stream';
 import { handOverItemLabel, handOverTotalRow, type HandOverInput, type HandOverReport } from './hand-over-items.js';
+import { APPLICATION_IDENTITY } from '../settings/business-profile.js';
 
 const BLACK = 'FF000000';
 const WHITE = 'FFFFFFFF';
@@ -56,7 +57,7 @@ export function configureHandOverWorksheet(
   }
 
   for (const [rowNumber, value, size] of [
-    [1, businessName || 'KUMARI ENTERPRISE', 18],
+    [1, businessName || APPLICATION_IDENTITY, 18],
     [2, 'HAND OVER ITEMS', 15],
     [3, `Company: ${companyName}`, 11],
   ] as const) {

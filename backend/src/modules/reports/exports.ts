@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { prisma } from '../../config/database.js';
 import { getSalesByCompanyData } from './sales-by-company-data.js';
+import { APPLICATION_IDENTITY, resolveBusinessPresentation } from '../settings/business-profile.js';
 
 interface BusinessInfo {
   name: string;
@@ -14,14 +15,7 @@ async function getBusinessInfo(): Promise<BusinessInfo> {
   const setting = await prisma.appSetting.findUnique({
     where: { key: 'business_info' },
   });
-  const value = (setting?.value as any) ?? {};
-  return {
-    name: value.name ?? 'Kumari Enterprise',
-    tagline: value.tagline ?? null,
-    address: value.address ?? null,
-    phone: value.phone ?? null,
-    email: value.email ?? null,
-  };
+  return resolveBusinessPresentation(setting?.value);
 }
 
 const BRAND = {
@@ -176,7 +170,7 @@ export async function buildCompanyMatrixWorkbook(
 
   // Build workbook
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Kumari Enterprise Bookshop';
+  wb.creator = APPLICATION_IDENTITY;
   wb.created = new Date();
   const ws = wb.addWorksheet('Matrix');
 
@@ -394,7 +388,7 @@ export async function buildItemsPerformanceWorkbook(
   const rows = Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Kumari Enterprise Bookshop';
+  wb.creator = APPLICATION_IDENTITY;
   wb.created = new Date();
   const ws = wb.addWorksheet('Item Performance');
 
@@ -576,7 +570,7 @@ export async function buildSalesByCompanyWorkbook(
   const data = await getSalesByCompanyData(fromDate, toDate, companyIds);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Kumari Enterprise Bookshop';
+  wb.creator = APPLICATION_IDENTITY;
   wb.created = new Date();
 
   const ws = wb.addWorksheet('Sales by Company');

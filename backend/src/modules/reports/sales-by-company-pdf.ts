@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { prisma } from '../../config/database.js';
+import { resolveBusinessPresentation } from '../settings/business-profile.js';
 import { getSalesByCompanyData } from './sales-by-company-data.js';
 
 interface BusinessInfo {
@@ -13,14 +14,7 @@ async function getBusinessInfo(): Promise<BusinessInfo> {
   const setting = await prisma.appSetting.findUnique({
     where: { key: 'business_info' },
   });
-  const value = (setting?.value as any) ?? {};
-
-  return {
-    name: value.name ?? 'Kumari Enterprise',
-    address: value.address ?? null,
-    phone: value.phone ?? null,
-    email: value.email ?? null,
-  };
+  return resolveBusinessPresentation(setting?.value);
 }
 
 function money(value: number): string {

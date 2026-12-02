@@ -7,6 +7,7 @@ import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import logoRoutes from './logo-routes.js';
+import { emptyBusinessProfile, resolveBusinessProfile } from './business-profile.js';
 
 const router = Router();
 router.use(authenticate);
@@ -27,14 +28,6 @@ const BusinessSchema = z.object({
     .or(z.literal('')),
 });
 
-const DEFAULT_BUSINESS = {
-  name: 'Kumari Enterprise',
-  tagline: 'School Supplies & Student Packages',
-  address: 'Eliwila, Makadura',
-  phone: '076 792 7167',
-  email: 'kumari@gmail.com',
-};
-
 // ----------------------------------------------------------------
 // GET /api/settings/business — any authenticated user
 // ----------------------------------------------------------------
@@ -42,14 +35,8 @@ router.get('/business', asyncHandler(async (_req, res) => {
   const setting = await prisma.appSetting.findUnique({
     where: { key: 'business_info' },
   });
-  const value = (setting?.value as any) ?? DEFAULT_BUSINESS;
-  res.json({
-    name: value.name ?? DEFAULT_BUSINESS.name,
-    tagline: value.tagline ?? DEFAULT_BUSINESS.tagline,
-    address: value.address ?? DEFAULT_BUSINESS.address,
-    phone: value.phone ?? DEFAULT_BUSINESS.phone,
-    email: value.email ?? DEFAULT_BUSINESS.email,
-  });
+  const value = setting ? resolveBusinessProfile(setting.value) : emptyBusinessProfile();
+  res.json(value);
 }));
 
 // ----------------------------------------------------------------

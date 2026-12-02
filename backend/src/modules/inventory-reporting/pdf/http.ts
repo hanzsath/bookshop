@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { prisma } from '../../../config/database.js';
+import { resolveBusinessPresentation } from '../../settings/business-profile.js';
 import { getBusinessLogoForDocument } from '../../settings/logo-routes.js';
 import { generateReports } from '../snapshot-service.js';
 import type { calculateReports } from '../calculations.js';
@@ -21,9 +22,8 @@ export interface PdfDependencies {
 }
 
 function safeBusinessInfo(value: unknown): Omit<PdfBranding, 'logo'> {
-  const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const text = (key: string) => typeof record[key] === 'string' && (record[key] as string).trim() ? (record[key] as string).trim() : null;
-  return { name: text('name') ?? 'Kumari Enterprise', tagline: text('tagline'), address: text('address'), phone: text('phone'), email: text('email') };
+  const profile = resolveBusinessPresentation(value);
+  return { name: profile.name, tagline: profile.tagline || null, address: profile.address || null, phone: profile.phone || null, email: profile.email || null };
 }
 
 async function loadBranding(): Promise<PdfBranding> {

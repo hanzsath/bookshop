@@ -35,6 +35,7 @@ import { writeOtherInvoiceBulkWorkbook } from './bulk-excel.js';
 import type { BulkInvoiceLine, BulkInvoiceSummary } from './bulk-excel.js';
 import { hasRequiredBankDetails, invoiceBankDetailsSnapshot } from './document-data.js';
 import { sortHandOverItemsBySku } from '../exports/hand-over-items.js';
+import { configuredBusinessName } from '../settings/business-profile.js';
 
 const router = Router();
 
@@ -322,8 +323,14 @@ async function createInvoiceTransaction(
       const business = asRecord(businessSetting?.value);
       const invoiceConfig = asRecord(invoiceSetting?.value);
 
-      const businessName =
-        settingText(business, 'name') || 'Kumari Enterprise';
+      const businessName = configuredBusinessName(business);
+
+      if (!businessName) {
+        throw new InvoiceError(
+          'Configure the business name in Settings before creating Other Invoices',
+          422,
+        );
+      }
 
       const salesPersonName =
         settingText(invoiceConfig, 'salesPersonName');
@@ -916,7 +923,7 @@ router.get(
     const invoiceConfig = asRecord(invoiceSetting?.value);
 
     res.json({
-      businessName: settingText(business, 'name') || 'Kumari Enterprise',
+      businessName: settingText(business, 'name') || '',
       businessAddress: settingText(business, 'address'),
       salesPersonName: settingText(invoiceConfig, 'salesPersonName'),
       businessEmail: settingText(invoiceConfig, 'businessEmail'),

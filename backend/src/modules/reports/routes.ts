@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../../middleware/async-handler.js';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
+import { resolveBusinessPresentation } from '../settings/business-profile.js';
 import { authenticate, AuthRequest } from '../../middleware/authenticate.js';
 import { authorize, checkGlobalPermission, hasRolePermission } from '../../middleware/authorize.js';
 import { hasCompanyPermission } from '../../lib/company-permissions.js';
@@ -162,16 +163,7 @@ const DRILLDOWN_LIMIT = 250;
 
 async function getSummaryBusinessInfo() {
   const setting = await prisma.appSetting.findUnique({ where: { key: 'business_info' } });
-  const value = setting?.value && typeof setting.value === 'object' && !Array.isArray(setting.value)
-    ? setting.value as Record<string, unknown>
-    : {};
-  return {
-    name: typeof value.name === 'string' && value.name.trim() ? value.name : 'Kumari Enterprise',
-    tagline: typeof value.tagline === 'string' ? value.tagline : null,
-    address: typeof value.address === 'string' ? value.address : null,
-    phone: typeof value.phone === 'string' ? value.phone : null,
-    email: typeof value.email === 'string' ? value.email : null,
-  };
+  return resolveBusinessPresentation(setting?.value);
 }
 
 function summaryQuery(req: AuthRequest): ItemSalesSummaryQuery {

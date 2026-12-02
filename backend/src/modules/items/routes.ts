@@ -11,6 +11,7 @@ import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
 import { ItemPdfExportSchema, buildItemPdfWhere } from './export-rules.js';
 import { itemPdfDownloadMetadata, renderItemsPdf } from './pdf.js';
 import { buildItemListWhere, ItemListQuerySchema } from './item-listing.js';
+import { resolveBusinessPresentation } from '../settings/business-profile.js';
 
 const router = Router();
 router.use(authenticate);
@@ -217,17 +218,7 @@ router.post(
       prisma.appSetting.findUnique({ where: { key: 'business_info' } }),
       options.includeCompanyHeader ? getBusinessLogoForDocument() : Promise.resolve(null),
     ]);
-    const storedBusiness = setting?.value && typeof setting.value === 'object'
-      ? setting.value as Record<string, unknown>
-      : {};
-    const business = {
-      name: typeof storedBusiness.name === 'string' && storedBusiness.name.trim()
-        ? storedBusiness.name : 'Kumari Enterprise',
-      tagline: typeof storedBusiness.tagline === 'string' ? storedBusiness.tagline : 'School Supplies & Student Packages',
-      address: typeof storedBusiness.address === 'string' ? storedBusiness.address : 'Eliwila, Makadura',
-      phone: typeof storedBusiness.phone === 'string' ? storedBusiness.phone : '076 792 7167',
-      email: typeof storedBusiness.email === 'string' ? storedBusiness.email : 'kumari@gmail.com',
-    };
+    const business = resolveBusinessPresentation(setting?.value);
     const generatedAt = new Date();
     const pdf = await renderItemsPdf({ rows: itemRows, business, logo, options, generatedAt });
     const metadata = itemPdfDownloadMetadata(generatedAt);

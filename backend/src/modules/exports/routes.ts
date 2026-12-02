@@ -63,6 +63,7 @@ import {
 } from './hand-over-items.js';
 import { writeHandOverWorkbook } from './hand-over-items-workbook.js';
 import { createHandOverDownloadHandler } from './hand-over-items-download.js';
+import { APPLICATION_IDENTITY, resolveBusinessProfile } from '../settings/business-profile.js';
 
 const router = Router();
 
@@ -186,10 +187,8 @@ async function loadHandOverReport(client: Prisma.TransactionClient, input: z.inf
 }
 
 function businessNameFromSetting(value: unknown): string {
-  if (value && typeof value === 'object' && 'name' in value && typeof value.name === 'string' && value.name.trim()) {
-    return value.name.trim().slice(0, 120);
-  }
-  return 'KUMARI ENTERPRISE';
+  const name = resolveBusinessProfile(value).name;
+  return name.trim() ? name.trim().slice(0, 120) : APPLICATION_IDENTITY;
 }
 
 async function validateSelectedItems(selectedItemIds: string[]) {

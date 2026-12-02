@@ -564,6 +564,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
   }
 
   const salespersonMissing = !isEditing && Boolean(config && !config.salesPersonName);
+  const businessNameMissing = !isEditing && Boolean(config && !config.businessName.trim());
   const canSubmit =
     !submitting &&
     !editLoading &&
@@ -571,6 +572,7 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
     !stockRefreshPending &&
     !stockRefreshError &&
     !configLoading &&
+    !businessNameMissing &&
     (!isEditing || Boolean(editRevision)) &&
     (isEditing || !includeBankDetails || bankDetailsConfigured) &&
     Boolean(isEditing || config?.salesPersonName) &&
@@ -939,6 +941,12 @@ function OtherInvoiceCreatePageContent({ id }: { id?: string }) {
                     <p className="mt-2 text-xs text-amber-800" role="alert">Bank details are not fully configured. Ask an authorized administrator to configure the bank name, account holder, and account number, or disable this option.</p>
                   ))}
                 </section>}
+
+                {businessNameMissing && (
+                  <p className="mt-3 text-sm text-amber-800" role="alert">
+                    Configure the business name in Settings before creating an Other Invoice.
+                  </p>
+                )}
 
                 <Button type="submit" className="other-invoice-submit-button" disabled={!canSubmit}>
                   {submitting

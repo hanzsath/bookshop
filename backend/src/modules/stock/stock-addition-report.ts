@@ -4,6 +4,7 @@ import { prisma } from '../../config/database.js';
 import { getBusinessLogoForDocument } from '../settings/logo-routes.js';
 import { renderStockAdditionPdf, stockAdditionFilename } from './stock-addition-pdf.js';
 import { compareHandOverItemSku } from '../exports/hand-over-items.js';
+import { resolveBusinessPresentation } from '../settings/business-profile.js';
 
 export const STOCK_ADDITION_REPORT_MAX_ROWS = 20_000;
 
@@ -75,16 +76,8 @@ const defaultDependencies: StockAdditionPdfDependencies = {
 };
 
 function businessInfo(value: Record<string, unknown>) {
-  const text = (key: string) => typeof value[key] === 'string' && (value[key] as string).trim()
-    ? (value[key] as string).trim()
-    : null;
-  return {
-    name: text('name') ?? 'Kumari Enterprise',
-    tagline: text('tagline'),
-    address: text('address'),
-    phone: text('phone'),
-    email: text('email'),
-  };
+  const profile = resolveBusinessPresentation(value);
+  return { name: profile.name, tagline: profile.tagline || null, address: profile.address || null, phone: profile.phone || null, email: profile.email || null };
 }
 
 export function createStockAdditionPdfHandler(

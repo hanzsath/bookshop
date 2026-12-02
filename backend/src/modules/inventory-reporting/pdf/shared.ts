@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { ReportMetadata } from '../types.js';
+import { APPLICATION_IDENTITY } from '../../settings/business-profile.js';
 
 const FONT_PATH = fileURLToPath(new URL('../../../../assets/fonts/noto-sans-sinhala/NotoSansSinhala-Variable.ttf', import.meta.url));
 const FONT = 'InventoryReportUnicode';
@@ -125,7 +126,7 @@ function beginStream(doc: PDFKit.PDFDocument) {
 }
 
 export function startPdf(input: { title: string; subtitle?: string; metadata: ReportMetadata; branding: PdfBranding; confidential?: boolean; tableFontSize?: number }): PdfDocumentContext {
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: PDF_MARGIN, right: PDF_MARGIN, bottom: PDF_MARGIN, left: PDF_MARGIN }, bufferPages: true, compress: false, info: { Title: input.title, Author: input.branding.name, Subject: `Snapshot ${input.metadata.snapshotId}`, Creator: 'Kumari Enterprise Inventory Reporting', CreationDate: new Date(input.metadata.generatedAt) } });
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: PDF_MARGIN, right: PDF_MARGIN, bottom: PDF_MARGIN, left: PDF_MARGIN }, bufferPages: true, compress: false, info: { Title: input.title, Author: input.branding.name, Subject: `Snapshot ${input.metadata.snapshotId}`, Creator: APPLICATION_IDENTITY, CreationDate: new Date(input.metadata.generatedAt) } });
   registerFont(doc);
   const { chunks, done } = beginStream(doc);
   const context = { doc, chunks, done, metadata: input.metadata, branding: input.branding, title: input.title, subtitle: input.subtitle, confidential: Boolean(input.confidential), pageWidth: doc.page.width, pageHeight: doc.page.height, contentWidth: doc.page.width - PDF_MARGIN * 2, bodyY: 0, tableFontSize: input.tableFontSize ?? 9 } satisfies PdfDocumentContext;
@@ -141,7 +142,7 @@ function drawHeading(context: PdfDocumentContext, firstPage: boolean): number {
     try { doc.image(branding.logo.buffer, x, y, { fit: [52, 38], align: 'center', valign: 'center' }); } catch { /* Keep the text brand if the stored logo cannot be decoded. */ }
   }
   const brandX = x + (firstPage && branding.logo ? 62 : 0);
-  const businessName = branding.name || 'Kumari Enterprise';
+  const businessName = branding.name || APPLICATION_IDENTITY;
   doc.font(resolveReportFont(businessName, true)).fontSize(firstPage ? 16 : 10).fillColor(COLORS.navy).text(businessName, brandX, y, { width: context.contentWidth - (brandX - x), lineBreak: false, ellipsis: true, characterSpacing: 0 });
   if (firstPage) {
     const details = [branding.tagline, branding.address, branding.phone, branding.email].filter((part): part is string => Boolean(part?.trim()));
@@ -282,7 +283,7 @@ export async function finishPdf(context: PdfDocumentContext): Promise<Buffer> {
   }
   for (let index = 0; index < pages.count; index += 1) {
     doc.switchToPage(pages.start + index);
-    const footer = `${context.confidential ? 'CONFIDENTIAL · ' : ''}Kumari Enterprise · ${context.metadata.reportDate} · Page ${index + 1} of ${pages.count}`;
+    const footer = `${context.confidential ? 'CONFIDENTIAL · ' : ''}${APPLICATION_IDENTITY} · ${context.metadata.reportDate} · Page ${index + 1} of ${pages.count}`;
     doc.font(resolveReportFont(footer)).fontSize(8).fillColor(COLORS.muted).text(footer, PDF_MARGIN, context.pageHeight - PDF_MARGIN - 16, { width: context.contentWidth, align: 'center', lineBreak: false, characterSpacing: 0 });
   }
   doc.end();
