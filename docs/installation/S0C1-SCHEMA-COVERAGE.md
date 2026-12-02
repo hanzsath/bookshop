@@ -6,6 +6,8 @@ This register is a static comparison of `backend/prisma/schema.prisma`, `databas
 
 A canonical SQL baseline is **blocked pending migration-history design**. The intended current structure can largely be reconstructed, but there is no safe source-established tracking procedure that lets a full-final-state baseline coexist with the existing Prisma migration history: multiple historical migrations would immediately attempt to add columns/tables/constraints that a final-state baseline must already contain. Automatically resolving all historical migrations as applied is specifically not approved. This register records the conflicts; it does not prescribe that shortcut.
 
+S0C.2 later selected a different path: a pre-first-migration prerequisite baseline followed by normal execution of the preserved 13 migrations, with a separate checksum marker. The SQL artifact and PG16 validation remain pending; this register is still not executable. See [S0C.2 strategy](S0C2-MIGRATION-STRATEGY.md).
+
 ## Coverage key
 
 - **Base SQL:** object or historical definition appears in `database/schema.sql`.

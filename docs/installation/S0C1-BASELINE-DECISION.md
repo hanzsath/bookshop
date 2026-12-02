@@ -36,3 +36,7 @@ For a fresh installation, setting owner-provided `business_info` before invoice/
 5. If preserving existing application behavior is required, use an explicit versioned “legacy defaults” compatibility decision rather than silently changing the shared fallback.
 
 This is not implemented or approved by S0C.1.
+
+## S0C.2 follow-up
+
+S0C.2 selected a proposed prerequisite-baseline plus preserved Prisma-history strategy. It uses a separate checksum marker rather than adding a baseline row to `_prisma_migrations`. The exact baseline SQL and marker/migration implementation are still pending; see [S0C.2 migration strategy](S0C2-MIGRATION-STRATEGY.md) and [ledger contract](S0C2-MIGRATION-LEDGER-CONTRACT.md). Fresh installation remains unverified.
