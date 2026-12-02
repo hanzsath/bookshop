@@ -19,4 +19,4 @@ An administrator should configure company settings and access deliberately. Star
 
 ## Known first-run limitation
 
-The legacy seed has been retired and exits without opening a database connection. S0C.4's catalog and verifier are source-only and provide no database adapter, runnable initializer, or first-administrator path. No initialization command or database was used during S0C.4. This remains an owner decision and acceptance blocker for a novice-friendly public installation.
+The legacy seed has been retired and exits without opening a database connection. S0C.4 and S0C.5 provide source-only verification and first-administrator contracts, but no database adapter or runnable initializer. No initialization command or database was used during those milestones. See the [S0C.5 first-administrator design](../installation/S0C5-FIRST-ADMINISTRATOR-DESIGN.md); it is not an executable setup command. This remains an owner decision and acceptance blocker for a novice-friendly public installation.
