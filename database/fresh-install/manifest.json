@@ -1,0 +1,156 @@
+{
+  "baselineId": "bookshop-prerequisite-v1",
+  "baselineVersion": 1,
+  "sha256Algorithm": "SHA-256",
+  "baselineFile": "0001-prerequisite-schema.sql",
+  "baselineSha256": "dbad3c08537aec56733261de6dc3d956bc06dda08864779d6a693acc967c7d86",
+  "markerTable": "public.installation_attestations",
+  "markerKey": "bookshop",
+  "postgresqlTarget": 16,
+  "prerequisiteState": "immediately before 20261108130000_company_permissions",
+  "historicalPrismaMigrations": [
+    {
+      "name": "20261108130000_company_permissions",
+      "file": "backend/prisma/migrations/20261108130000_company_permissions/migration.sql",
+      "sha256": "7e74ccc19cb0a40747ba86b90eb137e77702f06522cd8713e0e3266f7314e11b"
+    },
+    {
+      "name": "20261110120000_permission_foundation",
+      "file": "backend/prisma/migrations/20261110120000_permission_foundation/migration.sql",
+      "sha256": "0a50d996565965bd4486504990cf0bb5c27d5371a201543c6f4b04985e202de9"
+    },
+    {
+      "name": "20261114120000_sales_edit_permission",
+      "file": "backend/prisma/migrations/20261114120000_sales_edit_permission/migration.sql",
+      "sha256": "547f006026ac492aa7caba2f408e442c4dcbea1fe968da132c4646981b05da58"
+    },
+    {
+      "name": "20261114130000_allow_sale_edit_stock_movement",
+      "file": "backend/prisma/migrations/20261114130000_allow_sale_edit_stock_movement/migration.sql",
+      "sha256": "e88fb3323a2dbb9b3a3b3048849674dd2f32e7904f0b52a036b218add513b447"
+    },
+    {
+      "name": "20261114160000_student_barcode",
+      "file": "backend/prisma/migrations/20261114160000_student_barcode/migration.sql",
+      "sha256": "ffc32af1d50cba7e5e5db50245bf67850b02d0ed05dfa90696526d037c2304d8"
+    },
+    {
+      "name": "20261114210000_employee_nic_garment_salary",
+      "file": "backend/prisma/migrations/20261114210000_employee_nic_garment_salary/migration.sql",
+      "sha256": "bf214cc9dd71cd8ca883ed0eeeb17cba4ddaf615dd762889e68036cb45239d82"
+    },
+    {
+      "name": "20261116063500_other_invoice_edit_stock_movement",
+      "file": "backend/prisma/migrations/20261116063500_other_invoice_edit_stock_movement/migration.sql",
+      "sha256": "737e7e0595c469c11fb7e83abbd60347d4a2de35f6df750f3b64fa7c3c3ac673"
+    },
+    {
+      "name": "20261116100000_other_invoice_market_price_snapshot",
+      "file": "backend/prisma/migrations/20261116100000_other_invoice_market_price_snapshot/migration.sql",
+      "sha256": "37e84f4c09d4958bd9af74b5f6c3d94cce9638589d4c267e13400ae570b451ba"
+    },
+    {
+      "name": "20261117111500_other_invoice_bank_snapshots",
+      "file": "backend/prisma/migrations/20261117111500_other_invoice_bank_snapshots/migration.sql",
+      "sha256": "1737a520f4141abc2e88dfcabd3fc50261308dd5c73d7e23928beae541c5fb2b"
+    },
+    {
+      "name": "20261119120000_allow_duplicate_student_barcodes",
+      "file": "backend/prisma/migrations/20261119120000_allow_duplicate_student_barcodes/migration.sql",
+      "sha256": "9d77e461389ef305b15ee6b5d03200c4ce4442cf849b3c101340e4ac3c5995af"
+    },
+    {
+      "name": "20261120120000_items_view_permission",
+      "file": "backend/prisma/migrations/20261120120000_items_view_permission/migration.sql",
+      "sha256": "644ca17db59d319b4b394b9c2807bd32046de1c1520d3b2de06d09dcd49d0b1c"
+    },
+    {
+      "name": "20261120130000_sale_item_sku_snapshots",
+      "file": "backend/prisma/migrations/20261120130000_sale_item_sku_snapshots/migration.sql",
+      "sha256": "e3f5d3bcfc7fb72bead1fe60f368e21602c4e8b85c680ceec495d110df1bb08c"
+    },
+    {
+      "name": "20261127181500_stock_alert_partial_unique",
+      "file": "backend/prisma/migrations/20261127181500_stock_alert_partial_unique/migration.sql",
+      "sha256": "48b8751462a3b5f2b8929a132eb9b98921da5cf7b7ceae1b4b5d9af8cf1e67be"
+    }
+  ],
+  "forwardReconciliationMigrations": [
+    {
+      "name": "20261202100000_item_color_forward_reconciliation",
+      "file": "backend/prisma/migrations/20261202100000_item_color_forward_reconciliation/migration.sql",
+      "sha256": "20d416ea9a6ef93ca35e4345c1f8a4f05a3991304f368228554e40584da4351c"
+    },
+    {
+      "name": "20261202110000_user_preferences_forward_reconciliation",
+      "file": "backend/prisma/migrations/20261202110000_user_preferences_forward_reconciliation/migration.sql",
+      "sha256": "1295c33f718404ba7f2235f88f3b75ceb0be11b6c6316cb03dc67fc120124591"
+    },
+    {
+      "name": "20261202120000_installation_attestation_reconciliation",
+      "file": "backend/prisma/migrations/20261202120000_installation_attestation_reconciliation/migration.sql",
+      "sha256": "a386c477ea134a6f7e452ae30b3079725523f8a01cbd04223176aaf5803c7d27"
+    }
+  ],
+  "requiredForwardObjects": [
+    "items.color_code VARCHAR(7) NULL",
+    "user_preferences(user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, value JSONB NOT NULL DEFAULT {}::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    "installation_attestations"
+  ],
+  "companyForeignKeyCandidate": "deferred; requires isolated PostgreSQL verification and owner approval",
+  "expectedFinalTables": [
+    "companies",
+    "students",
+    "items",
+    "inventory",
+    "stock_movements",
+    "roles",
+    "users",
+    "sessions",
+    "sales",
+    "sale_items",
+    "payments",
+    "stock_alerts",
+    "employees",
+    "employee_attendance",
+    "salary_entries",
+    "expenses",
+    "other_invoice_counters",
+    "other_invoices",
+    "other_invoice_items",
+    "app_settings",
+    "audit_logs",
+    "user_companies",
+    "user_company_permissions",
+    "permission_definitions",
+    "role_permission_defaults",
+    "user_permission_assignments",
+    "user_preferences",
+    "installation_attestations"
+  ],
+  "requiredPrerequisiteObjects": [
+    "companies",
+    "students",
+    "items",
+    "inventory",
+    "stock_movements",
+    "roles",
+    "users",
+    "sessions",
+    "sales",
+    "sale_items",
+    "payments",
+    "stock_alerts",
+    "employees",
+    "employee_attendance",
+    "salary_entries",
+    "expenses",
+    "other_invoice_counters",
+    "other_invoices",
+    "other_invoice_items",
+    "app_settings",
+    "audit_logs",
+    "installation_attestations",
+    "pgcrypto"
+  ]
+}
