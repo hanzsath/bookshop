@@ -18,7 +18,7 @@ Some current profit views do not include all salary or expense data. Preserve an
 
 ### Can I use public source code as I wish?
 
-No license is currently supplied. Public visibility alone grants no reuse rights. See the [license status](../publication/LICENSE-STATUS.md).
+MIT has been selected by the owner, but its license file is pending confirmation of the copyright holder and licensing authority. Public visibility alone grants no reuse rights. See [license status](../publication/LICENSE-STATUS.md).
 
 ### Where do I report a security issue?
 

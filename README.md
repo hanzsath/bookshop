@@ -50,4 +50,4 @@ Important limitations include the unresolved fresh-install bootstrap noted above
 
 ## License
 
-No license file is currently provided. Public visibility alone does not grant permission to use, modify or redistribute this software. See [LICENSE STATUS](docs/publication/LICENSE-STATUS.md); the owner must select and approve a license before reuse rights can be stated.
+The owner selected MIT, but a `LICENSE` file is pending confirmation of the legal copyright holder and authority to license all project-owned material. Until then, no reuse permission should be inferred. See [license status](docs/publication/LICENSE-STATUS.md).

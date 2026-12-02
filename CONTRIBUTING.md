@@ -18,3 +18,5 @@ Commit messages in this repository commonly use conventional prefixes such as `f
 ## Data and security rules
 
 Never commit passwords, tokens, private keys, `.env` files, production configuration, database dumps, generated live reports, or real student/customer/employee/invoice/financial information. Use placeholders and synthetic records. Do not include private audit evidence or production screenshots. Do not weaken tests to make a change pass. Report suspected security issues privately using the process in [SECURITY.md](SECURITY.md), not a public issue.
+
+The owner selected MIT for project-owned material. A root license file is pending confirmation of the legal copyright holder and licensing authority. Third-party assets retain their separate notices; do not assume project terms replace them.
