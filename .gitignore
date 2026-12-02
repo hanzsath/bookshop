@@ -102,3 +102,5 @@ temp/
 /backend/.g8-2cd-rollback-*/
 /frontend/dist.predeploy-*/
 /frontend/dist.staging-*/
+/frontend/dist.backup-*/
+/frontend/dist.previous-*/
