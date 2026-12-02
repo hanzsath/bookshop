@@ -14,6 +14,8 @@ S0C.1 compared the current models, standalone schema, SQL changes and Prisma mig
 
 The legacy seed command has been retired and fails closed without opening a database connection. S0C.4 adds a versioned source catalog and read-only initialization verifier; S0C.5 adds an injected first-administrator service and interactive input contract. Neither milestone provides a production adapter or bootstrap runner. Fresh installation and first-administrator provisioning remain unsupported and unverified. Do not treat `db:generate`, `db:migrate`, `db:push`, or the retired seed notice as a complete installation procedure.
 
+S0C.6 defines generic business-profile resolution for missing settings and requires an owner-configured business name before new Other Invoices can be created. It does not initialize settings or change historical invoice snapshots. Existing installations must have an authorized owner review business configuration before any future deployment of these changes. The student sales invoice PDF still has an unresolved legacy fallback, so output compatibility and public-source cleanup remain open. See the [S0C.6 audit](../installation/S0C6-BUSINESS-CONFIGURATION-AUDIT.md), [profile contract](../installation/S0C6-BUSINESS-PROFILE-CONTRACT.md) and [compatibility record](../installation/S0C6-COMPATIBILITY-AND-VALIDATION.md).
+
 ## Repository and dependency setup (when bootstrap is resolved)
 
 1. Clone the repository and inspect the chosen release/tag.

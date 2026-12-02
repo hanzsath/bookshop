@@ -19,6 +19,8 @@ Names below were traced to `backend/src/config/env.ts`, application source and `
 
 Advanced permission switches `PERMISSION_MANAGEMENT_ENABLED` and `PERMISSION_EVALUATOR_ENABLED` are read directly from `process.env` in source and default to off when unset. They are rollout gates, not general user configuration; enabling them requires the relevant migrations, parity review and owner-approved validation. The checked-in example lists these switches, but `env.ts` does not validate them.
 
+Business identity is configured in the authenticated Settings page (`business_info`): business name, tagline, address, phone and email. The logo and Other Invoice salesperson/bank configuration use their existing separate settings controls. No organization identity or bank details are supplied as a fresh-install default. Configure a business name before creating an Other Invoice; existing invoice snapshots remain unchanged. Review [the S0C.6 business profile contract](../installation/S0C6-BUSINESS-PROFILE-CONTRACT.md) before upgrading an existing installation. Student sales invoice branding still has a legacy fallback whose compatibility remains under review.
+
 `SATH_ADMIN_PASSWORD` is not a supported configuration option. The legacy seed is retired and no administrator-creation command is currently available. Do not provide passwords to seed scripts or command-line arguments.
 
 Timezone behavior is handled in application code (report/date UI includes Asia/Colombo behavior); no supported application `TZ` setting is defined by the backend environment schema. Do not infer that changing host timezone is a supported substitute.
