@@ -68,6 +68,13 @@ temp/
 *.sqlite3
 *.db
 *.db-journal
+*.dump
+*.dump.gz
+*.pgdump
+*.backup
+*.backup.gz
+*.sql.gz
+generated-reports/
 
 # ==========================================
 # Private keys and certificates
