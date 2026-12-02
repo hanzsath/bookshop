@@ -83,14 +83,19 @@ export async function readHiddenInput(
     input.resume();
     input.on('keypress', onKeypress);
     input.once('end', onEnd);
+    input.once('close', onEnd);
     process.once('SIGINT', onSignal);
     return await result;
   } finally {
     input.off('keypress', onKeypress);
     input.off('end', onEnd);
+    input.off('close', onEnd);
     process.off('SIGINT', onSignal);
-    if (rawModeEnabled) input.setRawMode(previousRawMode);
-    output.write('\n');
+    try {
+      if (rawModeEnabled) input.setRawMode(previousRawMode);
+    } finally {
+      output.write('\n');
+    }
   }
 }
 
@@ -190,7 +195,7 @@ export async function runFirstAdministratorSetup(
     if (!await prompts.confirm('Create this superadmin account?', false)) return { status: 'cancelled' };
 
     const account = await createFirstSuperadmin(service, accountInput);
-    prompts.showSuccess(account);
+    try { prompts.showSuccess(account); } catch { /* transaction is already committed; return its success result */ }
     return { status: 'created', account };
   } catch (error) {
     if (error instanceof SetupCancelledError) return { status: 'cancelled' };

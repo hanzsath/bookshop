@@ -302,13 +302,14 @@ class FakePrompts implements FirstAdministratorPrompts {
   summary: { username: string; displayName: string; email: string | null } | null = null;
   success = false;
   confirms = 0;
+  throwOnSuccess = false;
   constructor(private readonly answers: string[], private readonly confirmation = true, private readonly eligible = true) {}
   assertInteractive() {}
   showIntro() { this.shown.push('intro'); }
   async ask(prompt: string) { this.shown.push(prompt); return this.answers.shift() ?? ''; }
   async askSecret(prompt: string) { this.shown.push(prompt); return this.answers.shift() ?? ''; }
   showSummary(summary: { username: string; displayName: string; email: string | null }) { this.summary = summary; }
-  showSuccess() { this.success = true; }
+  showSuccess() { if (this.throwOnSuccess) throw new Error('terminal output failed'); this.success = true; }
   async confirm(_prompt: string, defaultValue: false) { assert.equal(defaultValue, false); this.confirms += 1; return this.confirmation; }
 }
 
@@ -333,6 +334,15 @@ test('ineligible installations are rejected before identity or password prompts'
   assert.deepEqual(result, { status: 'ineligible', reason: 'installation-not-verified' });
   assert.deepEqual(prompts.shown, ['intro']);
   assert.equal(fixture.calls.includes('create-user'), false);
+});
+
+test('a terminal write failure after commit still returns the committed account result', async () => {
+  const fixture = makeAdapter();
+  const prompts = new FakePrompts([input.username, input.displayName, '', input.password, input.password]);
+  prompts.throwOnSuccess = true;
+  const result = await runFirstAdministratorSetup(prompts, serviceOptions(fixture.adapter, async () => 'synthetic-hash'));
+  assert.equal(result.status, 'created');
+  assert.equal(fixture.state().users.length, 1);
 });
 
 test('default confirmation cancellation and password mismatch never create an account', async () => {
