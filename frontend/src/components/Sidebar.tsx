@@ -127,20 +127,17 @@ const INSIGHTS: NavItem[] = [
 ];
 
 interface SidebarProps {
-  open: boolean;
-  setOpen: (value: boolean) => void;
   isMobile: boolean;
   mobileOpen: boolean;
   onCloseMobile: (restoreFocus?: boolean) => void;
 }
 
 export default function Sidebar({
-  open,
-  setOpen,
   isMobile,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const [open, setOpen] = useState(true);
   const { user } = useAuth();
   const { active } = useCompany();
   const location = useLocation();
@@ -272,8 +269,7 @@ export default function Sidebar({
         role={isMobile && mobileOpen ? 'dialog' : undefined}
         hidden={isMobile && !mobileOpen}
         className={`app-sidebar sidebar-shell relative z-40 flex h-dvh shrink-0 flex-col
-        overflow-visible border-r transition-[width,background-color,border-color,transform]
-        duration-[var(--motion-standard)] ease-[var(--motion-ease-out)]
+        overflow-visible border-r
         ${
           isMobile
             ? `fixed inset-y-0 left-0 z-[60] w-[min(18rem,calc(100vw-3rem))] shadow-pop ${
@@ -294,7 +290,7 @@ export default function Sidebar({
         </div>
 
         {expanded && (
-          <div className="sidebar-content-in motion-fade-in sidebar-brand-copy min-w-0 flex-1">
+          <div className="sidebar-brand-copy min-w-0 flex-1">
             <p className="sidebar-brand-name truncate">
               Bookshop
             </p>
@@ -308,7 +304,7 @@ export default function Sidebar({
           type="button"
           onClick={() => {
             setTooltip(null);
-            setOpen(!open);
+            setOpen((current) => !current);
           }}
           aria-label={open ? 'Collapse sidebar' : 'Expand sidebar'}
           aria-expanded={open}
@@ -329,7 +325,7 @@ export default function Sidebar({
           <IconChevronRight
             size={16}
             aria-hidden="true"
-            className={`transition-transform duration-200 ${
+            className={`sidebar-collapse-chevron ${
               open ? 'rotate-180' : ''
             }`}
           />
@@ -429,7 +425,7 @@ function NavSection({
     <div className="sidebar-section space-y-1">
       {open ? (
         <h2
-          className="sidebar-content-in motion-fade-in sidebar-section-heading mb-1 px-3 pb-1 pt-1"
+          className="sidebar-section-heading mb-1 px-3 pb-1 pt-1"
         >
           {title}
         </h2>
@@ -517,7 +513,7 @@ function SettingsSection({
           <IconSettings size={19} />
         </span>
 
-        <span className="sidebar-content-in motion-fade-in min-w-0 flex-1">
+        <span className="min-w-0 flex-1">
           Settings
         </span>
 
@@ -617,7 +613,7 @@ function NavItem({
 
           {open && (
             <>
-              <span className="sidebar-content-in motion-fade-in min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {item.label}
               </span>
 

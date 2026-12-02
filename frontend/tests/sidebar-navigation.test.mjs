@@ -253,7 +253,7 @@ test('sidebar styling uses existing semantic tokens and no extra navigation depe
   assert.match(css, /var\(--color-surface\)/);
   assert.match(css, /var\(--color-primary-soft\)/);
   assert.match(css, /var\(--color-border\)/);
-  assert.match(css, /var\(--motion-standard\)/);
+  assert.match(css, /transition-duration:\s*var\(--motion-standard\)/);
   assert.equal(packageJson.dependencies['@floating-ui/react'], undefined);
   assert.equal(packageJson.dependencies['react-tooltip'], undefined);
 });

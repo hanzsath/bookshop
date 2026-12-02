@@ -22,9 +22,9 @@ test('shell uses M1 motion tokens and respects reduced-motion preferences', asyn
     read('../src/components/Header.tsx'), read('../src/components/Header.css'),
     read('../src/styles/animations.css'),
   ]);
-  assert.match(sidebar, /duration-\[var\(--motion-standard\)\]/);
-  assert.match(sidebar, /motion-fade-in/);
   assert.match(sidebarCss, /transition-duration:\s*var\(--motion-standard\)/);
+  assert.match(sidebarCss, /transition-timing-function:\s*cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)/);
+  assert.doesNotMatch(sidebar, /motion-fade-in|sidebar-content-in/);
   assert.match(header, /header-company-dropdown motion-slide-in/);
   assert.match(header, /header-account-dropdown motion-slide-in/);
   assert.match(headerCss, /prefers-reduced-motion:\s*reduce/);

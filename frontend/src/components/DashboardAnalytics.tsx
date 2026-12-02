@@ -68,11 +68,23 @@ export function DashboardBars({ title, data, label, value, formatValue = (number
   useEffect(() => {
     const element = chartRef.current;
     if (!element) return;
-    const updateWidth = () => setWidth(Math.max(280, Math.floor(element.getBoundingClientRect().width)));
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
+    const measureWidth = () => Math.max(280, Math.floor(element.getBoundingClientRect().width));
+    setWidth(measureWidth());
+    let resizeTimeout: number | undefined;
+    const observer = new ResizeObserver(() => {
+      // The sidebar animates width; let the SVG scale during that short transition,
+      // then rebuild its geometry once the available layout width has settled.
+      window.clearTimeout(resizeTimeout);
+      resizeTimeout = window.setTimeout(() => {
+        const nextWidth = measureWidth();
+        setWidth((current) => current === nextWidth ? current : nextWidth);
+      }, 100);
+    });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(resizeTimeout);
+    };
   }, []);
 
   const values = data.map((row) => Math.max(0, Number(row[value]) || 0));

@@ -7,7 +7,6 @@ import MaintenanceBanner from './MaintenanceBanner';
 import './Layout.css';
 
 export default function Layout() {
-  const [open, setOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
@@ -125,8 +124,6 @@ export default function Layout() {
         />
       )}
       <Sidebar
-        open={open}
-        setOpen={setOpen}
         isMobile={isMobile}
         mobileOpen={mobileOpen}
         onCloseMobile={(restoreFocus = true) => {
