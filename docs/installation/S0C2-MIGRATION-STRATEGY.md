@@ -93,3 +93,7 @@ Do not execute the manual item-colour or user-preferences files as parallel setu
 - No schema changes at API startup. No reset/drop/repair command. Existing and fresh paths converge after the same appended migration set.
 
 These are proposed contracts; no migration or schema file was executed or created in S0C.2.
+
+## S0C.3 implementation status
+
+S0C.3 has since authored the pre-first-migration SQL artifact, baseline manifest and parameterized marker template, plus append-only item-colour, user-preferences and installation-attestation migrations. These files remain source-only and have not been executed. Their contracts and remaining PostgreSQL verification requirements are documented in [S0C.3 prerequisite schema](S0C3-PREREQUISITE-SCHEMA.md). Fresh installation remains unsupported pending isolated PostgreSQL verification and a reviewed initializer.
