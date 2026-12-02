@@ -1,10 +1,12 @@
 # BUG-UI-001 — Sidebar collapse/expand performance
 
-**Status:** Implemented and locally validated; awaiting owner deployment approval and browser smoothness verification.
+**Status:** Implemented, locally validated, deployed and accepted by the owner. Independent browser performance profiling remains outstanding.
 
 ## Owner report
 
 The owner reported that sidebar collapse and expansion felt laggy and visually uneven in the deployed application. The existing sidebar design was accepted and remains unchanged.
+
+The owner later confirmed deployment and acceptance of the sidebar fix. The owner reports the production frontend build processed 157 modules in 4.95 seconds and production HTTPS returned HTTP 200. These are owner-provided release facts, not an independently measured sidebar performance trace.
 
 ## Source-confirmed causes
 
@@ -34,13 +36,13 @@ The source establishes the removed parent rerender path and that chart-width upd
 ## Validation
 
 - Focused shell, sidebar, dashboard and performance-contract tests: passed.
-- Full database-free frontend suite: **302 passed, 0 failed** (299 baseline + 3 regression tests).
+- Full database-free frontend suite: **302 passed, 0 failed** (owner-confirmed latest baseline; BUG-UI-001 validation record).
 - TypeScript no-emit: passed.
 - Tailwind CSS 3 compilation: passed.
 - Isolated Vite build: passed at `/tmp/bookshop-ui-sidebar-fix-build`, 157 modules.
 - `git diff --check`: passed before commit.
-- Browser performance profiling: unavailable. No browser/computer-use tool, Chromium, Chrome, Firefox, Playwright or Puppeteer installation was available in this environment. No browser or dependency was installed.
+- Browser performance profiling: not independently performed. Owner visual acceptance covers the deployed sidebar behavior; it does not establish frame timing or an independently profiled smoothness result. No browser or dependency was installed for this finalization task.
 
 ## Rollback
 
-After the scoped local commit, inspect its changed-file list and revert only that commit if rollback is approved. Alternatively restore only `Layout.tsx`, `Sidebar.tsx`, `Sidebar.css`, `DashboardAnalytics.tsx`, the targeted CSS section and the bug regression test to the prior commit. Preserve all other commits and the pre-existing untracked paths. Do not deploy this change until the owner approves it.
+The owner has approved and accepted the deployed fix. If a later source rollback is authorized, revert only the scoped BUG-UI-001 commit after inspecting its file list, or restore only the documented changed files. Preserve all other commits and local files. The owner identifies `frontend/dist.backup-sidebar-20261202-085121` as the retained pre-fix backup; presence is verified read-only, contents are not hash-verified. Follow the separately approved deployment recovery procedure before any production restore.

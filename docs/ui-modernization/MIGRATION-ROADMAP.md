@@ -2,7 +2,7 @@
 
 Each milestone requires separate explicit owner approval. Keep behavior stable, migrate narrow slices, and retain a rollback point per milestone. Shared acceptance for every milestone: no backend/data/business changes, permission/company tests pass, responsive and keyboard review, no source changes outside approved scope, `git diff --check`, and isolated build/tests when authorized.
 
-Historical milestone notes below describe their validation state when each stage was recorded. The owner later reports deploying the combined modernized frontend and accepting its current appearance; see `M10-OWNER-ACCEPTANCE.md`. This later owner acceptance does not retroactively establish formal browser, viewport, keyboard, print or assistive-technology coverage.
+Historical milestone notes below describe their validation state when each stage was recorded. The owner confirms deployment and accepts the combined modernized frontend and BUG-UI-001 sidebar behavior; see `M10-OWNER-ACCEPTANCE.md`. This owner acceptance does not retroactively establish formal browser, viewport, keyboard, print or assistive-technology coverage, or independently measured runtime performance.
 
 | Milestone | Scope and likely files | Dependencies | Risks / acceptance | Rollback |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Historical milestone notes below describe their validation state when each stage
 | M7 — Reports/companies/employees/attendance/salaries | Corresponding pages, CSS, models and tests | M1–M3 | **Complete in source and locally validated, not deployed.** Dates, financial calculations and caveats, payroll, exports and company isolation unchanged; browser review pending | See `M7-ROLLBACK.md`; revert M7 presentation/test/docs changes only |
 | M8 — Remaining pages | Alerts, other billing, settings, users, permissions, audit, exports, maintenance, item summary and login | M1–M3 | **Complete in source and locally validated, not deployed.** Permission, invoice, settings, authentication and maintenance behavior preserved; browser visual acceptance pending | See `M8-ROLLBACK.md`; revert M8 presentation/test/docs changes only |
 | M9 — Motion/accessibility/performance | Shared/page CSS, accessibility tests, selected render paths | After major page migration | **Complete at source/build level; not deployed.** M9 source inventory, scoped focus and motion refinements, equivalent isolated build measurement, regression tests and rollback docs are complete. Browser/AT/print acceptance remains pending. | See `M9-ROLLBACK.md`; revert only M9 CSS/test/documentation changes |
-| M10 — Regression/staging/release prep | Tests, isolated build evidence, release docs only | M1–M9 | Full approved database-free regression, source/build checks, staging acceptance and rollback plan | Do not deploy until separate approval; retain prior artifact |
+| M10 — Final acceptance and repository finalization | Review, owner acceptance record, scoped local commits | M1–M9 and BUG-UI-001 | Owner confirms deployed UI/sidebar acceptance; frontend baseline 302/0; scoped local cleanup commits complete. No push or deployment in this task. | Retain private evidence locally; do not push until outgoing history and destination visibility are reviewed |
 
 ## Recommended M1 first slice (completed)
 
@@ -24,4 +24,4 @@ Keep Tailwind 3; inventory token consumers; choose a small semantic light palett
 
 ## Final acceptance status
 
-M0–M9 are complete at source level. The owner reports successful frontend deployment and accepts the current visual appearance; formal browser/AT/print coverage remains incomplete. M10 automated frontend validation passed, but final Git publication is paused because private production audit/business evidence is present in the worktree and repository visibility is unknown. See `M10-RELEASE-REPORT.md` and `M10-GIT-PUBLICATION.md`. Do not begin another milestone until M10 review and publication are resolved.
+M0–M9 are complete at source level; the owner confirms BUG-UI-001 is deployed and accepts the sidebar behavior. Formal browser/AT/print coverage and runtime performance profiling remain incomplete. This finalization task records acceptance and creates scoped local commits only. No push is authorized; private production evidence stays local and destination visibility/outgoing-history review remains a publication gate. See `M10-RELEASE-REPORT.md` and `M10-GIT-PUBLICATION.md`.

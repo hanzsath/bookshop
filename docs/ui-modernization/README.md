@@ -1,6 +1,6 @@
 # Bookshop Management UI 2.0 — Modernization Record
 
-**Status:** M0 audit and M1–M9 modernization complete at source level. The owner reports successful frontend deployment and accepts the current visual appearance. Formal viewport, keyboard, print and assistive-technology browser coverage remains incomplete. M10 repository publication is pending a sensitive-content review gate.
+**Status:** M0 audit and M1–M9 modernization complete at source level. The owner confirms the frontend and BUG-UI-001 sidebar fix are deployed and accepts the current appearance and sidebar behavior. Formal viewport, keyboard, print and assistive-technology browser coverage remains incomplete. M10 scoped local commits are complete; no push is included.
 
 **Scope:** Frontend audit and approved light-theme, shell/navigation, shared-component and dashboard/analytics modernization.
 **Evidence date:** 2026-12-02.
@@ -79,9 +79,10 @@ This directory records the frontend baseline and modernization work. Source refe
 - [M10 release report](M10-RELEASE-REPORT.md)
 - [M10 Git publication](M10-GIT-PUBLICATION.md)
 - [M10 rollback](M10-ROLLBACK.md)
+- [BUG-UI-001 sidebar performance](BUG-UI-001-SIDEBAR-PERFORMANCE.md)
 
 ## Scope and guardrails
 
-M1 established the light-theme styling foundation, M2 refined the shell/navigation, M3 refined shared UI primitives, M4 modernized dashboard presentation, M5 modernized New Sale and Bill detail, M6 refined sales/students/items/stock, M7 refined reports/administration, M8 refined remaining pages, and M9 completed source-level accessibility, motion, CSS and performance refinement. No M0–M9 dependency change was made. The owner reports production frontend deployment and visual acceptance; formal browser and assistive-technology coverage remains limited. M10 publication is not complete while repository visibility and private untracked evidence are unresolved. Preserve existing behavior, authorization, company scoping, financial calculations and warnings, payroll and attendance rules, exports, invoice printing, authentication and maintenance workflows, and Sinhala/English workflows.
+M1 established the light-theme styling foundation, M2 refined the shell/navigation, M3 refined shared UI primitives, M4 modernized dashboard presentation, M5 modernized New Sale and Bill detail, M6 refined sales/students/items/stock, M7 refined reports/administration, M8 refined remaining pages, and M9 completed source-level accessibility, motion, CSS and performance refinement. No M0–M9 dependency change was made. The owner confirms production deployment and visual acceptance, including BUG-UI-001 sidebar behavior; this is not formal browser coverage or measured runtime performance. Private audit and production evidence is retained locally and excluded from commits. Do not push without a separate review of destination visibility and all outgoing commits. Preserve existing behavior, authorization, company scoping, financial calculations and warnings, payroll and attendance rules, exports, invoice printing, authentication and maintenance workflows, and Sinhala/English workflows.
 
 Finding statuses: **VERIFIED** means directly visible in checked-in source or package metadata; **PARTIALLY VERIFIED** means source gives evidence but runtime behavior is not established; **UNVERIFIED** needs a safe runtime/browser or deployment check; **NOT APPLICABLE** means outside the frontend audit; **BLOCKED** means evidence could not be collected within the read-only scope.

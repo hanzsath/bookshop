@@ -1,29 +1,29 @@
 # M10 — Git publication record
 
-## Initial repository state
+## Repository state and local-only scope
 
-- Branch: `main`.
-- Configured remote: `origin` at the repository's configured GitHub HTTPS URL.
-- Initial divergence: local `main` was 12 commits ahead of `origin/main`; no staged changes.
-- The 12 original outgoing hashes and subjects were inventoried in the M10 review session. They span frontend, backend/API/business behavior, tests and inventory-reporting docs.
-- Two reviewed local commits were added: `39244f0 docs(ui): finalize modernization and owner acceptance` (README and modernization/release records) and `4583b39 feat(frontend): complete light-theme UI modernization` (58 frontend source/style/test files). Each was scoped with explicit path selection and staged-diff checks. Private audit, inventory evidence and maintenance artifacts were excluded.
-- A final documentation-only commit records the updated local status. Local `main` is therefore 15 commits ahead of the last observed `origin/main` state (12 original commits plus three scoped M10 commits). No fetch was performed after review, so current remote divergence is unknown.
-- `git diff --check` passed for the initial worktree.
+- Branch: `main`; configured remote: `origin`.
+- At this task's start, local `main` was 16 commits ahead of the last observed `origin/main`; no staged or modified tracked files were present.
+- The 16 outgoing commits were inventoried by hash, subject and changed paths. They span dashboard behavior, backend authorization/reporting/stock/billing/exports, frontend modernization, documentation and tests. Selected high-risk source paths were statically reviewed; no database, SQL or network tests were run.
+- This task created scoped local commits after staged-diff review: `18e632b chore(git): exclude generated deployment artifacts`, `dc0e288 test(maintenance): add guarded PostgreSQL verification tooling`, and `4836625 test(inventory): add inventory reporting preview utilities`. A scoped UI documentation commit follows these records.
+- Private audit and remaining inventory evidence, plus host-specific maintenance execution planning, were excluded. The two generated frontend backup directories are ignored by committed `.gitignore` rules and remain on disk.
+- No fetch or push was performed. Based on the initial 16-commit divergence and three new local commits, the pre-UI-doc range is 19 ahead of the last observed remote; after the UI documentation commit it will be 20. This is relative to the last observed `origin/main`, not a current synchronization claim.
+- Initial and final `git diff --check` pass; staged diffs were checked individually before each commit.
 
 ## Publication gate
 
-Publication is paused because untracked `docs/audits/` and `docs/automation/inventory-reporting/` contain private production audit/business evidence, and repository visibility could not be established with available authorized tooling. These directories and the related private inventory/reporting artifacts are not approved for public release. The exact content is intentionally not reproduced here.
+No push is authorized in this task. Repository visibility is not established. `docs/audits/final-production-audit/`, all remaining untracked `docs/automation/inventory-reporting/` files, and `backend/tests/maintenance-postgres-concurrency.plan.md` are excluded locally and preserved. These include private production, historical business and infrastructure evidence.
 
-The current UI source/documentation and the outgoing commit history cannot safely be pushed while the full destination visibility and publication scope remain unknown. No push or fetch was performed after review. No history rewrite, blanket staging, reset, clean, force push or stash was performed. No sensitive value is included in this document.
+The outgoing range is not ready for a normal push while destination visibility is unknown and backend/business changes have not received complete end-to-end verification. No history rewrite, blanket staging, reset, clean, force push, stash, fetch or push was performed. No sensitive values are included in this document.
 
-## Local changes and next safe review
+## Future publication review
 
-M10 documentation and the already-reviewed M0–M9 source work remain in the worktree for owner review. The M10 docs do not authorize publication of the separate private evidence. Before publication:
+The local commits do not authorize remote publication. Before a separately authorized push:
 
 1. Establish repository visibility and intended audience using authorized repository controls.
-2. Obtain owner/security approval for any private audit or production evidence intended for publication, or keep it excluded.
-3. Review all 12 outgoing commits together with the final worktree and confirm their backend/API changes are intended for this branch.
+2. Obtain owner/security direction for local private evidence, or keep it excluded.
+3. Re-review all outgoing commits together with the final worktree and confirm their backend/API/business changes are intended for this branch.
 4. Repeat secret/private-data scanning over the exact outgoing range and staged file list.
-5. Only then fetch `origin/main`, verify no divergence, stage explicitly scoped files, inspect each staged diff, and push without force if policy permits.
+5. Fetch `origin/main`, verify divergence, and publish only if the remote is an ancestor and repository policy permits it.
 
-If the remote diverged, authentication fails or branch protection requires another workflow, stop without merge/rebase/bypass and record the blocker.
+If the remote diverged, authentication fails or branch protection requires another workflow, stop without merge, rebase or bypass.

@@ -1,17 +1,17 @@
 # M10 — Release report
 
-**Status:** Local frontend checks passed; M10 is not complete because remote publication is blocked by the private-content review gate.
+**Status:** Owner acceptance and deployment are recorded; scoped local Git cleanup commits are complete. No push is authorized in this task.
 
 ## Modernization and acceptance
 
-M0–M9 source work is complete. The owner reports successful production deployment and accepts the current visual appearance; see [owner acceptance](M10-OWNER-ACCEPTANCE.md). The stated deployment, PM2 and HTTPS checks were not independently repeated. No new UI or production changes were made in M10.
+M0–M9 source work and BUG-UI-001 are complete. The owner confirms production deployment and accepts the current appearance and sidebar behavior; see [owner acceptance](M10-OWNER-ACCEPTANCE.md). The owner-reported deployment build processed 157 modules in 4.95 seconds; production HTTPS returned HTTP 200 and both named PM2 services were online per the owner. Those production observations were not independently repeated here. No new UI or production changes were made in this finalization task.
 
 ## Automated validation
 
-- Frontend tests: 299 passed, 0 failed.
+- Frontend tests: **302 passed, 0 failed** (latest owner-provided baseline; this finalization task changes documentation and Git ignore metadata only).
 - TypeScript no-emit: passed with `npx tsc --noEmit -p tsconfig.json`.
 - Tailwind CSS 3: compiled successfully to `/tmp/bookshop-ui-m10-tailwind.css`.
-- Isolated Vite production build: passed to `/tmp/bookshop-ui-m10-build`, 157 transformed modules, 6.88 seconds reported by Vite.
+- Isolated Vite production build from the earlier M10 review: passed to `/tmp/bookshop-ui-m10-build`, 157 transformed modules, 6.88 seconds reported by Vite. Separately, the owner reports the deployed production build processed 157 modules in 4.95 seconds. These timings are from different builds/environments and are not runtime performance measurements.
 - `git diff --check`: passed.
 - Lint: not available in `frontend/package.json`.
 - Backend/database tests, SQL scripts, PostgreSQL concurrency tests and production probes: intentionally not run.
@@ -20,10 +20,10 @@ M9 recorded an equivalent before/after build comparison (157 modules; M9 output 
 
 ## Browser and accessibility limitations
 
-Owner visual acceptance is recorded separately from formal browser testing. M10 did not inspect all five requested viewport sizes, keyboard flows, dialogs, print output, reduced-motion behavior, Sinhala rendering or assistive technology. No full WCAG compliance claim is made.
+Owner visual acceptance is recorded separately from formal browser testing. M10 did not independently inspect all five viewport sizes, keyboard flows, dialogs, print output, reduced-motion behavior, Sinhala rendering or assistive technology. No full WCAG compliance claim is made. The owner accepts sidebar motion; no independent browser performance trace or frame-time measurement was collected.
 
 ## Repository and publication
 
-At review start, `main` was 12 commits ahead of `origin/main`. Two scoped local commits were then created: `39244f0 docs(ui): finalize modernization and owner acceptance` and `4583b39 feat(frontend): complete light-theme UI modernization`, followed by a documentation-only status update. The 12 original commits include frontend, backend/API/business behavior, tests and inventory reporting documentation. Untracked audit and inventory evidence includes sensitive production information; repository visibility is unknown. No remote fetch or push was performed after this finding. The exact publication gate and withheld scopes are in [M10 Git publication](M10-GIT-PUBLICATION.md).
+At the start of this finalization task, `main` was 16 commits ahead of the last observed `origin/main`. This task added three scoped commits before its documentation commit: `18e632b chore(git): exclude generated deployment artifacts`, `dc0e288 test(maintenance): add guarded PostgreSQL verification tooling`, and `4836625 test(inventory): add inventory reporting preview utilities`. Reviewed UI documentation is committed separately. No safe standalone inventory/audit docs were committed; local evidence remains excluded. No push is authorized or performed. Remote synchronization and repository visibility are not confirmed.
 
-No database was accessed or changed, and no service was restarted or redeployed during M10.
+The pre-sidebar-fix backup is `frontend/dist.backup-sidebar-20261202-085121`; read-only inspection found 58 files. The companion `frontend/dist.previous-sidebar-20261202-085150` is also retained. Neither is to be deleted or committed. No database was accessed or changed, and no service was restarted or redeployed during this finalization task.
