@@ -24,6 +24,6 @@ Owner visual acceptance is recorded separately from formal browser testing. M10 
 
 ## Repository and publication
 
-At review start, `main` was 12 commits ahead of `origin/main`. Those commits contain a mix of frontend, backend/API/business behavior, tests and inventory reporting documentation. Untracked audit and inventory evidence includes sensitive production information; repository visibility is unknown. No remote fetch or push was performed after this finding. The exact publication gate and withheld scopes are in [M10 Git publication](M10-GIT-PUBLICATION.md).
+At review start, `main` was 12 commits ahead of `origin/main`. Two scoped local commits were then created: `39244f0 docs(ui): finalize modernization and owner acceptance` and `4583b39 feat(frontend): complete light-theme UI modernization`, followed by a documentation-only status update. The 12 original commits include frontend, backend/API/business behavior, tests and inventory reporting documentation. Untracked audit and inventory evidence includes sensitive production information; repository visibility is unknown. No remote fetch or push was performed after this finding. The exact publication gate and withheld scopes are in [M10 Git publication](M10-GIT-PUBLICATION.md).
 
 No database was accessed or changed, and no service was restarted or redeployed during M10.

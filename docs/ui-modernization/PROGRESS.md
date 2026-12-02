@@ -82,8 +82,8 @@ Unrelated pre-existing untracked files remain untouched; see final response for 
 | M10C Publication safety | BLOCKED | Untracked production audit/business evidence exists in `docs/audits/` and `docs/automation/inventory-reporting/`; repository visibility is unknown. These files were not staged. Do not publish until the owner/security review resolves visibility and scope. |
 | M10D Final validation | COMPLETE | Frontend 299/299 passed; TypeScript no-emit, Tailwind 3 compilation, isolated Vite build to `/tmp/bookshop-ui-m10-build`, and tracked `git diff --check` passed. No backend/database/SQL/concurrency tests or probes were run. |
 | M10E Acceptance documentation | COMPLETE | Owner-reported visual acceptance is distinguished from formal browser coverage. Release, review, publication gate and rollback records added. |
-| M10F Scoped local commits | NOT STARTED | No files staged and no M10 commit created. Publication gate affects the complete outgoing history; safe local commit boundaries were not finalized. |
-| M10G Remote synchronization/publication | NOT STARTED | No fetch or push after review. Publication is explicitly paused under the M10 sensitive-content rule. |
+| M10F Scoped local commits | COMPLETE | `39244f0 docs(ui): finalize modernization and owner acceptance` and `4583b39 feat(frontend): complete light-theme UI modernization` were reviewed and created locally. Private audit, inventory and maintenance artifacts were excluded. |
+| M10G Remote synchronization/publication | BLOCKED | No fetch or push after review. Publication is explicitly paused under the M10 sensitive-content rule; repository visibility is unknown. |
 | M10H Post-publication verification | NOT APPLICABLE | No push occurred. |
 
-**Next action:** establish repository visibility and obtain owner/security direction for the private audit and production evidence, then repeat the exact outgoing-range review before any staging or push. Preserve the current worktree and all M0–M9/unrelated files. See [M10 Git publication](M10-GIT-PUBLICATION.md).
+**Next action:** establish repository visibility and obtain owner/security direction for the private audit and production evidence, then repeat the exact outgoing-range review before any push. Preserve the current worktree and all M0–M9/unrelated files. See [M10 Git publication](M10-GIT-PUBLICATION.md).

@@ -22,6 +22,8 @@
 
 No additional M0–M9 application edits were made during M10. The frontend source diff was presentation-focused: token/CSS updates, accessible grouping/status semantics, and existing behavior labels. No changed frontend calculation, request payload, route, authentication, authorization or submission handler was identified in the M0–M9 worktree diff. Existing commit history still requires acceptance of its separate backend scopes before remote publication.
 
+Two scoped local commits were created after review: `39244f0` for modernization/release documentation and `4583b39` for the frontend modernization and regression tests. A follow-up documentation-only commit records final local status. No private audit, inventory evidence or maintenance tooling was staged.
+
 ## Owner acceptance versus test evidence
 
 The owner reports that the frontend was deployed, the live Dashboard/global search were inspected, HTTPS returned 200, both PM2 processes were online, and the current appearance was accepted. These are owner-provided deployment/acceptance statements, not checks executed by this review. Automated checks below were executed locally. They do not establish full viewport, keyboard, print or WCAG coverage.
