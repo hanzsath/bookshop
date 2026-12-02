@@ -18,6 +18,8 @@ S0C.6 defines generic business-profile resolution for missing settings and requi
 
 S0C.7A adds a database-free bootstrap orchestrator contract with mocked execution adapters only. It does not verify a real database target, apply the schema, run migrations or create an administrator. No executable bootstrap command is registered. Fresh installation remains unsupported pending S0C.7B adapters and isolated PostgreSQL verification. See the [S0C.7A architecture](../installation/S0C7A-BOOTSTRAP-ARCHITECTURE.md), [state machine](../installation/S0C7A-STATE-MACHINE.md) and [execution safety contract](../installation/S0C7A-EXECUTION-AND-SAFETY-CONTRACT.md).
 
+S0C.7B remains blocked: only repository artifact integrity verification has been implemented. PostgreSQL target authorization, pinned-session coordination, database discovery, schema/attestation verification and execution adapters are not available. No database or Prisma operation was run. See the [S0C.7B adapter review](../installation/S0C7B-EXECUTION-ADAPTERS.md) and [schema verification blockers](../installation/S0C7B-SCHEMA-VERIFICATION.md). Fresh installation is unsupported; do not use the source-only bootstrap contracts to initialize a database.
+
 ## Repository and dependency setup (when bootstrap is resolved)
 
 1. Clone the repository and inspect the chosen release/tag.
