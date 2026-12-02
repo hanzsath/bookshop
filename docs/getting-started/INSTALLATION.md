@@ -16,6 +16,8 @@ The legacy seed command has been retired and fails closed without opening a data
 
 S0C.6 defines generic business-profile resolution for missing settings and requires an owner-configured business name before new Other Invoices can be created. It does not initialize settings or change historical invoice snapshots. Existing installations must have an authorized owner review business configuration before any future deployment of these changes. The student sales invoice PDF still has an unresolved legacy fallback, so output compatibility and public-source cleanup remain open. See the [S0C.6 audit](../installation/S0C6-BUSINESS-CONFIGURATION-AUDIT.md), [profile contract](../installation/S0C6-BUSINESS-PROFILE-CONTRACT.md) and [compatibility record](../installation/S0C6-COMPATIBILITY-AND-VALIDATION.md).
 
+S0C.7A adds a database-free bootstrap orchestrator contract with mocked execution adapters only. It does not verify a real database target, apply the schema, run migrations or create an administrator. No executable bootstrap command is registered. Fresh installation remains unsupported pending S0C.7B adapters and isolated PostgreSQL verification. See the [S0C.7A architecture](../installation/S0C7A-BOOTSTRAP-ARCHITECTURE.md), [state machine](../installation/S0C7A-STATE-MACHINE.md) and [execution safety contract](../installation/S0C7A-EXECUTION-AND-SAFETY-CONTRACT.md).
+
 ## Repository and dependency setup (when bootstrap is resolved)
 
 1. Clone the repository and inspect the chosen release/tag.
