@@ -1,0 +1,34 @@
+# Installation
+
+## Support status and prerequisites
+
+The checked-in container definitions use Node.js 24 (Debian Bookworm slim), npm lockfiles and PostgreSQL 16 Alpine. They establish the container target; other operating systems are not formally verified. The API image installs OpenSSL. Prisma requires a compatible OpenSSL runtime. Docker-compatible Compose and outbound access to package/container registries are needed for the documented container route.
+
+The repository has separate `backend/` and `frontend/` npm projects; there is no root package manifest. Install dependencies from each package directory with `npm ci` after cloning. Do not run these commands against this workspace as part of S0.
+
+## Fresh installation: current limitation
+
+The container example is a local topology, not a turnkey installer. `deployment/README.md` requires starting only PostgreSQL, then restoring a reviewed schema or sanitized current test dump before API/web. No sanitized dump is included. The repository has an evolving Prisma schema, incremental migrations and standalone SQL from different points in time; blindly applying all SQL to an empty database is unsupported.
+
+Although `backend/package.json` defines `db:generate`, `db:migrate`, `db:push` and `db:seed`, none is documented here as a verified empty-database bootstrap. In particular, static inspection found inconsistent identifier casing in `backend/prisma/seed.ts` around the admin password/hash variables; do not rely on it to provision the initial administrator. Owner/developer action is required to establish and test a canonical empty-database schema and administrator provisioning process in an isolated environment.
+
+## Repository and dependency setup (when bootstrap is resolved)
+
+1. Clone the repository and inspect the chosen release/tag.
+2. In `backend/`, run `npm ci`; in `frontend/`, run `npm ci`.
+3. Configure a new, isolated PostgreSQL 16 instance and the backend variables in [Configuration](CONFIGURATION.md). Never point a first-run command at production or an existing database.
+4. Choose and verify one canonical schema initialization path with the project owner. Do not combine the SQL snapshot, historical standalone SQL and every migration without a reviewed plan.
+5. Generate Prisma Client using `npm run db:generate` from `backend/` after a valid schema is available.
+6. Provision a first administrator only through a reviewed supported mechanism. The current seed script is not reliable as inspected; do not assume seed credentials.
+7. Start the API with `npm run dev` from `backend/` and frontend with `npm run dev` from `frontend/` for development. Ensure API/CORS and frontend routing are configured for the chosen origin.
+8. For a production frontend artifact, `npm run build` in `frontend/` runs TypeScript build checks and Vite. Backend `npm run build` compiles TypeScript. Production process management and HTTPS are deployment-specific; see [Deployment](../administration/DEPLOYMENT.md).
+
+The development server, build and database commands above are derived from package scripts and source; this guide's installation path has not been run end to end.
+
+## Optional container topology
+
+`deployment/compose.yaml` defines `db`, `api` and `web`; the web gateway binds to `127.0.0.1:8080`, and API/PostgreSQL are Compose-network-only. It requires `DB_PASSWORD`, `DATABASE_URL`, `SESSION_SECRET`, `TURNSTILE_SECRET_KEY` and `VITE_TURNSTILE_SITE_KEY`. It does not initialize schema or create the first user. See `deployment/README.md` and the bootstrap limitation above.
+
+## Upgrade warning
+
+Fresh installation and upgrading an existing deployment are different procedures. Before an upgrade, identify the exact current schema and release, create and verify backups under your own operations policy, review migration notes, and test against an isolated copy. Never run `prisma db push`, migrations, seed scripts or standalone SQL against an existing production database based only on this guide. See [Upgrading](../administration/UPGRADING.md).
