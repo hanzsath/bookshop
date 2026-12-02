@@ -165,6 +165,18 @@
   animation: sale-edit-spin 700ms linear infinite;
 }
 
+.sale-edit-section > h2,
+.sale-edit-section-heading > h2 { color: var(--color-text-primary); }
+.sale-edit-summary strong,
+.sale-edit-summary > div:last-child > :last-child {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.sale-edit-actions {
+  border-top: 1px solid var(--color-border);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
 @keyframes sale-edit-spin {
   to { transform: rotate(360deg); }
 }

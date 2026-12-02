@@ -50,7 +50,6 @@
   width: min(100%, 760px);
   margin-inline: auto;
   padding: clamp(2.5rem, 5vw, 5rem);
-  animation: login-content-in 650ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .login-visual-brand,
@@ -89,7 +88,6 @@
 .login-visual-copy {
   max-width: 36rem;
   margin-top: clamp(3rem, 6vw, 5.25rem);
-  animation: login-content-in 700ms 80ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .login-eyebrow,
@@ -124,7 +122,6 @@
   width: min(100%, 34rem);
   height: clamp(17rem, 31vw, 25rem);
   margin: clamp(1.5rem, 3vw, 2.5rem) auto 0;
-  animation: login-content-in 750ms 160ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .login-orbit {
@@ -162,7 +159,6 @@
   top: 12%;
   left: 3%;
   padding: 0.75rem 0.85rem;
-  animation: login-float 6s ease-in-out infinite;
 }
 
 .login-illustration-icon,
@@ -199,7 +195,6 @@
   display: grid;
   grid-template-columns: auto 1fr;
   padding: 0.85rem 1rem 0.35rem;
-  animation: login-float 7s 500ms ease-in-out infinite;
 }
 
 .login-sales-icon { background: var(--color-success-soft); color: var(--color-success-text); }
@@ -214,7 +209,6 @@
   width: 12.5rem;
   height: 12rem;
   transform: translateX(-50%);
-  animation: login-book-rise 700ms 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .login-book {
@@ -253,7 +247,6 @@
   box-shadow: var(--shadow-card);
   color: var(--color-text-secondary);
   font-size: 0.68rem;
-  animation: login-float 6.5s 1s ease-in-out infinite;
 }
 
 .login-illustration-note span { color: var(--color-success); font-size: 0.9rem; font-weight: 800; }
@@ -270,7 +263,6 @@
 
 .login-form-wrap {
   width: min(100%, 26rem);
-  animation: login-form-in 600ms 100ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .login-mobile-brand { display: none; }
@@ -395,26 +387,6 @@
 .login-footer { margin-top: 2.25rem; color: var(--color-text-secondary); font-size: 0.72rem; text-align: center; }
 .login-footer-note { margin-top: 0.35rem; font-size: 0.68rem; }
 
-@keyframes login-content-in {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes login-form-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes login-book-rise {
-  from { opacity: 0; transform: translate(-50%, 12px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
-}
-
-@keyframes login-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-
 @keyframes login-error-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
@@ -470,4 +442,11 @@
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.login-input:focus-visible,
+.login-password-toggle:focus-visible,
+.login-submit:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }

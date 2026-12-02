@@ -1,3 +1,11 @@
+.app-shell {
+  background: var(--color-page-background);
+}
+
+.app-workspace {
+  background: var(--color-page-background);
+}
+
 .app-main-content {
   width: 100%;
   max-width: 1600px;

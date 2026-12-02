@@ -15,6 +15,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
+import './UsersPage.css';
 import {
   IconPlus,
   IconUsers,
@@ -354,7 +355,7 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="users-page space-y-6">
       <PageHeader
         title="User management"
         subtitle="Manage staff accounts, permissions and account security."

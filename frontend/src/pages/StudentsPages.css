@@ -65,3 +65,16 @@
   .students-page .table-base tbody tr,
   .student-detail-page .table-base tbody tr { transition: none; }
 }
+
+.student-create-page .form-label { color: var(--color-text-secondary); }
+.students-page .table-base thead th,
+.student-detail-page .table-base thead th { color: var(--color-text-secondary); }
+.students-page .table-base tbody td,
+.student-detail-page .table-base tbody td { vertical-align: middle; }
+.students-page .overflow-x-auto:focus-within,
+.student-detail-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.students-page .students-list-table td:first-child,
+.students-page .students-list-table td:nth-child(2) { font-variant-numeric: tabular-nums; }

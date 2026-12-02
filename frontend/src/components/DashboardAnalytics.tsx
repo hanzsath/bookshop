@@ -39,7 +39,7 @@ export function DashboardRangeFilter({ range, from, to, onRange, onFrom, onTo }:
   onFrom: (value: string) => void;
   onTo: (value: string) => void;
 }) {
-  return <div className="dashboard-filter" aria-label="Dashboard date range">
+  return <div className="dashboard-filter" role="group" aria-label="Dashboard date range">
     <label className="dashboard-range-select"><span className="sr-only">Date range</span>
       <select value={range} onChange={(event) => onRange(event.target.value as DashboardRange)}>
         <option value="last_3_months">Last 3 Months</option><option value="today">Today</option><option value="this_week">This Week</option><option value="this_month">This Month</option><option value="custom">Custom Range</option>
@@ -97,7 +97,7 @@ export function DashboardBars({ title, data, label, value, formatValue = (number
   const area = values.length ? `${path} L ${pointX(values.length - 1)} ${plotBottom} L ${pointX(0)} ${plotBottom} Z` : '';
   const hasSales = values.some((number) => number > 0);
 
-  return <div className={`dashboard-chart dashboard-chart-${variant}`}>
+  return <div className={`dashboard-chart dashboard-chart-${variant}`} role="group" aria-label={`${title} chart`}>
     <h3>{title}</h3>
     {data.length === 0 ? <p className="dashboard-chart-empty">No activity is available for this period.</p> : <div className="dashboard-chart-visual" ref={chartRef}>
       {!hasSales && <span className="dashboard-chart-no-sales" role="status">No sales recorded in this period</span>}

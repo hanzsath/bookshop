@@ -273,7 +273,7 @@ export default function Sidebar({
         hidden={isMobile && !mobileOpen}
         className={`app-sidebar sidebar-shell relative z-40 flex h-dvh shrink-0 flex-col
         overflow-visible border-r transition-[width,background-color,border-color,transform]
-        duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]
+        duration-[var(--motion-standard)] ease-[var(--motion-ease-out)]
         ${
           isMobile
             ? `fixed inset-y-0 left-0 z-[60] w-[min(18rem,calc(100vw-3rem))] shadow-pop ${
@@ -294,7 +294,7 @@ export default function Sidebar({
         </div>
 
         {expanded && (
-          <div className="sidebar-content-in sidebar-brand-copy min-w-0 flex-1">
+          <div className="sidebar-content-in motion-fade-in sidebar-brand-copy min-w-0 flex-1">
             <p className="sidebar-brand-name truncate">
               Bookshop
             </p>
@@ -429,7 +429,7 @@ function NavSection({
     <div className="sidebar-section space-y-1">
       {open ? (
         <h2
-          className="sidebar-content-in sidebar-section-heading mb-1 px-3 pb-1 pt-1"
+          className="sidebar-content-in motion-fade-in sidebar-section-heading mb-1 px-3 pb-1 pt-1"
         >
           {title}
         </h2>
@@ -517,7 +517,7 @@ function SettingsSection({
           <IconSettings size={19} />
         </span>
 
-        <span className="sidebar-content-in min-w-0 flex-1">
+        <span className="sidebar-content-in motion-fade-in min-w-0 flex-1">
           Settings
         </span>
 
@@ -617,7 +617,7 @@ function NavItem({
 
           {open && (
             <>
-              <span className="sidebar-content-in min-w-0 flex-1 truncate">
+              <span className="sidebar-content-in motion-fade-in min-w-0 flex-1 truncate">
                 {item.label}
               </span>
 

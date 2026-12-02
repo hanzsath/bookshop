@@ -82,3 +82,23 @@
 }
 @keyframes summary-picker-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .item-summary-picker-menu, .item-summary-table tbody tr { animation: none; transition: none; } }
+
+.item-sales-summary-page .item-summary-filters,
+.item-sales-summary-page .item-summary-table-card { border-color: var(--color-border); }
+.item-sales-summary-page .item-summary-control { color: var(--color-text-secondary); }
+.item-sales-summary-page .item-summary-picker-trigger,
+.item-sales-summary-page .item-summary-reset { min-height: var(--height-control); border-radius: var(--radius-control); }
+.item-sales-summary-page :is(button, input, select):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.item-sales-summary-page .item-summary-picker-menu { border-color: var(--color-border); border-radius: var(--radius-card); }
+.item-sales-summary-page .item-summary-table thead th {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+.item-sales-summary-page .item-summary-table tbody tr:hover { background: var(--color-surface-muted); }
+.item-sales-summary-page .item-summary-table-scroll:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}

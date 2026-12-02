@@ -12,7 +12,7 @@ const stylesSource = await readSource('../src/styles/index.css');
 const invoiceSource = await readSource('../src/pages/OtherInvoiceCreatePage.tsx');
 
 test('Button retains its variants, sizes, native type behavior, and forwarded attributes', () => {
-  assert.match(buttonSource, /type Variant = 'primary' \| 'secondary' \| 'danger' \| 'ghost'/);
+  assert.match(buttonSource, /type Variant = 'primary' \| 'secondary' \| 'outline' \| 'danger' \| 'ghost'/);
   assert.match(buttonSource, /type Size = 'sm' \| 'md'/);
   assert.match(buttonSource, /variant = 'primary'/);
   assert.match(buttonSource, /size = 'md'/);
@@ -28,6 +28,7 @@ test('shared Button variants use semantic colors and keep disabled controls non-
   assert.match(stylesSource, /\.btn-secondary\s*\{[\s\S]*?background:\s*var\(--color-surface-elevated\)[\s\S]*?border-color:\s*var\(--color-border\)/);
   assert.match(stylesSource, /\.btn-danger\s*\{[\s\S]*?background:\s*var\(--color-danger\)[\s\S]*?color:\s*var\(--color-text-inverse\)/);
   assert.match(stylesSource, /\.btn-ghost:hover:not\(:disabled\)/);
+  assert.match(stylesSource, /\.btn-outline:hover:not\(:disabled\)/);
   assert.match(stylesSource, /disabled:cursor-not-allowed disabled:opacity-50/);
 });
 

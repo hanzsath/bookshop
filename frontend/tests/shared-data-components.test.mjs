@@ -23,12 +23,12 @@ test('StatCard preserves its public props, default tone, and existing tone mappi
 });
 
 test('Badge retains all supported variants and custom class support', () => {
-  assert.match(badge, /type Tone = 'neutral' \| 'success' \| 'warning' \| 'danger' \| 'brand'/);
-  for (const tone of ['neutral', 'success', 'warning', 'danger', 'brand']) {
+  assert.match(badge, /type Tone = 'neutral' \| 'success' \| 'warning' \| 'danger' \| 'brand' \| 'info'/);
+  for (const tone of ['neutral', 'success', 'warning', 'danger', 'brand', 'info']) {
     assert.match(badge, new RegExp(`${tone}: 'badge-${tone}'`));
   }
   assert.match(badge, /className = ''/);
-  assert.match(styles, /\.badge-(neutral|success|warning|danger|brand)/);
+  assert.match(styles, /\.badge-(neutral|success|warning|danger|brand|info)/);
 });
 
 test('shared cards, tables, and pagination use semantic tokens without changing table mechanics', () => {

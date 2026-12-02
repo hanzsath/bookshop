@@ -7,6 +7,7 @@
   --color-brand-primary-active: #3730a3;
   --color-brand-primary-foreground: #ffffff;
   --color-brand-primary-soft: #eef2ff;
+  --color-brand-100: #e0e7ff;
   --color-brand-primary-border: #c7d2fe;
   --color-brand-primary-text: #3730a3;
   --color-focus-ring: #4f46e5;
@@ -22,7 +23,7 @@
   --color-border-strong: #cbd5e1;
 
   /* Text */
-  --color-text-primary: #1e293b;
+  --color-text-primary: #0f172a;
   --color-text-secondary: #475569;
   --color-text-muted: #64748b;
   --color-text-disabled: #94a3b8;
@@ -30,10 +31,10 @@
 
   /* Semantic states: accents are for markers and emphasis; use the paired
      foreground tokens for normal-size text on the soft backgrounds. */
-  --color-success-accent: #0d9488;
-  --color-success-foreground: #115e59;
-  --color-success-background: #ccfbf1;
-  --color-success-border: #99f6e4;
+  --color-success-accent: #059669;
+  --color-success-foreground: #065f46;
+  --color-success-background: #d1fae5;
+  --color-success-border: #a7f3d0;
 
   --color-warning-accent: #d97706;
   --color-warning-foreground: #92400e;
@@ -53,6 +54,8 @@
   --color-neutral-background: #f1f5f9;
   --color-neutral-foreground: #475569;
   --color-scrollbar-hover: #94a3b8;
+  --color-hover-surface: #f1f5f9;
+  --color-active-surface: #e2e8f0;
 
   /* Backward-compatible names retained for current CSS consumers. */
   --color-primary: var(--color-brand-primary);
@@ -84,7 +87,10 @@
   --color-neutral-soft: var(--color-neutral-background);
   --color-neutral-text: var(--color-neutral-foreground);
 
-  /* Typography: Inter and Noto Sans Sinhala remain configured in Tailwind. */
+  /* Typography: retain current fonts and provide script-aware fallbacks. */
+  --font-family-sans: Inter, system-ui, sans-serif;
+  --font-family-sinhala: "Noto Sans Sinhala", sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
   --font-size-page-title: 1.5rem;
   --font-size-section-title: 1.125rem;
   --font-size-card-title: 1rem;
@@ -119,6 +125,8 @@
   --space-card-padding-wide: 1.5rem;
   --height-control: 2.75rem;
   --height-control-sm: 2.5rem;
+  --height-touch-target: 2.75rem;
+  --opacity-disabled: 0.5;
 
   /* Shape and elevation */
   --radius-sm: 0.375rem;
@@ -139,7 +147,19 @@
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
 
-  --motion-fast: 120ms;
-  --motion-standard: 160ms;
-  --motion-slow: 200ms;
+  --motion-fast: 100ms;
+  --motion-normal: 150ms;
+  --motion-standard: 200ms;
+  --motion-slow: 300ms;
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Shared layer names for project UI; values preserve the existing stacking order. */
+  --layer-base: 0;
+  --layer-sticky: 10;
+  --layer-sidebar-tooltip: 45;
+  --layer-dialog: 50;
+  --layer-toast: 100;
+  --layer-maintenance-banner: 200;
+  --layer-maintenance-dialog: 210;
 }

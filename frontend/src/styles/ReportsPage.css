@@ -1,6 +1,5 @@
 .reports-page {
   min-width: 0;
-  animation: reports-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .reports-toolbar {
@@ -203,7 +202,6 @@
 
 .reports-content {
   min-width: 0;
-  animation: reports-content-in 210ms ease-out both;
 }
 
 .reports-section {
@@ -234,7 +232,6 @@
   background: #fff;
   padding: 17px 18px;
   box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
-  animation: reports-card-in 260ms ease-out both;
   transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
@@ -383,8 +380,6 @@
   border-radius: inherit;
   background: linear-gradient(90deg, #347b5c, #65aa83);
   transform-origin: left center;
-  animation: report-bar-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  transition: width 220ms ease;
 }
 
 .company-revenue-row:nth-child(2n) .company-revenue-track span,
@@ -571,7 +566,6 @@
   gap: 12px;
   border-bottom: 1px solid #eff2f4;
   padding: 11px 2px;
-  animation: reports-card-in 220ms ease-out both;
 }
 
 .profit-flow-row.is-total {
@@ -610,7 +604,6 @@
   height: 100%;
   border-radius: inherit;
   background: #59987a;
-  animation: report-bar-in 420ms ease-out both;
   transform-origin: left center;
 }
 
@@ -1561,26 +1554,6 @@
   font-size: 12px;
 }
 
-@keyframes reports-enter {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes reports-content-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes reports-card-in {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes report-bar-in {
-  from { transform: scaleX(0.25); }
-  to { transform: scaleX(1); }
-}
-
 @keyframes reports-skeleton-pulse {
   50% { opacity: 0.48; }
 }
@@ -1659,13 +1632,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reports-page,
-  .reports-content,
-  .reports-summary-card,
-  .profit-flow-row,
-  .company-revenue-track span,
-  .top-item-track span,
-  .profit-flow-track span,
   .reports-skeleton-card span,
   .reports-skeleton-card strong,
   .reports-skeleton-card small,
@@ -2211,5 +2177,49 @@
   .reports-summary-card:hover,
   .overview-company-row:hover {
     transform: none;
+  }
+}
+
+/* M7 reports presentation is screen-only; retain the existing print/export output. */
+@media screen {
+  .reports-page .reports-summary-card,
+  .reports-page .reports-chart-card,
+  .reports-page .reports-table-card { min-width: 0; }
+
+  .reports-page .reports-table .table-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .reports-page .reports-date-inputs input,
+  .reports-page .reports-date-controls select,
+  .reports-page .reports-presets .reports-preset {
+    min-height: var(--height-control);
+  }
+
+  .reports-page .reports-table-card .overflow-x-auto:focus-within {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .reports-page .overview-unallocated-note,
+  .reports-page .reports-calculation-note {
+    border-color: var(--color-warning-border);
+    border-radius: var(--radius-control);
+    background: var(--color-warning-soft);
+    color: var(--color-warning-text);
+  }
+
+  .reports-page .overview-unallocated-note { border-left-width: 3px; }
+
+  .reports-page .profit-hero.is-negative {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-soft);
+  }
+
+  .reports-page .profit-hero.is-negative .profit-hero-copy :is(p, h2),
+  .reports-page .profit-flow-row.is-negative .profit-flow-value {
+    color: var(--color-danger-text);
   }
 }

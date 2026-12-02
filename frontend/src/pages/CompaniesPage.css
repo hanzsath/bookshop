@@ -23,3 +23,21 @@
 }
 
 .companies-page .company-export-date-grid > * { min-width: 0; }
+
+.companies-page .companies-summary-grid { gap: 0.75rem; }
+.companies-page .companies-table thead th {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.companies-page .companies-table tbody td { vertical-align: middle; }
+.companies-page .companies-table .table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.companies-page .overflow-x-auto { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.companies-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.companies-page .form-input,
+.companies-page select { min-height: var(--height-control); border-radius: var(--radius-control); }

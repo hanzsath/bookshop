@@ -1,0 +1,90 @@
+/* Opt-in motion primitives for Bookshop UI. No route receives entry motion by default. */
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ui-slide-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ui-dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ui-skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.58; }
+}
+
+.motion-fade-in { animation: ui-fade-in var(--motion-normal) var(--motion-ease-out) both; }
+.motion-slide-in { animation: ui-slide-in var(--motion-standard) var(--motion-ease-out) both; }
+.motion-dialog-in { animation: ui-dialog-in var(--motion-standard) var(--motion-ease-out) both; }
+
+.motion-dropdown {
+  transform-origin: top;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.99);
+  pointer-events: none;
+  transition: opacity var(--motion-normal) var(--motion-ease-standard),
+    transform var(--motion-normal) var(--motion-ease-standard);
+}
+
+.motion-dropdown[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.motion-dialog {
+  opacity: 0;
+  transform: translateY(6px) scale(0.99);
+  transition: opacity var(--motion-standard) var(--motion-ease-out),
+    transform var(--motion-standard) var(--motion-ease-out);
+}
+
+.motion-dialog[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.motion-interactive {
+  transition: color var(--motion-fast) var(--motion-ease-standard),
+    background-color var(--motion-fast) var(--motion-ease-standard),
+    border-color var(--motion-fast) var(--motion-ease-standard),
+    box-shadow var(--motion-fast) var(--motion-ease-standard);
+}
+
+.ui-skeleton {
+  background-color: var(--color-neutral-background);
+  border-radius: var(--radius-control);
+}
+
+.ui-skeleton--pulse { animation: ui-skeleton-pulse 1.5s ease-in-out infinite; }
+
+.ui-status-feedback { transition: color var(--motion-normal) var(--motion-ease-standard), background-color var(--motion-normal) var(--motion-ease-standard); }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .motion-fade-in,
+  .motion-slide-in,
+  .motion-dialog-in {
+    animation: none !important;
+  }
+
+  .motion-dropdown,
+  .motion-dialog,
+  .motion-interactive,
+  .ui-status-feedback {
+    transition: none !important;
+  }
+
+  .ui-skeleton--pulse { animation: none !important; }
+}

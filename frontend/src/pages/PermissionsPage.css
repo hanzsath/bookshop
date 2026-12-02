@@ -492,3 +492,11 @@
   .permissions-page .permission-company-filters { grid-template-columns: minmax(0, 1fr); }
   .permissions-page .permission-company-filters > p { padding-bottom: 0; }
 }
+
+.permissions-page :is(button, input, select):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.permissions-page .permission-module > h3 { color: var(--color-text-secondary); }
+.permissions-page .permission-company select:disabled,
+.permissions-page .permission-company input:disabled { cursor: not-allowed; }

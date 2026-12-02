@@ -210,3 +210,15 @@
   .items-filter-controls { grid-template-columns: minmax(0, 1fr); }
   .items-filter-controls > div:first-child { grid-column: auto; }
 }
+
+.items-table-card .table-base thead th { color: var(--color-text-secondary); }
+.items-table-card .table-base tbody td { vertical-align: middle; }
+.items-table-card .overflow-x-auto {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.items-table-card .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.items-page .table-num { font-variant-numeric: tabular-nums; }

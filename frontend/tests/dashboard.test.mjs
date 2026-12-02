@@ -69,6 +69,18 @@ test('dashboard presentation uses shared tokens, readable KPI hints, and minimum
   assert.match(css, /\.dashboard-refresh\s*\{[^}]*min-height:\s*var\(--height-control\)/s);
 });
 
+test('dashboard chart and date filter regions have accessible names and comparisons describe their scale', async () => {
+  const components = await readFile(new URL('../src/components/DashboardAnalytics.tsx', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../src/pages/DashboardPage.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/pages/DashboardPage.css', import.meta.url), 'utf8');
+  assert.match(components, /role="group" aria-label="Dashboard date range"/);
+  assert.match(components, /role="group" aria-label=\{`\$\{title\} chart`\}/);
+  assert.match(page, /Bars compare completed sales counts; revenue values are shown directly\./);
+  assert.match(css, /\.dashboard-chart-grid\s*\{[^}]*var\(--color-border-default\)/s);
+  assert.match(css, /\.dashboard-chart-y-label,[\s\S]*?font-size: 12px/);
+  assert.match(css, /font-family: Inter, "Noto Sans Sinhala", system-ui, sans-serif/);
+});
+
 test('dashboard chart dates are compact on axes and exact in tooltips using Colombo dates', () => {
   assert.equal(formatDashboardAxisLabel('03:00', ['00:00', '03:00']), '03:00');
   assert.match(formatDashboardAxisLabel('2026-11-24', ['2026-11-01', '2026-11-24']), /24 Nov/);

@@ -422,7 +422,7 @@ export default function GlobalSearch() {
 
       {showDropdown && (
         <div
-          className="global-search-dropdown absolute left-0 right-0 top-full z-50 mt-2
+          className="global-search-dropdown motion-slide-in absolute left-0 right-0 top-full z-50 mt-2
             min-w-[280px] overflow-hidden rounded-2xl
             border border-slate-200/90 bg-white
             shadow-[0_16px_48px_-16px_rgba(15,23,42,0.22)]

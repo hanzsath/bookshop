@@ -246,7 +246,7 @@ export default function BillPage() {
           </p>
         </div>
         {isVoid && (
-          <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">
+          <span className="bill-status bill-status-void rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700">
             Voided
           </span>
         )}

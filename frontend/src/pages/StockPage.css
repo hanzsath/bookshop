@@ -148,3 +148,17 @@
   .stock-filter,
   .stock-skeleton-row { animation: none !important; transition: none !important; }
 }
+
+.stock-quantity--negative {
+  border: 1px solid var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-text);
+  font-weight: 800;
+}
+.stock-page .table-base thead th { color: var(--color-text-secondary); }
+.stock-page .overflow-x-auto { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.stock-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.stock-page .table-num { font-variant-numeric: tabular-nums; }

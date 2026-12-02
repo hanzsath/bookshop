@@ -314,7 +314,7 @@ function SuperadminDashboard() {
           </div>
 
           <div className="dashboard-grid-two">
-            <DashboardPanel title="Sales by user" description="Counts use the original recorded sale creator, not the editor. Sales count is not a measure of employee quality.">
+            <DashboardPanel title="Sales by user" description="Bars compare counts by original recorded sale creator, not the editor. Sales count is not a measure of employee quality.">
               {data.userPerformance.length === 0 ? <DashboardEmpty message="No completed sales in this period." /> : (
                 <div className="dashboard-performance-list">
                   {data.userPerformance.map((seller) => (
@@ -331,7 +331,7 @@ function SuperadminDashboard() {
               )}
             </DashboardPanel>
 
-            <DashboardPanel title="Sales by company" description="Company counts and revenue in the selected period">
+            <DashboardPanel title="Sales by company" description="Bars compare completed sales counts; revenue values are shown directly.">
               {data.companyPerformance.length === 0 ? <DashboardEmpty message="No company sales data." /> : (
                 <div className="dashboard-company-list">{data.companyPerformance.map((company) => (
                   <div className="dashboard-company-row" key={company.companyId} title={company.companyName}>

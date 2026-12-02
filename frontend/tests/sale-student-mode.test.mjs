@@ -52,13 +52,12 @@ test('successful-sale reset restores New Student and tab clicks do not clear ent
   assert.doesNotMatch(page.slice(page.indexOf("onClick={() => {\n                    setMode(studentMode);"), page.indexOf("onClick={() => {\n                    setMode(studentMode);") + 180), /setNewStudent|setExistingSelected/);
 });
 
-test('item cards use an animated rounded border, keep selection and focus visible, and reduce motion', async () => {
+test('item cards use subtle interaction feedback, keep selection and focus visible, and avoid repeated motion', async () => {
   const css = await readFile(new URL('../src/pages/NewSalePage.css', import.meta.url), 'utf8');
-  assert.match(css, /\.sale-item-card::before/);
-  assert.match(css, /pointer-events:\s*none/);
-  assert.match(css, /sale-card-border-travel\s+680ms/);
-  assert.match(css, /\.sale-item-card:focus-visible:not\(:disabled\)::before/);
+  assert.match(css, /\.sale-item-card:hover:not\(:disabled\)/);
+  assert.match(css, /\.sale-item-card:focus-visible:not\(:disabled\)/);
+  assert.match(css, /\.sale-item-selected\s*\{[^}]*box-shadow:\s*inset/s);
+  assert.doesNotMatch(css, /sale-card-border-travel|sale-panel-in|sale-quantity-in/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
-  assert.match(css, /sale-item-selected/);
-  assert.match(css, /animation:\s*none/);
+  assert.match(css, /\.sale-selected-quantity\s*\{\s*animation:\s*none/);
 });

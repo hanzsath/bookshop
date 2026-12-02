@@ -4,28 +4,30 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        sinhala: ['"Noto Sans Sinhala"', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+        sans: ['var(--font-family-sans)'],
+        sinhala: ['var(--font-family-sinhala)'],
+        mono: ['var(--font-family-mono)'],
       },
       colors: {
         brand: {
-          50: '#eef2ff',
-          100: '#e0e7ff',
-          200: '#c7d2fe',
-          500: '#4f46e5',
-          600: '#4f46e5',
-          700: '#4338ca',
-          800: '#3730a3',
+          50: 'var(--color-brand-primary-soft)',
+          100: 'var(--color-brand-100)',
+          200: 'var(--color-brand-primary-border)',
+          500: 'var(--color-brand-primary)',
+          600: 'var(--color-brand-primary)',
+          700: 'var(--color-brand-primary-hover)',
+          800: 'var(--color-brand-primary-active)',
         },
       },
       boxShadow: {
         card: 'var(--shadow-card)',
-        soft: '0 8px 24px -8px rgb(15 23 42 / 0.12)',
+        soft: 'var(--shadow-standard)',
         pop: 'var(--shadow-popover)',
       },
       borderRadius: {
+        control: 'var(--radius-control)',
         card: 'var(--radius-card)',
+        dialog: 'var(--radius-dialog)',
       },
     },
   },

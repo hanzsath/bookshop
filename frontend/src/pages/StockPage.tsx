@@ -743,7 +743,7 @@ export default function StockPage() {
                       </td>
 
                       <td className="table-num">
-                        <span className={`stock-quantity stock-quantity--${status} inline-flex min-w-12 justify-end rounded-lg px-2.5 py-1 text-lg font-bold tabular-nums`}>
+                        <span className={`stock-quantity stock-quantity--${status}${qty < 0 ? ' stock-quantity--negative' : ''} inline-flex min-w-12 justify-end rounded-lg px-2.5 py-1 text-lg font-bold tabular-nums`}>
                           {qty.toLocaleString()}
                         </span>
                       </td>

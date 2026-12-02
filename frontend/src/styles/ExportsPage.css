@@ -1,11 +1,5 @@
 .exports-page {
   min-width: 0;
-  animation: exports-enter 200ms ease-out both;
-}
-
-@keyframes exports-enter {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .exports-panel {
@@ -165,8 +159,20 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .exports-page { animation: none; }
   .exports-item-option,
   .exports-primary-button,
   .exports-secondary-button { transition: none; }
 }
+
+.exports-page :is(button, input, select):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.exports-page .exports-panel { border-color: var(--color-border); border-radius: var(--radius-card); }
+.exports-page .hand-over-control-row input,
+.exports-page .hand-over-control-row select { min-height: var(--height-control); border-radius: var(--radius-control); }
+.exports-page .hand-over-preview-scroll:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.exports-page .exports-inline-state-error { color: var(--color-danger-text); }

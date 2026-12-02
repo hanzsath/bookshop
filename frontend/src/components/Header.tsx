@@ -278,8 +278,7 @@ export default function Header({
           >
             <span
               className="header-company-mark relative grid h-8 w-8 shrink-0 place-items-center
-                rounded-lg border border-slate-200/70 bg-gradient-to-br
-                from-white to-slate-100 text-[10px] font-bold text-slate-700"
+                rounded-lg border text-[10px] font-bold"
             >
               {active ? initials(active.code) : '—'}
 
@@ -313,7 +312,7 @@ export default function Header({
 
           {companyMenuOpen && (
             <div
-              className="header-dropdown header-company-dropdown absolute left-0 top-full z-50 mt-2
+              className="header-dropdown header-company-dropdown motion-slide-in absolute left-0 top-full z-50 mt-2
                 w-[min(320px,calc(100vw-24px))] overflow-hidden
                 rounded-2xl border border-slate-200/80 bg-white/95 p-2
                 shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
@@ -374,8 +373,7 @@ export default function Header({
                       <span
                         className="relative grid h-10 w-10 shrink-0
                           place-items-center rounded-xl border border-slate-200/70
-                          bg-gradient-to-br from-white to-slate-100
-                          text-xs font-bold text-slate-700"
+                          text-xs font-bold"
                       >
                         {initials(company.code)}
                         <span
@@ -525,8 +523,7 @@ export default function Header({
             <span
               aria-hidden="true"
               className="grid h-9 w-9 shrink-0 place-items-center
-                rounded-xl border border-brand-100 bg-gradient-to-br
-                from-brand-50 to-blue-100/70 text-xs font-bold
+                rounded-xl border border-brand-100 bg-brand-50 text-xs font-bold
                 text-brand-700 transition-colors group-hover:border-brand-200"
             >
               {initials(displayName)}
@@ -554,7 +551,7 @@ export default function Header({
             <div
               role="menu"
               aria-label="Account options"
-              className="header-dropdown header-account-dropdown absolute right-0 top-full z-50 mt-2
+              className="header-dropdown header-account-dropdown motion-slide-in absolute right-0 top-full z-50 mt-2
                 w-64 origin-top-right rounded-2xl border border-slate-200/80
                 bg-white/95 p-1.5 shadow-[0_20px_55px_-20px_rgba(15,23,42,0.25)]
                 backdrop-blur-xl"
@@ -618,7 +615,7 @@ export default function Header({
       {mobileSearchOpen && (
         <div
           ref={mobileSearchRef}
-          className="header-dropdown absolute left-0 right-0 top-full z-50 border-b border-slate-200/80 bg-white/95 px-4 py-3 shadow-[0_16px_32px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:hidden"
+          className="header-dropdown motion-slide-in absolute left-0 right-0 top-full z-50 border-b border-slate-200/80 bg-white/95 px-4 py-3 shadow-[0_16px_32px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:hidden"
         >
           <GlobalSearch />
         </div>

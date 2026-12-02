@@ -1779,7 +1779,7 @@ function NewSaleBillingForm() {
 
               {/* Grand total */}
 
-              <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-3">
+              <div className="sale-grand-total rounded-xl border border-brand-200 bg-brand-50/70 p-3">
 
                 <div className="flex items-center justify-between gap-3">
 
@@ -1793,7 +1793,7 @@ function NewSaleBillingForm() {
                   </p>
                 </div>
 
-                <p className="text-xl font-bold tabular-nums text-brand-800 sm:text-2xl">
+                <p className="sale-grand-total-value text-xl font-bold tabular-nums text-brand-800 sm:text-2xl">
                   Rs {formatCents(grandCents)}
                 </p>
 

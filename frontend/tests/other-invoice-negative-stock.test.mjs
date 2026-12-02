@@ -91,7 +91,7 @@ test('cart rows use SKU and Sinhala labels, editable bounded quantities, and exp
   assert.doesNotMatch(cart, /line\.item\.nameEn|stockQuantity|formatMoney\(|each/);
 });
 
-test('business identity is disclosed compactly and scoped styles support responsive and reduced motion layouts', async () => {
+test('business identity is disclosed compactly and scoped styles support responsive reduced motion without animating totals', async () => {
   const css = await readFile(fileURLToPath(new URL('../src/pages/OtherInvoicesPages.css', import.meta.url)), 'utf8');
   assert.match(page, /<details className="other-invoice-business-details">/);
   assert.match(page, /<summary>\{config\?\.businessName \|\| 'Business identity'\}<\/summary>/);
@@ -100,5 +100,5 @@ test('business identity is disclosed compactly and scoped styles support respons
   assert.match(css, /@media \(max-width: 639px\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /other-invoice-item-added/);
-  assert.match(css, /other-invoice-total-update/);
+  assert.doesNotMatch(css, /other-invoice-total-update|other-invoice-row-enter/);
 });

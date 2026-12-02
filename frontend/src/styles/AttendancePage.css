@@ -1,6 +1,5 @@
 .attendance-page {
   min-width: 0;
-  animation: attendance-page-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .attendance-toolbar {
@@ -369,10 +368,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .attendance-page {
-    animation: none;
-  }
-
   .attendance-toolbar,
   .attendance-summary-card {
     transition: none;
@@ -388,18 +383,6 @@
   }
 }
 
-@keyframes attendance-page-in {
-  from {
-    opacity: 0;
-    transform: translateY(7px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .attendance-page .btn-primary,
 .attendance-page .btn-secondary,
 .attendance-page .btn-ghost { min-height: var(--height-control); border-radius: var(--radius-control); }
@@ -409,4 +392,16 @@
   .attendance-toolbar > div:first-child { padding-inline: 0.75rem; }
   .attendance-toolbar .flex.flex-wrap.items-center.gap-2 { width: 100%; }
   .attendance-toolbar input[type="month"] { flex: 1; }
+}
+
+.attendance-page .attendance-summary-card { font-variant-numeric: tabular-nums; }
+.attendance-page .attendance-scroll:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.attendance-page .attendance-table thead th { white-space: nowrap; }
+.attendance-page .attendance-toolbar input:focus-visible,
+.attendance-page .attendance-toolbar button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }

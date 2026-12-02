@@ -33,15 +33,29 @@
 }
 
 @media screen {
-  .bill-page .card { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+  .bill-page .card { border-radius: var(--radius-card); box-shadow: var(--shadow-subtle); }
+  .bill-page .bill-header { border-left: 3px solid var(--color-brand-primary); }
+  .bill-page .bill-header h1 { font-size: clamp(1.25rem, 2vw, 1.65rem); }
   .bill-page .bill-items .table-base tbody tr:hover { background: var(--color-surface-muted); }
   .bill-page .bill-actions .btn { min-height: var(--height-control); border-radius: var(--radius-control); }
   .bill-page .bill-header h1 { overflow-wrap: anywhere; }
   .bill-page .bill-parties h2,
   .bill-page .bill-items h2,
+  .bill-page .bill-summary h2 { font-size: var(--font-size-label); line-height: var(--line-height-section-title); }
+  .bill-page .bill-status-void { border-color: var(--color-danger-border); background: var(--color-danger-background); color: var(--color-danger-foreground); }
+  .bill-page .bill-parties dt { color: var(--color-text-muted); }
+  .bill-page .bill-parties dd { color: var(--color-text-primary); }
+  .bill-page .bill-items .table-base thead th { color: var(--color-text-secondary); }
+  .bill-page .bill-parties h2,
+  .bill-page .bill-items h2,
   .bill-page .bill-summary h2 { letter-spacing: -0.01em; }
   .bill-page .bill-items .table-base tbody td:nth-child(2) { overflow-wrap: anywhere; }
+  .bill-page .bill-items .sinhala { line-height: var(--line-height-helper); overflow-wrap: anywhere; }
   .bill-page .bill-summary .bill-total-row { border-color: var(--color-border-strong); }
+  .bill-page .bill-summary .bill-total-row { margin-inline: -0.75rem; padding: 0.75rem; border-radius: var(--radius-control); background: var(--color-brand-primary-soft); }
+  .bill-page .bill-summary .bill-total-row dt,
+  .bill-page .bill-summary .bill-total-row dd { color: var(--color-brand-primary-text); }
+  .bill-page .bill-summary .bill-total-row dd { font-size: clamp(1.25rem, 2.4vw, 1.65rem); }
   .bill-page .bill-actions .btn:focus-visible,
   .bill-page > a:focus-visible {
     outline: var(--focus-ring-width) solid var(--color-focus-ring);

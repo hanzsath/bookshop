@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 
-type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand';
+type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'brand' | 'info';
 
 const tones: Record<Tone, string> = {
   neutral: 'badge-neutral',
@@ -8,6 +8,7 @@ const tones: Record<Tone, string> = {
   warning: 'badge-warning',
   danger: 'badge-danger',
   brand: 'badge-brand',
+  info: 'badge-info',
 };
 
 export default function Badge({

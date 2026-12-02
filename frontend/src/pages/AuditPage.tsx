@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useToast } from '../components/ui/Toast';
+import './AuditPage.css';
 import {
   IconSearch,
   IconReceipt,
@@ -435,7 +436,7 @@ export default function AuditPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="audit-page space-y-6">
       <PageHeader
         title="Audit log"
         subtitle="Review system activity, account changes, sales, stock movements and other recorded events."

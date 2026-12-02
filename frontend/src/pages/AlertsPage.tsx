@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import EmptyState from '../components/ui/EmptyState';
 import Modal from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
+import './AlertsPage.css';
 import {
   IconWarning,
   IconCheck,
@@ -179,7 +180,7 @@ export default function AlertsPage() {
   const totalPages = Math.max(1, Math.ceil(historyTotal / PAGE_SIZE));
 
   return (
-    <div className="space-y-6">
+    <div className="alerts-page space-y-6">
       <PageHeader
         title="Low-stock alerts"
         subtitle="Items currently at or below their low-stock threshold."

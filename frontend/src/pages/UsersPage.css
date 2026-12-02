@@ -1,0 +1,23 @@
+.users-page { min-width: 0; }
+.users-page .card { border-radius: var(--radius-card); }
+.users-page .form-input { min-height: var(--height-control); border-radius: var(--radius-control); }
+.users-page .overflow-x-auto { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.users-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.users-page .table-base thead th { color: var(--color-text-secondary); white-space: nowrap; }
+.users-page .table-base tbody td { vertical-align: middle; }
+.users-page .table-base td:nth-child(4) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.users-page :is(button, input, select):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+@media (max-width: 520px) {
+  .users-page .table-base { min-width: 850px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .users-page .animate-pulse { animation: none !important; }
+}

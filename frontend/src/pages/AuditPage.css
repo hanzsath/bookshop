@@ -1,0 +1,16 @@
+.audit-page { min-width: 0; }
+.audit-page .form-input { min-height: var(--height-control); border-radius: var(--radius-control); }
+.audit-page .table-base thead th { color: var(--color-text-secondary); white-space: nowrap; }
+.audit-page .table-base tbody td { vertical-align: middle; }
+.audit-page .overflow-x-auto { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.audit-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.audit-page :is(button, input, select):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.audit-page .table-base td:first-child,
+.audit-page .table-base td:nth-child(3) { font-variant-numeric: tabular-nums; }
+.audit-page pre { max-width: 100%; overflow-wrap: anywhere; }

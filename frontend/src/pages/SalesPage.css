@@ -105,6 +105,19 @@
   white-space: nowrap;
 }
 
+/* M6: keep dense operational data calm, scannable and keyboard reachable. */
+.sales-page .sales-overview-grid { gap: 0.75rem; }
+.sales-page .sales-filters { align-items: center; }
+.sales-page .table-base thead th { color: var(--color-text-secondary); }
+.sales-page .table-base tbody td { vertical-align: middle; }
+.sales-page .sales-table-scroll:focus-visible,
+.sales-page .sales-table-scroll:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.sales-page .table-num { font-variant-numeric: tabular-nums; }
+.sales-page .sales-actions-cell { padding-inline: 0.625rem; }
+
 @media (max-width: 640px) {
   .sales-overview-card .text-2xl {
     font-size: 1.25rem;

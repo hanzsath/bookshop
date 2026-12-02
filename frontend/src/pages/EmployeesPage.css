@@ -64,3 +64,16 @@
 @media (prefers-reduced-motion: reduce) {
   .employees-page .table-base tbody tr { transition: none; }
 }
+
+.employees-page .table-base thead th { color: var(--color-text-secondary); white-space: nowrap; }
+.employees-page .table-base tbody td { vertical-align: middle; }
+.employees-page .table-base .table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.employees-page .overflow-x-auto:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+.employee-form .form-label { color: var(--color-text-secondary); }
+.employees-page .card-pad .text-2xl { font-variant-numeric: tabular-nums; }

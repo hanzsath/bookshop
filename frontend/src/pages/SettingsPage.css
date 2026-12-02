@@ -48,3 +48,15 @@
   .settings-page *::before,
   .settings-page *::after { scroll-behavior: auto; }
 }
+
+.settings-page .form-input,
+.settings-page select { min-height: var(--height-control); border-radius: var(--radius-control); }
+.settings-page .form-label { color: var(--color-text-secondary); }
+.settings-page .card > div:first-child { border-color: var(--color-border); }
+.settings-page :is(button, input, select, textarea):focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.settings-page .form-actions button,
+.settings-page form button { min-height: var(--height-control); border-radius: var(--radius-control); }
+.settings-page input[type="file"] { max-width: 100%; color: var(--color-text-secondary); }

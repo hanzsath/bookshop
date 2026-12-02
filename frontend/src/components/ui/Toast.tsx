@@ -50,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               key={t.id}
               role={t.tone === 'error' ? 'alert' : 'status'}
               aria-atomic="true"
-              className={`app-toast pointer-events-auto flex w-full max-w-sm items-start gap-2 ${tone}`}
+              className={`app-toast motion-slide-in pointer-events-auto flex w-full max-w-sm items-start gap-2 ${tone}`}
             >
               <Icon size={16} className="mt-0.5 shrink-0" />
               <div className="flex-1 text-sm">{t.message}</div>

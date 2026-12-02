@@ -167,7 +167,6 @@
   min-height: 47px;
   border-bottom: 1px solid var(--color-border, #e2e8f0);
   padding: 5px 8px;
-  animation: other-invoice-row-enter 150ms ease-out;
 }
 .other-invoice-cart-row:last-child { border-bottom: 0; }
 .other-invoice-cart-identity { flex-direction: row; align-items: baseline; gap: 7px; }
@@ -193,7 +192,6 @@
 .other-invoice-totals .other-invoice-grand-total { align-items: center; border-top: 1px solid var(--color-border, #e2e8f0); padding-top: 7px; }
 .other-invoice-grand-total dt { color: var(--color-text-primary, #0f172a); font-size: 14px; font-weight: 700; }
 .other-invoice-grand-total dd { color: var(--color-brand-700, #4338ca); font-size: 19px; font-weight: 800; }
-.other-invoice-grand-total dd:not(:empty) { animation: other-invoice-total-update 180ms ease-out; }
 .other-invoice-business-details { border-top: 1px solid var(--color-border, #e2e8f0); padding-top: 7px; }
 .other-invoice-business-details summary { display: flex; min-height: 28px; align-items: center; cursor: pointer; color: var(--color-text-primary, #0f172a); font-size: 12px; font-weight: 700; list-style-position: inside; }
 .other-invoice-business-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 5px 0 2px; font-size: 11px; }
@@ -209,8 +207,6 @@
 .other-invoice-view-toggle button:focus-visible { border-radius: 6px; }
 
 @keyframes other-invoice-item-added { from { transform: scale(.985); } to { transform: scale(1); } }
-@keyframes other-invoice-row-enter { from { opacity: .72; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes other-invoice-total-update { from { opacity: .72; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes other-invoice-disclosure-open { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (min-width: 640px) {
@@ -238,6 +234,28 @@
   .other-invoice-create-page *,
   .other-invoice-create-page *::before,
   .other-invoice-create-page *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+@media screen {
+  .other-invoices-page .table-base thead th,
+  .other-invoice-detail-page .table-base thead th { color: var(--color-text-secondary); }
+  .other-invoices-page .table-base tbody td,
+  .other-invoice-detail-page .table-base tbody td { vertical-align: middle; }
+  .other-invoices-page .table-base .table-num,
+  .other-invoice-detail-page .table-base .table-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .other-invoices-page .overflow-x-auto:focus-within,
+  .other-invoice-detail-page .overflow-x-auto:focus-within {
+    outline: var(--focus-ring-width) solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+  .other-invoice-form-page .other-invoice-totals dd,
+  .other-invoice-detail-page .invoice-total { font-variant-numeric: tabular-nums; }
+  .other-invoice-form-page .other-invoice-grand-total,
+  .other-invoice-detail-page .invoice-grand-total { color: var(--color-primary-text); }
 }
 
 .other-invoice-bank-preview {
