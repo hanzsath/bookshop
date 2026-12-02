@@ -14,6 +14,8 @@ M0–M9 source work and BUG-UI-001 are complete. The owner reports deployment an
 
 The test and build results are historical records for their respective source revisions, not a claim that the current deployment was rebuilt or independently checked in this document.
 
+Obsolete local deployment backup/staging/rollback builds and temporary Bookshop build outputs were inventoried for cleanup. The deletion command was blocked by the execution safety review, so those candidates remain locally. The active deployed frontend directory was preserved. A future rollback may require rebuilding a previously verified revision; candidate directories have not been independently validated as rollback artifacts.
+
 ## Browser and accessibility limitations
 
 Owner visual acceptance is recorded separately from formal browser testing. Full viewport, keyboard, dialogs, printing, reduced-motion, Sinhala rendering and assistive-technology coverage is not claimed. No full WCAG compliance or independent runtime performance profile is claimed.
