@@ -189,11 +189,27 @@ model User {
 model UserPreference {
   userId    String   @id @map("user_id") @db.Uuid
   value     Json     @default("{}")
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_preferences")
+}
+
+// Installation metadata is not business data and is never initialized by API startup.
+// SQL-only CHECK constraints are maintained by the reviewed bootstrap/migrations.
+model InstallationAttestation {
+  baselineKey         String    @id @map("baseline_key") @db.VarChar(32)
+  origin              String    @db.VarChar(12)
+  baselineId          String?   @map("baseline_id") @db.VarChar(80)
+  baselineVersion     Int?      @map("baseline_version")
+  baselineSha256      String?   @map("baseline_sha256") @db.VarChar(64)
+  schemaFingerprint   String?   @map("schema_fingerprint") @db.VarChar(64)
+  verificationStatus  String    @default("pending") @map("verification_status") @db.VarChar(12)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+
+  @@map("installation_attestations")
 }
 
 model Session {
