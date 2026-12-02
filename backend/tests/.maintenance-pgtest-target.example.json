@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hostVerified": true,
+  "runId": "REPLACE_WITH_RUN_UUID",
+  "resourceId": "bookshop-maintenance-pgtest",
+  "databaseName": "bookshop_maintenance_test",
+  "roleName": "bookshop_maintenance_test",
+  "networkName": "bookshop-maintenance-pgtest-net",
+  "networkId": "REPLACE_WITH_64_CHARACTER_NETWORK_ID",
+  "networkInternal": true,
+  "databaseContainerName": "bookshop-maintenance-pgtest",
+  "databaseContainerId": "REPLACE_WITH_CONTAINER_ID",
+  "databaseImage": "docker.io/library/postgres:16-alpine",
+  "databaseImageId": "sha256:REPLACE_WITH_VERIFIED_IMAGE_ID",
+  "databaseAddress": "10.89.44.REPLACE",
+  "databasePort": 5432,
+  "runnerContainerName": "bookshop-maintenance-pgtest-runner",
+  "runnerContainerId": "REPLACE_WITH_CONTAINER_ID",
+  "runnerImage": "docker.io/library/node:24-bookworm-slim",
+  "runnerImageId": "sha256:REPLACE_WITH_VERIFIED_IMAGE_ID"
+}
