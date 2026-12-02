@@ -8,42 +8,15 @@ import {
   isPermissionEvaluatorEnabled,
   type PermissionDecision,
 } from '../lib/permission-evaluator.js';
+import { COMPANY_SCOPED_PERMISSIONS, PERMISSIONS } from '../lib/system-authorization-definitions.js';
 
-export const PERMISSIONS: Record<string, string[]> = {
-  'users:manage': ['superadmin'],
-  'audit:view': ['superadmin', 'admin'],
-  'sales:edit': ['superadmin', 'admin', 'user'],
-  'sales:void': ['superadmin', 'admin'],
-  'stock:adjust': ['superadmin', 'admin', 'user'],
-  'sales:create': ['superadmin', 'admin', 'user'],
-  'items:view': ['superadmin', 'admin', 'user', 'viewer'],
-  'items:edit': ['superadmin', 'admin'],
-  'salaries:enter': ['superadmin', 'admin'],
-  'reports:view': ['superadmin', 'admin'],
-  'finance:view': ['superadmin', 'admin'],
-
-  'exports:create': ['superadmin', 'admin'],
-  'students:view': ['superadmin', 'admin', 'user', 'viewer'],
-  'students:edit': ['superadmin', 'admin', 'user'],
-  'companies:edit': ['superadmin', 'admin'],
-  'settings:edit': ['superadmin', 'admin'],
-  'other-invoices:view': ['superadmin', 'admin', 'user', 'viewer'],
-  'other-invoices:create': ['superadmin', 'admin', 'user'],
-  'other-invoices:void': ['superadmin', 'admin'],
-  'other-invoices:settings': ['superadmin', 'admin'],
-};
+export { PERMISSIONS } from '../lib/system-authorization-definitions.js';
 
 export function hasRolePermission(role: string, permission: string): boolean {
   return PERMISSIONS[permission]?.includes(role) ?? false;
 }
 
-const COMPANY_SCOPED_PERMISSIONS = new Set([
-  'students:view',
-  'students:edit',
-  'sales:create',
-  'sales:edit',
-  'sales:void',
-]);
+const COMPANY_SCOPED_PERMISSION_SET = new Set<string>(COMPANY_SCOPED_PERMISSIONS);
 
 export async function checkAnyLegacyCompanyPermission(
   userId: string,
@@ -66,7 +39,7 @@ export async function checkAnyLegacyCompanyPermission(
     return memberships.map(({ permissions }) => ({ effect: permissions[0]?.effect ?? null }));
   },
 ): Promise<boolean> {
-  if (!COMPANY_SCOPED_PERMISSIONS.has(permission)) return false;
+  if (!COMPANY_SCOPED_PERMISSION_SET.has(permission)) return false;
   if (role === 'viewer' && !viewerCompanyPermissionAllowed(permission)) return false;
   if (role === 'superadmin') return true;
 
@@ -99,7 +72,7 @@ export async function checkGlobalPermission(
 }
 
 export async function getAllowedGlobalPermissions(userId: string, role: string): Promise<string[]> {
-  const permissions = Object.keys(PERMISSIONS).filter((key) => !COMPANY_SCOPED_PERMISSIONS.has(key));
+  const permissions = Object.keys(PERMISSIONS).filter((key) => !COMPANY_SCOPED_PERMISSION_SET.has(key));
   const decisions = await Promise.all(permissions.map((key) => checkGlobalPermission(userId, role, key)));
   return permissions.filter((_, index) => decisions[index].allowed);
 }

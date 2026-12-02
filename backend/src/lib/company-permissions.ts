@@ -5,14 +5,9 @@ import {
   isPermissionEvaluatorEnabled,
 } from './permission-evaluator.js';
 import { viewerCompanyPermissionAllowed } from '../middleware/viewer-access.js';
+import { COMPANY_SCOPED_PERMISSIONS } from './system-authorization-definitions.js';
 
-export const COMPANY_OVERRIDEABLE_PERMISSIONS = [
-  'students:view',
-  'students:edit',
-  'sales:create',
-  'sales:edit',
-  'sales:void',
-] as const;
+export const COMPANY_OVERRIDEABLE_PERMISSIONS = COMPANY_SCOPED_PERMISSIONS;
 
 export type CompanyOverrideablePermission =
   (typeof COMPANY_OVERRIDEABLE_PERMISSIONS)[number];

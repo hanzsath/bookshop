@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { SYSTEM_PROTECTED_PERMISSIONS } from './system-authorization-definitions.js';
 
 export type PermissionDecisionReason =
   | 'unauthenticated'
@@ -53,7 +54,6 @@ export interface PermissionDataSource {
   ): Promise<{ effect: string | null } | null>;
 }
 
-const SYSTEM_PROTECTED_PERMISSIONS = new Set(['users:manage']);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const prismaPermissionDataSource: PermissionDataSource = {

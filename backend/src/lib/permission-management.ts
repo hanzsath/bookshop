@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
+import { SYSTEM_PROTECTED_PERMISSIONS, SYSTEM_ROLES } from './system-authorization-definitions.js';
 
-export const SYSTEM_PROTECTED_PERMISSION_KEYS = new Set(['users:manage']);
-export const SYSTEM_ROLES = ['superadmin', 'admin', 'user', 'viewer'] as const;
+export { SYSTEM_PROTECTED_PERMISSIONS as SYSTEM_PROTECTED_PERMISSION_KEYS, SYSTEM_ROLES } from './system-authorization-definitions.js';
 export type SystemRole = (typeof SYSTEM_ROLES)[number];
 export type GlobalPermissionEffect = 'allow' | 'deny';
 
@@ -301,7 +301,7 @@ function requireEffect(effect: string): asserts effect is GlobalPermissionEffect
 }
 
 function isProtected(permission: ManagedPermission) {
-  return SYSTEM_PROTECTED_PERMISSION_KEYS.has(permission.key) || permission.isProtected;
+  return SYSTEM_PROTECTED_PERMISSIONS.has(permission.key) || permission.isProtected;
 }
 
 function auditEvent(
