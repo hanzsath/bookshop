@@ -11,7 +11,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "node prisma/seed-retired.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",
