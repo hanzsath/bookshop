@@ -48,6 +48,12 @@ test('catalog is explicit, deterministic, and matches runtime authorization cont
   assert.equal(SYSTEM_DEFINITION_CATALOG.roles.length, 4);
   assert.equal(SYSTEM_DEFINITION_CATALOG.permissions.length, 20);
   assert.equal(SYSTEM_DEFINITION_CATALOG.roleDefaults.length, 49);
+  assert.deepEqual(Object.keys(SYSTEM_DEFINITION_CATALOG).sort(), ['permissions', 'roleDefaults', 'roles', 'sha256', 'version']);
+  assert.deepEqual(Object.keys(SYSTEM_DEFINITION_CATALOG.roles[0]).sort(), ['name']);
+  assert.deepEqual(Object.keys(SYSTEM_DEFINITION_CATALOG.permissions[0]).sort(), [
+    'action', 'isActive', 'isProtected', 'key', 'module', 'scope',
+  ]);
+  assert.equal(JSON.stringify(SYSTEM_DEFINITION_CATALOG).match(/"password"|"username"|"companyName"/gi), null);
   assert.deepEqual(validateSystemDefinitionCatalog(), []);
   assert.deepEqual(SYSTEM_DEFINITION_CATALOG.roles.map(({ name }) => name), [...SYSTEM_ROLES].sort());
   assert.deepEqual(
