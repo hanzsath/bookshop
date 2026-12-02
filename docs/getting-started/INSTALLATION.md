@@ -10,6 +10,8 @@ The repository has separate `backend/` and `frontend/` npm projects; there is no
 
 The container example is a local topology, not a turnkey installer. `deployment/README.md` requires starting only PostgreSQL, then restoring a reviewed schema or sanitized current test dump before API/web. No sanitized dump is included. The repository has an evolving Prisma schema, incremental migrations and standalone SQL from different points in time; blindly applying all SQL to an empty database is unsupported.
 
+S0C.1 compared the current models, standalone schema, SQL changes and Prisma migrations. It did not create an executable baseline because a full-current baseline conflicts with the historical Prisma migration ledger: migrations would replay changes already present, and no safe ledger bridge is established. Fresh installation remains **unverified and unsupported** pending a reviewed migration-tracking design. See the [S0C.1 schema coverage register](../installation/S0C1-SCHEMA-COVERAGE.md) and [baseline decision](../installation/S0C1-BASELINE-DECISION.md). These are audit documents, not install instructions.
+
 Although `backend/package.json` defines `db:generate`, `db:migrate`, `db:push` and `db:seed`, none is documented here as a verified empty-database bootstrap. In particular, static inspection found inconsistent identifier casing in `backend/prisma/seed.ts` around the admin password/hash variables; do not rely on it to provision the initial administrator. Owner/developer action is required to establish and test a canonical empty-database schema and administrator provisioning process in an isolated environment.
 
 ## Repository and dependency setup (when bootstrap is resolved)
