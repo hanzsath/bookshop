@@ -5,9 +5,9 @@
 - Branch: `main`; configured remote: `origin`.
 - At this task's start, local `main` was 16 commits ahead of the last observed `origin/main`; no staged or modified tracked files were present.
 - The 16 outgoing commits were inventoried by hash, subject and changed paths. They span dashboard behavior, backend authorization/reporting/stock/billing/exports, frontend modernization, documentation and tests. Selected high-risk source paths were statically reviewed; no database, SQL or network tests were run.
-- This task created scoped local commits after staged-diff review: `18e632b chore(git): exclude generated deployment artifacts`, `dc0e288 test(maintenance): add guarded PostgreSQL verification tooling`, and `4836625 test(inventory): add inventory reporting preview utilities`. A scoped UI documentation commit follows these records.
+- This task created scoped local commits after staged-diff review: `18e632b chore(git): exclude generated deployment artifacts`, `dc0e288 test(maintenance): add guarded PostgreSQL verification tooling`, `4836625 test(inventory): add inventory reporting preview utilities`, and `7dff7fa docs(ui): finalize modernization and sidebar release documentation`. A final validation-wording correction is recorded in a subsequent documentation-only commit.
 - Private audit and remaining inventory evidence, plus host-specific maintenance execution planning, were excluded. The two generated frontend backup directories are ignored by committed `.gitignore` rules and remain on disk.
-- No fetch or push was performed. Based on the initial 16-commit divergence and three new local commits, the pre-UI-doc range is 19 ahead of the last observed remote; after the UI documentation commit it will be 20. This is relative to the last observed `origin/main`, not a current synchronization claim.
+- No fetch or push was performed. The final local range is 21 commits ahead of the last observed remote reference (initial 16 plus five scoped local commits). This is relative to the last observed `origin/main`, not a current synchronization claim.
 - Initial and final `git diff --check` pass; staged diffs were checked individually before each commit.
 
 ## Publication gate
