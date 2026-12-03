@@ -1,0 +1,39 @@
+.smart-detail { max-height: min(68vh, 680px); overflow: auto; padding: 0 20px 20px; color: var(--color-text-primary); }
+.smart-detail-header { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 1; padding: 10px 0; background: var(--color-surface); border-bottom: 1px solid var(--color-border-default); }
+.smart-detail-back, .smart-detail-close { border: 0; background: transparent; color: var(--color-brand-primary-text); cursor: pointer; min-height: 36px; }
+.smart-detail-back { font-weight: 600; }
+.smart-detail-close { display: grid; place-items: center; width: 36px; border-radius: 8px; }
+.smart-detail-title { display: flex; justify-content: space-between; padding: 18px 0 12px; }
+.smart-detail-title h2 { margin: 4px 0; font-size: 1.25rem; }
+.smart-detail-title p, .smart-detail-muted { margin: 3px 0; color: var(--color-text-muted); font-size: .88rem; }
+.smart-detail-eyebrow { color: var(--color-brand-primary-text); text-transform: capitalize; font-size: .78rem; font-weight: 700; }
+.smart-detail-section { padding: 14px 0; border-top: 1px solid var(--color-border-default); }
+.smart-detail-section h3 { margin: 0 0 10px; font-size: .95rem; }
+.smart-detail-financials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.smart-detail-financials > div { display: grid; gap: 4px; color: var(--color-text-muted); font-size: .8rem; }
+.smart-detail-financials strong { color: var(--color-text-primary); text-align: right; font-variant-numeric: tabular-nums; font-size: .95rem; }
+.smart-detail-financials .smart-detail-total { border-left: 1px solid var(--color-border-default); padding-left: 12px; }
+.smart-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.smart-detail-grid div { min-width: 0; }
+.smart-detail-grid dt { color: var(--color-text-muted); font-size: .75rem; }
+.smart-detail-grid dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: .88rem; }
+.smart-detail-table-wrap { overflow-x: auto; }
+.smart-detail-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.smart-detail-table th, .smart-detail-table td { padding: 9px 7px; border-bottom: 1px solid var(--color-border-default); text-align: right; white-space: nowrap; }
+.smart-detail-table th:first-child, .smart-detail-table td:first-child { text-align: left; white-space: normal; }
+.smart-detail-table small { display: block; color: var(--color-text-muted); }
+.smart-detail-activity, .smart-detail-sales { list-style: none; padding: 0; margin: 0; }
+.smart-detail-activity li { display: grid; gap: 3px; padding: 8px 0; border-bottom: 1px solid var(--color-border-default); }
+.smart-detail-activity span, .smart-detail-sales span { color: var(--color-text-muted); font-size: .8rem; }
+.smart-detail-sales li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--color-border-default); }
+.smart-detail-sales li div { display: grid; gap: 3px; }
+.smart-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 0 4px; }
+.smart-detail-actions button, .smart-detail-more { min-height: 36px; padding: 6px 10px; border: 1px solid var(--color-border-default); border-radius: 8px; background: var(--color-surface); color: var(--color-text-primary); cursor: pointer; }
+.smart-detail-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.smart-detail-more { margin-top: 10px; padding: 6px 12px; }
+.smart-detail-state { padding: 24px 12px; text-align: center; }
+.smart-detail-error { color: var(--color-danger-foreground); }
+.smart-detail-copy-status { min-height: 1.2em; color: var(--color-text-muted); font-size: .8rem; }
+.smart-detail :focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+@media (max-width: 640px) { .smart-detail { max-height: calc(100dvh - 180px); padding: 0 14px 16px; } .smart-detail-financials { grid-template-columns: 1fr; gap: 8px; } .smart-detail-financials > div { grid-template-columns: 1fr auto; align-items: center; } .smart-detail-financials strong { text-align: right; } .smart-detail-financials .smart-detail-total { border-left: 0; border-top: 1px solid var(--color-border-default); padding: 9px 0 0; } .smart-detail-grid { grid-template-columns: 1fr 1fr; } }
+@media (prefers-reduced-motion: reduce) { .smart-detail *, .smart-detail *::before, .smart-detail *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }

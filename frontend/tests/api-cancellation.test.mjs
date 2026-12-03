@@ -169,8 +169,8 @@ test('business mutation methods retain their one-shot behavior', async (t) => {
   assert.equal(requests, 1);
 
   const globalSearch = await readFile(new URL('../src/components/GlobalSearch.tsx', import.meta.url), 'utf8');
-  assert.match(globalSearch, /api\.get<SearchResults>[\s\S]*?\{ signal: controller\.signal \}/);
-  assert.match(globalSearch, /controller\.signal\.aborted \|\| requestId !== requestIdRef\.current/);
+  assert.match(globalSearch, /api\.get<OrdinaryResults>[\s\S]*?\{ signal: controller\.signal \}/);
+  assert.match(globalSearch, /controller\.signal\.aborted \|\| requestId !== ordinaryRequestId\.current/);
 });
 
 test('read consumers abort on cleanup and preserve request guards without touching mutation calls', async () => {

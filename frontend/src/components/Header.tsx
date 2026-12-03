@@ -62,6 +62,19 @@ export default function Header({
   }, [location.pathname]);
 
   useEffect(() => {
+    function openMobileSearch(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+      if (!window.matchMedia('(max-width: 639px)').matches) return;
+      event.preventDefault();
+      setMobileSearchOpen(true);
+      setMenuOpen(false);
+      setCompanyMenuOpen(false);
+    }
+    window.addEventListener('keydown', openMobileSearch);
+    return () => window.removeEventListener('keydown', openMobileSearch);
+  }, []);
+
+  useEffect(() => {
     if (!mobileSearchOpen) return;
 
     mobileSearchRef.current?.querySelector('input')?.focus();
