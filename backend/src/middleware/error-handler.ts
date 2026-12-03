@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 
 export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction) {
   if (res.headersSent) {
-    logRequestError(req.method, err);
+    logRequestFailure(req, err);
     return next(new Error('Response interrupted'));
   }
 
@@ -13,7 +13,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     ? requestedStatus
     : 500;
 
-  if (status >= 500) logRequestError(req.method, err, status);
+  if (status >= 500) logRequestFailure(req, err, status);
 
   if (error?.type === 'entity.parse.failed') {
     return res.status(status).json({ error: 'Invalid JSON request body' });
@@ -23,6 +23,30 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     ? error.message
     : 'Internal server error';
   res.status(status).json({ error: message });
+}
+
+function logRequestFailure(req: Request, error: unknown, status = 500) {
+  if (!/^\/api\/search\/smart(?:\/|$)/.test(req.path)) {
+    logRequestError(req.method, error, status);
+    return;
+  }
+
+  const details = error as {
+    name?: unknown;
+    code?: unknown;
+    diagnosticStage?: unknown;
+    diagnosticRequestId?: unknown;
+    meta?: { code?: unknown } | null;
+  } | null;
+  // Search values may be embedded in database messages or stack diagnostics.
+  // Keep bounded operational identifiers while omitting messages and stacks.
+  logRequestError('smart-search', {
+    name: details?.name,
+    code: details?.code,
+    diagnosticStage: details?.diagnosticStage,
+    diagnosticRequestId: details?.diagnosticRequestId,
+    meta: details?.meta ? { code: details.meta.code } : undefined,
+  }, status);
 }
 
 export function logRequestError(context: string, error: unknown, status = 500) {

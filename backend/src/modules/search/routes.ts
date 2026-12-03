@@ -6,9 +6,22 @@ import { authenticate, type AuthRequest } from '../../middleware/authenticate.js
 import { authorizeCompany } from '../../middleware/authorize-company.js';
 import { validate } from '../../middleware/validate.js';
 import { headerInvoiceSearchPartialWhere, headerInvoiceSearchWhere, planHeaderInvoiceSearchPage } from './header-invoice-search.js';
+import { authorizeRole } from '../../middleware/authorize-role.js';
+import { createSmartSearchRouter } from './smart-search-router.js';
+import { createSmartSearchService } from './smart-search-service.js';
+import { createPrismaSmartSearchRepository } from './smart-search-prisma-repository.js';
+import { createSmartSearchDetailService } from './smart-search-detail-service.js';
+import { createPrismaSmartSearchDetailRepository } from './smart-search-detail-prisma-repository.js';
 
 const router = Router();
 router.use(authenticate);
+
+router.use('/smart', createSmartSearchRouter({
+  authenticate,
+  authorizeSuperadmin: authorizeRole('superadmin'),
+  service: createSmartSearchService(createPrismaSmartSearchRepository(prisma)),
+  detailService: createSmartSearchDetailService(createPrismaSmartSearchDetailRepository(prisma)),
+}));
 
 const QuerySchema = z.object({
   q: z.string().trim().min(1).max(100),
