@@ -113,6 +113,4 @@ generated-reports/
 /frontend/dist.previous-*/
 /backend/dist.pre-*/
 /frontend/dist.pre-*/
-/backend/dist.failed-*/
-/frontend/dist.failed-*/
 /.deployment-backups/
