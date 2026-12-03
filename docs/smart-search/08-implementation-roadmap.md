@@ -93,12 +93,22 @@
 - **Rollback:** Local Git commits can be reverted normally before any release; do not alter deployment artifacts/backups. No database rollback applies.
 - **Approval:** SS6.1 local commits authorized and complete. SS7 and any deploy/restart/push are not authorized.
 
-## SS7 — Approved deployment and owner acceptance
-- **Scope:** Not started. Prepare release only after SS6 findings and checks are reviewed; deployment is separately authorized.
-- **Dependencies:** Owner review of SS6.1 local commits, runtime verification plan approval, release notes, rollback plan and separate deployment authorization.
-- **Expected files:** Release documentation/deployment changes only if approved.
-- **Acceptance:** Owner confirms behavior, scope, metrics and rollback readiness; deployment success observed through approved channels.
-- **Security:** Confirm no secrets/results in telemetry and server authorization active.
-- **Testing:** Approved pre/post-deployment smoke plan; no production API requests without authorization.
-- **Rollback:** Revert release/disable feature per deployment plan.
-- **Approval:** Explicit deployment authorization required.
+## SS7.1 — Controlled read-only PostgreSQL runtime verification
+- **Status:** Runtime checks completed under the owner's explicit read-only database approval; deployment remains unstarted and requires a separate approval after findings review.
+- **Actual artifact:** `docs/smart-search/36a-ss7-runtime-database-verification.md` records database identity, read-only controls, source-query execution, plans, aggregate timings, schema/index observations, logging limits and owner decisions.
+- **Result:** Financial, exact identifier, company, status/date, duplicate barcode, missing-sale, detail, bounded pagination and response-cap queries executed without SQL errors or timeouts. No production API request or write occurred. A medium correctness finding remains: PostgreSQL's actual POSIX regex omits some whitespace values that application `.trim()` treats as blank; aggregate counts found no current affected rows.
+- **Security:** The configured database account has write grants, so verification explicitly enforced read-only transactions. One initial metadata probe and one company-resolution instrumentation probe ended as read-only SELECT commits rather than ROLLBACK; no write occurred. This deviation is documented. Authentication, runtime role enforcement and upstream query logging remain unverified.
+- **Performance:** Plans and one-time per-query latency observations are source/runtime evidence for current small table statistics only. No `EXPLAIN ANALYZE`, load test, index change, or claim about future scale.
+- **Dependencies:** Owner decision on `SS7.1-COR-001`; approval of any source remediation; review of read-only transaction procedure deviation; later runtime authorization/logging checks and manual browser acceptance as approved.
+- **Acceptance:** The verification document is locally committed. SS7 deployment is **blocked pending owner review**; no production artifact, service, schema, or database record changed.
+- **Approval:** SS7.1 read-only database verification is complete. Deployment/restart remains a separate explicit owner approval.
+
+## SS7 — Controlled deployment and owner acceptance
+- **Status:** Not started. The previous SS7 deployment approval is held at the runtime findings gate; the SS7.1 report recommends no deployment until owner review and a separate explicit go-ahead.
+- **Dependencies:** Resolve or explicitly accept SS7.1-COR-001; review the transaction-procedure deviation; approve remaining runtime authorization/logging checks or accept them as deferred; approve deployment separately.
+- **Expected files:** Deployment verification and owner acceptance documentation only, plus the already authorized release procedure.
+- **Acceptance:** Owner confirms behavior, scope, metrics and rollback readiness; deployment success observed through approved channels; owner acceptance checklist completed.
+- **Security:** Confirm no secrets/results in telemetry and independently verify server authorization.
+- **Testing:** Approved pre/post-deployment smoke plan; authenticated production requests only with separate approval for possible session/audit writes.
+- **Rollback:** Restore the verified predeployment artifacts and restart only approved Bookshop services per the existing rollback record.
+- **Approval:** Separate explicit deployment approval required after SS7.1 findings review.
